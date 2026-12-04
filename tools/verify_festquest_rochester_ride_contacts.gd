@@ -4,7 +4,9 @@ extends "res://tools/verify_festquest_rochester.gd"
 
 const Surface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
 const RADIUS := 0.33
-const CREST := [Vector2(-8,0),Vector2(16,0),Vector2(26,4.0),Vector2(41,0.5),Vector2(90,0.5)]
+## The grade rises continuously and eases over the 20% crest. No discontinuous launch lip.
+const CREST := [Vector2(-8,0),Vector2(14,0),Vector2(19,0.50),Vector2(24,1.40),
+	Vector2(30,2.60),Vector2(32,2.80),Vector2(35,2.71),Vector2(52,0.50),Vector2(105,0.50)]
 const FLAT := [Vector2(-8,0),Vector2(90,0)]
 const DOWNHILL := [Vector2(-8,0),Vector2(26,0),Vector2(44,-4),Vector2(90,-4)]
 const SLOPE := [Vector2(-8,-2.2),Vector2(90,24.2)]
@@ -34,9 +36,17 @@ func _exercise() -> void:
 	var player := MapContext.instance.player
 	var p := Vector3(-610, map.elevation_at(-610,-520)+42.0,-520)
 	await _check_wheels(map,bike,player,p)
-	await _drive_case(map,sedan,player,p+Vector3(60,0,0),CREST,true,"uphill convex crest")
-	await _drive_case(map,sedan,player,p+Vector3(85,0,0),FLAT,false,"flat control")
-	await _drive_case(map,sedan,player,p+Vector3(110,0,0),DOWNHILL,false,"flat-to-downhill control")
+	for i in 2:
+		var ride := sedan if i == 0 else bike
+		var at := p+Vector3(55+i*24,0,0)
+		await _drive_case(map,ride,player,at,CREST,6.5,false,"slow roll over the same crest")
+		var medium := await _drive_case(map,ride,player,at,CREST,17.5,true,"medium approach to the same crest")
+		var fast := await _drive_case(map,ride,player,at,CREST,25.0,true,"fast approach to the same crest")
+		_check("%s faster approach increases airtime and launch speed (%d→%d ticks, %.1f→%.1f MPH)" %
+			[ride.name,medium.get("ticks",0),fast.get("ticks",0),medium.get("speed",0.0),fast.get("speed",0.0)],
+			fast.get("ticks",0) > medium.get("ticks",0)+3 and fast.get("speed",0.0) > medium.get("speed",0.0)+6.0)
+		await _drive_case(map,ride,player,at,FLAT,24.0,false,"flat control")
+		await _drive_case(map,ride,player,at,DOWNHILL,24.0,false,"flat-to-downhill control")
 	tree.quit(0 if _fail==0 else 1)
 
 
@@ -114,15 +124,16 @@ func _tire_errors(vehicle: CharacterBody3D) -> Array[float]:
 	return result
 
 
-func _drive_case(map: Node3D, sedan: CharacterBody3D, player: CharacterBody3D, p: Vector3,
-		shape: Array, should_jump: bool, title: String) -> void:
+func _drive_case(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, p: Vector3,
+		shape: Array, limit_mps: float, should_jump: bool, title: String) -> Dictionary:
 	var road := _make_surface(map,p,shape)
-	await _stage(sedan,player,p+Vector3.UP*0.20)
+	await _stage(ride,player,p+Vector3.UP*0.20)
 	await _key(KEY_E)
-	if sedan.driver != player:
-		_check(title+" production E mount",false)
+	if ride.driver != player:
+		_check("%s %s production E mount" % [ride.name,title],false)
 		road.queue_free()
-		return
+		await get_tree().physics_frame
+		return {}
 	var saw_crest := false
 	var landed := false
 	var timed_air := 0
@@ -131,46 +142,78 @@ func _drive_case(map: Node3D, sedan: CharacterBody3D, player: CharacterBody3D, p
 	var highest_vy := 0.0
 	var min_planar := INF
 	var max_planar := 0.0
+	var gravity_sum := 0.0
+	var gravity_samples := 0
+	var last_vertical := 0.0
+	var after_recontact := false
+	var recontact_ticks := 0
+	var landing_speed := 0.0
+	var actual_air_on_ground_control := 0
 	var travel := 0.0
-	Input.action_press("move_forward")
-	for frame in 280:
+	var dt := 1.0/Engine.physics_ticks_per_second
+	var throttle := limit_mps/float(ride.top_speed)
+	Input.action_press("move_forward",throttle)
+	for frame in 680:
 		await get_tree().physics_frame
-		travel = p.z-sedan.global_position.z
-		var unlocked: bool = sedan._crest_airborne
-		if should_jump and travel >= 21.0 and travel <= 30.0 and OS.get_environment("FQ_CREST_TRACE") == "1":
-			var at := sedan.global_position-Vector3.UP*0.18
-			var here := Surface.below(sedan,at,1.0,2.0)
-			var nose := Surface.below(sedan,at+Vector3.FORWARD*1.6,1.0,2.0)
-			var lead := Surface.below(sedan,at+Vector3.FORWARD*2.7,1.0,2.0)
-			print("FQ_CREST s=",snappedf(travel,0.01)," y=",at.y-p.y," grounded=",sedan.is_on_floor(),
-				" speed=",sedan._motion.length()," actual_y=",sedan.get_real_velocity().y,
-				" floor_n=",sedan.get_floor_normal()," road=",here.get("position")," nose=",nose.get("position"),
-				" lead=",lead.get("position")," select=",Surface.sedan_takeoff(sedan,sedan._motion,sedan.get_real_velocity(),1.0/60.0,17.0))
-		if unlocked and not sedan.is_on_floor():
+		travel = p.z-ride.global_position.z
+		var unlocked: bool = ride._crest_airborne
+		if not should_jump and travel > 2.0 and not ride.is_on_floor():
+			actual_air_on_ground_control += 1
+		if should_jump and travel >= 24.0 and travel <= 35.0 and OS.get_environment("FQ_CREST_TRACE") == "1":
+			var at := ride.global_position-Vector3.UP*0.18
+			var here := Surface.below(ride,at,1.0,2.0)
+			var nose := Surface.below(ride,at+Vector3.FORWARD*1.6,1.0,2.0)
+			var lead := Surface.below(ride,at+Vector3.FORWARD*2.7,1.0,2.0)
+			var probe: float = ride.BIKE_CREST_LEAD_M if ride.motorcycle else ride.SEDAN_CREST_LEAD_M
+			print("FQ_CREST ",ride.name," s=",snappedf(travel,0.01)," y=",at.y-p.y," grounded=",ride.is_on_floor(),
+				" speed=",ride._motion.length()," actual_y=",ride.get_real_velocity().y,
+				" floor_n=",ride.get_floor_normal()," road=",here.get("position")," nose=",nose.get("position"),
+				" lead=",lead.get("position")," select=",Surface.crest_takeoff(ride,ride.get_real_velocity(),probe,ride.ROAD_GRAVITY))
+		if unlocked and not ride.is_on_floor():
 			saw_crest = true
 			timed_air += 1
-			launch_speed = maxf(launch_speed,float(sedan.road_speed_mph()))
-			highest_vy = maxf(highest_vy,sedan.velocity.y)
-			var planar := Vector2(sedan.velocity.x,sedan.velocity.z).length()
+			if timed_air == 1:
+				launch_speed = Vector2(ride.velocity.x,ride.velocity.z).length()*ride.MPH_PER_MPS
+				# No acceleration should be added while airborne, whether we
+				# continue to ask for power or release the normal throttle.
+				Input.action_release("move_forward")
+			else:
+				gravity_sum += (last_vertical-ride.velocity.y)/dt
+				gravity_samples += 1
+			last_vertical = ride.velocity.y
+			highest_vy = maxf(highest_vy,ride.velocity.y)
+			var planar := Vector2(ride.velocity.x,ride.velocity.z).length()
 			min_planar = minf(min_planar,planar)
 			max_planar = maxf(max_planar,planar)
-			var foot := sedan.global_position-Vector3.UP*0.18
-			var hit := Surface.below(sedan,foot,0.30,5.0)
+			var foot := ride.global_position-Vector3.UP*0.18
+			var hit := Surface.below(ride,foot,0.30,5.0)
 			if not hit.is_empty():
 				max_gap = maxf(max_gap,foot.y-float(hit.position.y))
-		if saw_crest and not unlocked and sedan.is_on_floor():
+		if saw_crest and not landed and not unlocked and ride.is_on_floor():
 			landed = true
-		if (not should_jump and travel >= 47.5) or (should_jump and landed and travel>41.0) or travel>=80.0:
+			landing_speed = Vector2(ride.velocity.x,ride.velocity.z).length()
+			Input.action_press("jump") # Normal-mode Space brakes; there is no jump binding.
+		if landed and ride.is_on_floor() and ride.floor_snap_length > 0.80:
+			recontact_ticks += 1
+			var speed := Vector2(ride.velocity.x,ride.velocity.z).length()
+			after_recontact = recontact_ticks>=8 and ride._brake_lights_active and speed < landing_speed-0.40
+		if (not should_jump and travel >= 47.5) or after_recontact and travel>35.0 or travel>=93.0:
 			break
 	Input.action_release("move_forward")
-	var data := "(%.1f m driven, %d airborne ticks, %.2f m gap, %.2f m/s climb, %d MPH)" % [
-		travel,timed_air,max_gap,highest_vy,roundi(launch_speed)]
+	Input.action_release("jump")
+	var gravity := gravity_sum/maxi(1,gravity_samples)
+	var data := "(%.1f m, %d airborne ticks, %.2f m gap, %.2f m/s climb, %.1f MPH, %.2f m/s²)" % [
+		travel,timed_air,max_gap,highest_vy,launch_speed,gravity]
 	if should_jump:
-		_check(title+" launches and lands under ordinary gravity "+data,
-			saw_crest and landed and timed_air>=9 and max_gap>=0.25 and highest_vy>1.0 and launch_speed>=30 and max_planar-min_planar<0.6)
+		_check("%s %s launches and recontacts under gravity %s" % [ride.name,title,data],
+			saw_crest and landed and after_recontact and timed_air>=7 and max_gap>=0.12
+			and highest_vy>0.85 and launch_speed>=24 and max_planar-min_planar<0.55 and absf(gravity-9.80665)<0.30)
 	else:
-		_check(title+" does not trigger crest takeoff "+data,not saw_crest and travel>40)
-	sedan.release_driver(false)
+		_check("%s %s stays grounded with no launch (%d natural contact misses) %s" %
+			[ride.name,title,actual_air_on_ground_control,data],
+			not saw_crest and travel>40 and actual_air_on_ground_control < 5)
+	ride.release_driver(false)
 	map._occupied = null
 	road.queue_free()
 	await get_tree().physics_frame
+	return {"ticks":timed_air,"speed":launch_speed}

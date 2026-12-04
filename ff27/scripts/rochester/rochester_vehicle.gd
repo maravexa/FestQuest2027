@@ -29,6 +29,7 @@ var _rider_previous_transform := Transform3D.IDENTITY
 var _bike_visual_pitch := 0.0
 var _bike_visual_heave := 0.0
 var _crest_airborne := false
+var _crest_release_remaining := 0.0
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -41,7 +42,7 @@ var _tail_lenses: Array[StandardMaterial3D] = []
 var _brake_lights_active := false
 var _actual_speed: float = 0.0
 var _cruise_requested := false
-var _cruise_posted_mph := 0
+var _cruise_limit_mph := 0
 var _cruise_sample_position := Vector3.ZERO
 const CRUISE_OFFSET_MPH := 5
 const MPH_PER_MPS := 3600.0 / 1609.344
@@ -69,7 +70,14 @@ const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester
 const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/rochester_motorcycle.tscn"
 const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
-const ROAD_GRAVITY := 17.0
+const ROAD_GRAVITY := 9.80665
+const DEV_LANDING_GRAVITY := 17.0
+# Axle/body support lead for the physical longitudinal capsules.
+const SEDAN_CREST_LEAD_M := 1.25
+const BIKE_CREST_LEAD_M := 0.65
+# One capsule can touch for another tick as the rear passes the crest. Keep
+# the proven snap release alive long enough to observe actual separation.
+const CREST_CONTACT_WINDOW_S := 0.10
 # This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
 const DEV_SPRINT_MULTIPLIER := 1.55
 const DEV_FLIGHT_LIFT_SPEED := 13.0
@@ -255,7 +263,7 @@ func try_enter(player: CharacterBody3D) -> bool:
 		return false
 	driver = player
 	_cruise_requested = false
-	_cruise_posted_mph = 0
+	_cruise_limit_mph = 0
 	_build_controller = player.get_parent().get_node_or_null("BuildModeController") as BuildModeController
 	if _dev_mode_active():
 		# Don't let the hidden on-foot body resume a prior flight after dismount.
@@ -291,7 +299,7 @@ func try_exit() -> bool:
 
 func release_driver(reseat: bool) -> void:
 	_cruise_requested = false
-	_cruise_posted_mph = 0
+	_cruise_limit_mph = 0
 	_restore_rider()
 	if not is_instance_valid(driver):
 		driver = null
@@ -330,6 +338,7 @@ func reset_developer_motion() -> void:
 	_dev_landing = false
 	_dev_lift_armed = false
 	_crest_airborne = false
+	_crest_release_remaining = 0.0
 	floor_snap_length = ROAD_SNAP_LENGTH
 	_actual_speed = 0.0
 	_motion = Vector3.ZERO
@@ -415,6 +424,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_dev_flying = true
 		_dev_landing = false
 		_crest_airborne = false
+		_crest_release_remaining = 0.0
 		# Initiate at the current height. Held lift keys from another context
 		# must be released before becoming a flight command.
 		_dev_lift_armed = false
@@ -464,11 +474,11 @@ func road_speed_mph() -> int:
 	return roundi(_actual_speed*MPH_PER_MPS)
 
 
-## Feed exactly the same authoritative road match the HUD uses. No guess from
-## names, road classes or last known limit. Position prevents a stale sample
-## persisting through a teleport or delayed map update.
-func set_cruise_road_limit(on_mapped_road: bool, posted_mph: int) -> void:
-	_cruise_posted_mph = posted_mph if on_mapped_road and posted_mph >= 5 and posted_mph <= 85 else 0
+## Use the same resolved game speed as the live road readout. The map resolves
+## authored/custom, posted or road-class game defaults before this call.
+## Position prevents a sample surviving a teleport or delayed map update.
+func set_cruise_road_limit(on_mapped_road: bool, limit_mph: int) -> void:
+	_cruise_limit_mph = limit_mph if on_mapped_road and limit_mph >= 5 and limit_mph <= 85 else 0
 	_cruise_sample_position = global_position
 
 
@@ -484,11 +494,11 @@ func cruise_cap_status() -> Dictionary:
 
 
 func _cruise_active_mph() -> int:
-	if not _cruise_requested or _cruise_posted_mph == 0 or _dev_flying or _dev_landing or _crest_airborne:
+	if not _cruise_requested or _cruise_limit_mph == 0 or _dev_flying or _dev_landing or _crest_airborne:
 		return 0
 	if global_position.distance_squared_to(_cruise_sample_position) > CRUISE_SAMPLE_MAX_AGE_M*CRUISE_SAMPLE_MAX_AGE_M:
 		return 0
-	return _cruise_posted_mph + CRUISE_OFFSET_MPH
+	return _cruise_limit_mph + CRUISE_OFFSET_MPH
 
 
 func _physics_process(dt: float) -> void:
@@ -526,7 +536,7 @@ func _physics_process(dt: float) -> void:
 	_set_brake_light(handbrake or (opposing and absf(_forward_speed) > BRAKE_LIGHT_SPEED_THRESHOLD))
 	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
 	if active_cap_mph > 0 and _forward_speed > cruise_cap_mps and throttle > 0.0 and not handbrake:
-		# A lower posted limit removes propulsion smoothly. Preserve momentum
+		# A lower route limit removes propulsion smoothly. Preserve momentum
 		# and braking control; this feature never presses the brakes or snaps speed.
 		rate = CRUISE_ROLL_OFF_MPS2
 	if handbrake:
@@ -550,23 +560,31 @@ func _physics_process(dt: float) -> void:
 		var desired := -global_basis.z * _forward_speed
 		var friction := 1.55 if handbrake else grip
 		_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
+	var measured_before := get_real_velocity()
+	var ballistic_planar := Vector3(measured_before.x,0.0,measured_before.z)
 	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
 	# edge/late-stream guard rather than a substitute for a throughput budget.
 	var horizon := maxf(dt * 2.0,0.30)
 	var next_ready: bool = world_map.ready_for_motion(global_position+_motion*horizon)
-	var flight_cell_ready: bool = not (_dev_flying or _dev_landing) or world_map.ready_for_motion(global_position)
-	if next_ready and (_dev_flying or _dev_landing or boost):
+	var aerial_motion := _dev_flying or _dev_landing or _crest_airborne
+	var flight_cell_ready: bool = not aerial_motion or world_map.ready_for_motion(global_position)
+	if next_ready and (aerial_motion or boost):
 		next_ready = flight_cell_ready and world_map.ready_for_motion(global_position+_motion*dt) \
 			and world_map.ready_for_motion(global_position+_motion*horizon*0.5)
 	if not next_ready:
 		_motion = Vector3.ZERO
 		_forward_speed = 0.0
 	var takeoff := 0.0
-	if not motorcycle and next_ready and not _dev_flying and not _dev_landing and not handbrake and not opposing:
-		takeoff = RideSurface.sedan_takeoff(self,_motion,get_real_velocity(),dt,ROAD_GRAVITY)
+	if next_ready and not aerial_motion and _crest_release_remaining <= 0.0 and not handbrake and not opposing and is_on_floor():
+		# Another ready check for the exact measured path we would carry through the air.
+		if world_map.ready_for_motion(global_position+ballistic_planar*horizon):
+			var lead := BIKE_CREST_LEAD_M if motorcycle else SEDAN_CREST_LEAD_M
+			takeoff = RideSurface.crest_takeoff(self,measured_before,lead,ROAD_GRAVITY)
 	if takeoff > 0.0:
-		_crest_airborne = true
+		_crest_release_remaining = CREST_CONTACT_WINDOW_S
 		floor_snap_length = 0.0
+		_motion = ballistic_planar
+		_forward_speed = _motion.dot(-global_basis.z)
 	velocity.x = _motion.x
 	velocity.z = _motion.z
 	if not flight_cell_ready:
@@ -579,24 +597,47 @@ func _physics_process(dt: float) -> void:
 		velocity.y = takeoff-ROAD_GRAVITY*dt
 	else:
 		var descent_cap := DEV_LANDING_MAX_SPEED if _dev_landing else 45.0
-		velocity.y = maxf(-descent_cap,velocity.y-ROAD_GRAVITY*dt)
+		var gravity := DEV_LANDING_GRAVITY if _dev_landing else ROAD_GRAVITY
+		velocity.y = maxf(-descent_cap,velocity.y-gravity*dt)
 	move_and_slide()
-	if _crest_airborne and is_on_floor():
-		_crest_airborne = false
-		floor_snap_length = ROAD_SNAP_LENGTH
-	if is_on_wall() and (_dev_flying or not _cross_road_join(dt)):
+	if _crest_release_remaining > 0.0:
+		if not is_on_floor():
+			# The capsule truly left the ground. Capture this frame's resolved
+			# horizontal motion once; do not supply another vertical impulse.
+			_crest_airborne = true
+			_crest_release_remaining = 0.0
+			_motion = Vector3(velocity.x,0.0,velocity.z)
+			_forward_speed = _motion.dot(-global_basis.z)
+		else:
+			_crest_release_remaining = maxf(0.0,_crest_release_remaining-dt)
+			if _crest_release_remaining == 0.0:
+				floor_snap_length = ROAD_SNAP_LENGTH
+	if _crest_airborne:
+		if is_on_floor():
+			_crest_airborne = false
+			floor_snap_length = ROAD_SNAP_LENGTH
+		elif is_on_wall():
+			# Carry collision's resolved momentum, not the pre-impact velocity.
+			# No steering or traction reapply a cancelled wall-normal impulse.
+			_motion = Vector3(velocity.x,0.0,velocity.z)
+			_forward_speed = _motion.dot(-global_basis.z)
+	if is_on_wall() and not _crest_airborne and (_dev_flying or not _cross_road_join(dt)):
 		_forward_speed = move_toward(_forward_speed, 0.0, 40.0*dt)
 	if _dev_landing and is_on_floor():
 		_dev_landing = false
 	driver.global_position = global_position + Vector3.UP * 1.65
 	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
+	# Pitch visual chassis gently along the free trajectory, never the collider.
+	var air_pitch := clampf(atan2(velocity.y,maxf(1.0,_motion.length())),-0.28,0.31) if _crest_airborne else 0.0
 	if motorcycle:
-		var can_align := not _dev_flying and (is_on_floor() or (
+		var can_align := not _dev_flying and not _crest_airborne and (is_on_floor() or (
 			not _dev_landing and _forward_speed < 4.0 and velocity.y > -3.0
 		))
-		_align_bike_visual(dt,can_align)
+		_align_bike_visual(dt,can_align,air_pitch)
 		_update_rider_transform()
+	else:
+		_chassis.rotation.x = lerpf(_chassis.rotation.x,air_pitch,1.0-exp(-9.0*dt))
 	var measured := get_real_velocity()
 	if is_on_floor() and not _bike_wheels.is_empty():
 		# Render only: axle spin follows measured forward/reverse travel, not
@@ -648,10 +689,10 @@ func _align_parked_bike() -> void:
 		_align_bike_visual(0.0,true)
 
 
-func _align_bike_visual(delta: float, supported: bool) -> void:
+func _align_bike_visual(delta: float, supported: bool, air_pitch: float = 0.0) -> void:
 	if _bike_wheels.size() != 2:
 		return
-	var goal_pitch := 0.0
+	var goal_pitch := air_pitch
 	var goal_heave := 0.0
 	if supported:
 		var front: Node3D = _bike_wheels[0]

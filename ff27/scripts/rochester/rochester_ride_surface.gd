@@ -19,29 +19,41 @@ static func below(body: CharacterBody3D, point: Vector3, above_m: float, below_m
 	return hit
 
 
-## Only release snap if the measured uphill tangent would outrun an actual
-## convex crest. No impulse from throttle, Space, curb height or the DEM.
-static func sedan_takeoff(body: CharacterBody3D, planar: Vector3, measured: Vector3,
-		delta: float, acceleration: float) -> float:
+## Return only existing uphill vertical momentum: no upward push may come
+## from throttle, wheel graphics, a curb, or the ground-snap release itself.
+## Test the actual finite-wheelbase support before the body tracks over a crest.
+static func crest_takeoff(body: CharacterBody3D, measured: Vector3, support_lead_m: float,
+		acceleration: float) -> float:
+	var planar := Vector3(measured.x,0.0,measured.z)
 	var speed := planar.length()
-	if speed < 13.0 or measured.y < 1.1 or not body.is_on_floor():
+	if speed < 5.5 or measured.y < 0.30 or not body.is_on_floor():
 		return 0.0
 	var normal := body.get_floor_normal()
 	var tangent := -normal.dot(planar)/maxf(normal.y,0.66)
 	var vertical := minf(tangent,measured.y)
-	if vertical < 1.1:
+	if vertical < 0.30:
 		return 0.0
 	var ground := body.global_position-Vector3.UP*0.18
-	# The longitudinal sedan capsule continues to track its front support
-	# even while the center is roughly a meter behind a slope transition.
-	# Look beyond that support with only a few ticks of predictive travel.
-	var distance := 1.25+clampf(speed*delta*3.0,0.80,1.85)
-	var now := below(body,ground,0.33,0.75)
-	var ahead := below(body,ground+planar.normalized()*distance,0.68,1.30)
-	if now.is_empty() or ahead.is_empty():
+	var now := below(body,ground,0.30,1.45)
+	if now.is_empty():
 		return 0.0
+	var heading := planar/speed
+	# 0.11 s scales with real travel; the lead covers the forward support of
+	# the laid-down longitudinal capsule so this works at both wheelbases.
+	var distance := support_lead_m+clampf(speed*0.11,0.90,3.85)
 	var dt := distance/speed
-	var clearance: float = now.position.y + vertical*dt - 0.5*acceleration*dt*dt - ahead.position.y
-	# A rounded change in gradient at continuous speed is not necessarily a
-	# jump. Require a genuine height break large enough to beat contact slop.
-	return vertical if clearance > 0.095 else 0.0
+	var current_y: float = now.position.y
+	var line_y := current_y+tangent*dt
+	var gravity_y := current_y+vertical*dt-0.5*acceleration*dt*dt
+	# Look around the expected road tangent, not a fixed window around today's
+	# body height. Rising grades can otherwise move right out of probe range.
+	var ahead_position := Vector3(ground.x,line_y,ground.z)+heading*distance
+	var ahead := below(body,ahead_position,0.38,3.6)
+	if ahead.is_empty():
+		return 0.0
+	var ahead_normal: Vector3 = ahead.normal
+	var next_tangent := -ahead_normal.dot(planar)/maxf(ahead_normal.y,0.66)
+	var bent_enough := (tangent-next_tangent)/speed >= 0.022
+	# Do not flatten a sampled hard step into a magic ramp. Real surface must
+	# both fall away from the tangent and below the predicted free trajectory.
+	return vertical if bent_enough and gravity_y-float(ahead.position.y) > 0.055 else 0.0
