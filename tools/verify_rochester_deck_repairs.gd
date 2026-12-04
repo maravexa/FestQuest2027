@@ -66,6 +66,27 @@ func _ready() -> void:
 		fitted,prior_steep,next_steep])
 	_check(fitted>1250.0 and prior_steep>350.0 and next_steep==0.0,"bound course removes severe grade spikes")
 
+	# Ford's bridge deck is one road course from Exchange to the Wilson
+	# approach. Lower terrain and the imported topology remain independent.
+	var ford_west := Vector2(-293.21,1117.8)
+	var ford_east := Vector2(-131.52,1260.36)
+	var ford_mid := Vector2(-224.95,1178.96)
+	var ford_y := scene._deck_height(ford_mid,1.0,"Ford Street")
+	_check(repair.active.has("ford_genesee") and repair.active["ford_genesee"].max_grade<0.005,
+		"Ford bridge has a continuous gentle slope across both tiles")
+	_check(ford_y > scene.elevation_at(ford_mid.x,ford_mid.y)+5.0,
+		"Ford deck spans the Genesee without following its elevation")
+	_check(is_equal_approx(scene._deck_height(ford_west,0.0,"Ford Street"),
+		scene._deck_height(ford_west,0.0,"Exchange Street")),
+		"Ford west abutment keeps its junction height")
+	_check(is_equal_approx(scene._deck_height(ford_east,0.0,"Ford Street"),
+		scene._deck_height(ford_east,0.0,"Ford Street to Joseph C Wilson Boulevard")),
+		"Ford east abutment keeps its junction height")
+
+	var ford_branch := Vector2(-259.79,1147.74)
+	_check(is_equal_approx(scene._deck_height(ford_branch,0.0,"Ford Street"),
+		scene._deck_height(ford_branch,0.0,"Ford Street to Exchange Boulevard")),
+		"Ford and Exchange slip road meet at one elevation")
 	var fair := Vector2(8468.39,4927.04)
 	var gorge := Vector2(-530.07,-4458.46)
 	var merge := Vector2(8467.14,4936.34)

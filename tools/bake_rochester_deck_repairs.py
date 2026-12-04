@@ -3,6 +3,7 @@
 
 No data downloads are needed. The measured controls are local model metres;
 the bake deliberately leaves unowned junctions at their existing height.
+Where only abutment ties are available, the straight profile is a game fit, not a survey.
 """
 import argparse
 import collections
@@ -18,7 +19,8 @@ DATA = ROOT / "ff27/data/rochester"
 TARGET = DATA / "rochester_deck_repair_records.gd"
 # Control tuples: source port (world x, world z, relative tier), physical y.
 # None retains the existing alignment. Never convert a relative tier to height.
-# Source: USGS NY_FEMAR2_Central_3_2018 class 2/17 near named ports.
+# Surveyed controls outside the Ford group: USGS NY_FEMAR2_Central_3_2018 class 2/17 near named ports.
+# Null-only paths are model fits tied to existing land approaches, not surveyed decks.
 FAIRPORT = "Exit 25 Interstate 490 Eastbound to Fairport Road"
 SPECS = [
     ("veterans_east", "S-104", .075, [
@@ -57,6 +59,14 @@ SPECS = [
         ((-1267.99,-480.65,0.14),None),((-1148.74,-509.92,0.68),157.94),
         ((-1078.78,-527.07,1),160.83),((-1024.00,-539.80,0.26),162.11),
         ((-1004.29,-543.30,0),None)]),
+    # NYSDOT BIN 4443800 spans the Genesee. The bare-earth pack has no Ford
+    # deck survey: tie Exchange and the Wilson approach, not the channel DEM.
+    ("ford_genesee", "Ford Street", .025, [
+        ((-293.21,1117.8,0),None),((-259.79,1147.74,0),161.25),
+        ((-131.52,1260.36,0),None)]),
+    # The short join is a real shared port; move the same branch, not just Ford.
+    ("ford_exchange_tie", "Ford Street to Exchange Boulevard", .055, [
+        ((-249.12,1074.6,0),None),((-259.79,1147.74,0),161.25)]),
     ("lake_boxart_rail", "Lake Avenue", .115, [
         ((-861.36,-8200.47,0),None),((-859.07,-8231.86,0),114.25),
         ((-857.09,-8258.59,1),114.60),((-856.06,-8273.23,0),None)]),
@@ -114,7 +124,7 @@ def main():
         rows.extend(r for entries in doc["roads"].values() for r in entries)
     paths=compile_paths(rows)
     parts=["## Generated with tools/bake_rochester_deck_repairs.py; use --check to verify.",
-           "## Each record binds a grade-aware GIS course to measured local deck controls.",
+           "## Each record binds a grade-aware GIS course to surveyed or fitted deck controls.",
            "extends RefCounted","","const PATHS := ["]
     for profile in paths:
         pid,route,limit,knots,spans=profile

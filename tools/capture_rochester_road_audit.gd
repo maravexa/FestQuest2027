@@ -130,6 +130,11 @@ func _run() -> void:
 		var east_y:float=map.elevation_at(east_eye.x,east_eye.y)+1.6
 		shots.append(["i490-exchange-bridge-frame",east_eye,Vector2(207,200),"",-1,1.6,159.1-east_y,"noon"])
 		shots.append(["west-main-city-night",Vector2(-126,-268),Vector2(-85,-285),"West Main Street",0,1.7,-1.2,"midnight"])
+	if OS.get_environment("FQ_ROAD_AUDIT_FORD")=="1":
+		shots.append(["ford-exchange-approach",Vector2(-280.3,1129.0),Vector2(-179,1220),"Ford Street",0,1.75,-1.8,"noon"])
+		var bank := Vector2(-273,1219)
+		var bank_y: float = map.elevation_at(bank.x,bank.y)+5.4
+		shots.append(["ford-river-profile",bank,Vector2(-220,1183),"",-1,5.4,160.6-bank_y,"noon"])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -168,6 +173,13 @@ func _run() -> void:
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
+		if shot[0]=="ford-exchange-approach":
+			await tree.physics_frame
+			var tested := _ford_contact_check(map)
+			print("FQ_FORD_CONTACT ",tested)
+			if tested<8:
+				tree.quit(1)
+				return
 		var divider_m:=0.0
 		var divider_terminals:=0
 		var bridge_bays:=0
@@ -198,6 +210,31 @@ func _run() -> void:
 	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(),"rochester_rendering":VideoSettings.rochester_rendering(), "terrain_density":VideoSettings.terrain_density(), "shadow_quality":VideoSettings.shadow_quality(),"msaa_3d":int(get_viewport().msaa_3d), "engine":Engine.get_version_info().string}, "  "))
 	report.close()
 	tree.quit(0)
+func _ford_contact_check(map: Node3D) -> int:
+	var fit: Dictionary = map._vertical_alignment.repairs._paths.get("ford_genesee", {})
+	if fit.is_empty():
+		return 0
+	var count := 0
+	var world := map.get_world_3d().direct_space_state
+	for tile: Vector2i in map._loaded:
+		for road: Array in map._roads.get("%d,%d" % [tile.x, tile.y], []):
+			if road[7]!="Ford Street" or not map._vertical_alignment.repairs.matches_segment(
+					Vector2(road[0],road[1]),Vector2(road[2],road[3]),road[7],road[4],road[5]):
+				continue
+			var frames: Array = map._sample_production_sections(road)
+			if frames.size()<2:
+				continue
+			var index := (frames.size()-1)/2
+			var center: Vector3 = Vector3(frames[index].mid).lerp(frames[index+1].mid,.47)
+			var q := PhysicsRayQueryParameters3D.create(center+Vector3.UP*.40,center-Vector3.UP*.40)
+			var hit := world.intersect_ray(q)
+			if hit.is_empty() or not hit.collider.is_in_group("rochester_road_surface") \
+					or absf(hit.position.y-center.y)>.07:
+				print("FQ_FORD_CONTACT_FAIL ",center," got ",hit)
+				return 0
+			count+=1
+	return count
+
 # Fixed cameras require the complete local 3×3, not the entire outer scenery
 # queue; the distant terrain remains visible while the outer cells finish.
 func _local_camera_tiles_ready(map:Node3D,expected:Vector2i)->bool:

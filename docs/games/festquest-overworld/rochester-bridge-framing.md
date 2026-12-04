@@ -90,6 +90,35 @@ aggregated CPU time per tile while other Xena work was active. This
 excludes mesh submission and is not a frame interval; the actual game
 checks its budget between road rows.
 
+## Vertical alignment is a separate input
+
+Framing inherits the live road section, so it cannot fix a pavement profile
+that imported terrain has already distorted. A source grade tag still
+describes topology, not height. Keep surveyed deck paths where available;
+otherwise fit a longitudinal profile between the approach ports and validate
+the crossings below it. The ground and wet envelope govern bearing feet,
+not deck height.
+
+At Ford Street (BIN 4443800) the default build now runs a continuous
+215.6 m course from Exchange Street to the Wilson Boulevard approach.
+The same alignment group fits the 81.3 m Exchange slip road so the shared
+port has one elevation. The main course went from sample slopes of
+−36.46% to +48.04% to −0.41% to 0.00%. These are game mesh measurements,
+not measurements of the actual bridge. Ford uses the existing corridor
+profile, not a different bridge constructor. Its endpoints retain their
+existing elevations; no lower river or terrain heights were substituted
+for the deck. The Ford improvement does not imply other imported bridges
+have validated height controls.
+
+For the road editor, author vertical control points in road station metres
+with either a constant grade or a gentle vertical curve. Save them with
+the road and apply them to the same surface/collision, GPS and framing
+pipeline. Regression examples should include a level bridge over an uneven
+river, and the Gates I-390/I-490-style stacked crossing with independent
+routes, lower-road clearance and reflow of piers after editing either road.
+Reject invalid ties or inadequate clearance instead of making every
+imported bridge flat or changing the lower road silently.
+
 ## Next detailing pass
 
 The native Xena High I-490/West Main underpass check confirmed that the
