@@ -11,15 +11,34 @@ var _camera: Camera3D
 var _camera_arm: SpringArm3D
 var _cockpit_camera: Camera3D
 var _cockpit_eye: Marker3D
+var _cockpit_rest_basis := Basis.IDENTITY
 var _cockpit_preferred: bool = false
 var _sedan_asset_loaded: bool = false
 var _camera_zoom_target: float
-var _headlight: SpotLight3D
+var _cockpit_look := Vector2.ZERO
+var _headlights: Array[SpotLight3D] = []
+# Keep a primary light for legacy world-light diagnostics.
+var _headlight: SpotLight3D:
+	get:
+		return _headlights.front() if not _headlights.is_empty() else null
+var _tail_light: SpotLight3D
+var _tail_lenses: Array[StandardMaterial3D] = []
+var _brake_lights_active := false
 var _actual_speed: float = 0.0
 
 const DRIVE_CAMERA_FOV := 70.0
 const DRIVE_CAMERA_MIN := 3.4
 const DRIVE_CAMERA_MAX := 34.0
+const DRIVE_REST_PITCH := -0.22
+const DRIVE_LOOK_SENSITIVITY := 0.002
+const DRIVE_LOOK_PITCH_MIN := -1.10
+const DRIVE_LOOK_PITCH_MAX := 0.48
+const COCKPIT_LOOK_YAW_LIMIT := 1.65
+const COCKPIT_LOOK_PITCH_DOWN := -0.62
+const COCKPIT_LOOK_PITCH_UP := 0.52
+const TAIL_RUNNING_ENERGY := 0.75
+const TAIL_BRAKE_ENERGY := 3.7
+const BRAKE_LIGHT_SPEED_THRESHOLD := 0.40
 const COCKPIT_FOV := 57.0
 const COCKPIT_NEAR := 0.045
 # Optional normalized visual asset; not a physics dependency. +Y up, -Z forward,
@@ -70,7 +89,8 @@ func _ready() -> void:
 	add_child(_chassis)
 	_make_chassis()
 	_setup_drive_camera()
-	_setup_headlight()
+	_setup_headlights()
+	_setup_rear_light()
 	set_process_unhandled_input(false)
 	set_physics_process(false)
 
@@ -79,7 +99,7 @@ func _setup_drive_camera() -> void:
 	_camera_arm = SpringArm3D.new()
 	_camera_arm.name = "DriveCameraArm"
 	_camera_arm.position = Vector3(0,1.50 if motorcycle else 1.70,0)
-	_camera_arm.rotation.x = -0.22
+	_camera_arm.rotation.x = DRIVE_REST_PITCH
 	_camera_arm.collision_mask = PlayerCameraRig.CAMERA_COLLISION_MASK
 	_camera_arm.margin = PlayerCameraRig.CAMERA_COLLISION_MARGIN
 	var lens := SphereShape3D.new()
@@ -104,7 +124,8 @@ func _setup_drive_camera() -> void:
 	# Use the visual marker's seat location without inheriting asset scale
 	# or the chassis' exaggerated cornering lean.
 	var eye := global_transform.affine_inverse()*_cockpit_eye.global_transform
-	_cockpit_camera.transform = Transform3D(eye.basis.orthonormalized(),eye.origin)
+	_cockpit_rest_basis = eye.basis.orthonormalized()
+	_cockpit_camera.transform = Transform3D(_cockpit_rest_basis,eye.origin)
 	add_child(_cockpit_camera)
 
 
@@ -123,23 +144,77 @@ func _apply_seated_camera() -> void:
 		_camera.make_current()
 
 
-func _setup_headlight() -> void:
-	_headlight = SpotLight3D.new()
-	_headlight.name = "RoadHeadlight"
-	_headlight.position = Vector3(0.0,0.82,-0.94) if motorcycle else Vector3(0.0,0.85,-2.16)
-	_headlight.rotation.x = -0.10
-	_headlight.light_color = Color(0.91,0.95,1.0)
-	_headlight.light_energy = 6.2
-	_headlight.spot_angle = 28.0 if motorcycle else 32.0
-	_headlight.spot_range = 72.0
-	_headlight.spot_attenuation = 0.72
-	_headlight.shadow_enabled = false
-	_headlight.hide()
-	add_child(_headlight)
+func _setup_headlights() -> void:
+	if motorcycle:
+		_add_headlight("RoadHeadlight", Vector3(0.0,0.82,-0.94), -0.10, 0.0, 28.0, 6.2)
+		return
+	# Recessed sports-car lenses are lower and narrower than the fallback bumper.
+	var lens := Vector3(0.46,0.39,-1.81) if _sedan_asset_loaded else Vector3(0.56,0.32,-2.16)
+	_add_headlight("RoadHeadlightLeft", Vector3(-lens.x,lens.y,lens.z), -0.055, 0.026, 24.0, 5.4)
+	_add_headlight("RoadHeadlightRight", lens, -0.055, -0.026, 24.0, 5.4)
 
+
+func _add_headlight(lamp_name: String, at: Vector3, pitch: float, yaw: float, angle: float, energy: float) -> void:
+	var light := SpotLight3D.new()
+	light.name = lamp_name
+	light.position = at
+	light.rotation = Vector3(pitch,yaw,0.0)
+	light.light_color = Color(0.91,0.95,1.0)
+	light.light_energy = energy
+	light.spot_angle = angle
+	light.spot_range = 72.0
+	light.spot_attenuation = 0.72
+	light.shadow_enabled = false
+	light.hide()
+	_headlights.append(light)
+	add_child(light)
+
+
+func _setup_rear_light() -> void:
+	_tail_light = SpotLight3D.new()
+	_tail_light.name = "RoadTailLight"
+	_tail_light.position = Vector3(0.0,0.39,0.96) if motorcycle else Vector3(0.0,0.38,1.85)
+	if not motorcycle and not _sedan_asset_loaded:
+		_tail_light.position.z = 2.16
+	_tail_light.rotation = Vector3(-0.16,PI,0.0)
+	_tail_light.light_color = Color(1.0,0.075,0.035)
+	_tail_light.spot_range = 16.0
+	_tail_light.spot_angle = 36.0
+	_tail_light.spot_attenuation = 0.9
+	_tail_light.shadow_enabled = false
+	_tail_light.hide()
+	add_child(_tail_light)
+	if _sedan_asset_loaded:
+		# A local copy changes lens glow without mutating the imported shared material.
+		for node in _chassis.find_children("*","MeshInstance3D",true,false):
+			var mesh_node := node as MeshInstance3D
+			for surface in mesh_node.mesh.get_surface_count():
+				var material := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
+				if material != null and material.resource_name == "Tail Lamp Red":
+					var lens := material.duplicate() as StandardMaterial3D
+					mesh_node.set_surface_override_material(surface,lens)
+					_tail_lenses.append(lens)
+	_set_lights_power(false)
+
+
+func _set_lights_power(on: bool) -> void:
+	for light in _headlights:
+		light.visible = on
+	_tail_light.visible = on
+	_set_brake_light(false,true)
+
+
+func _set_brake_light(braking: bool, refresh: bool = false) -> void:
+	if _brake_lights_active == braking and not refresh:
+		return
+	_brake_lights_active = braking
+	_tail_light.light_energy = TAIL_BRAKE_ENERGY if braking else TAIL_RUNNING_ENERGY
+	var glow := (2.8 if braking else 0.55) if _tail_light.visible else 0.08
+	for lens in _tail_lenses:
+		lens.emission_energy_multiplier = glow
 
 func adjust_drive_zoom(direction: int) -> void:
-	if is_instance_valid(driver) and not is_cockpit_view():
+	if _driver_can_control_view() and not is_cockpit_view():
 		_camera_zoom_target = clampf(_camera_zoom_target + direction*PlayerCameraRig.CAMERA_ZOOM_STEP,
 			DRIVE_CAMERA_MIN, DRIVE_CAMERA_MAX)
 
@@ -166,7 +241,8 @@ func try_enter(player: CharacterBody3D) -> bool:
 	player.collision_mask = 0
 	player.hide()
 	_apply_seated_camera()
-	_headlight.show()
+	_reset_camera_look()
+	_set_lights_power(true)
 	set_process_unhandled_input(true)
 	set_physics_process(true)
 	return true
@@ -182,7 +258,7 @@ func try_exit() -> bool:
 func release_driver(reseat: bool) -> void:
 	if not is_instance_valid(driver):
 		driver = null
-		_headlight.hide()
+		_set_lights_power(false)
 		reset_developer_motion()
 		set_process_unhandled_input(false)
 		set_physics_process(false)
@@ -200,7 +276,7 @@ func release_driver(reseat: bool) -> void:
 	if is_instance_valid(_player_cam):
 		_player_cam.make_current()
 	driver = null
-	_headlight.hide()
+	_set_lights_power(false)
 	_actual_speed = 0.0
 	_camera.fov = DRIVE_CAMERA_FOV
 	reset_developer_motion()
@@ -236,15 +312,55 @@ func _dev_controls_ready() -> bool:
 		and not (is_instance_valid(map_list) and map_list.visible)
 
 
+func _driver_can_control_view() -> bool:
+	if not is_instance_valid(driver) or _suspended_input or get_tree().paused \
+			or get_viewport().gui_get_focus_owner() != null:
+		return false
+	var current := get_viewport().get_camera_3d()
+	return is_instance_valid(current) and (current == _camera or current == _cockpit_camera) \
+		and (not _dev_mode_active() or _dev_controls_ready())
+
+
+func _reset_camera_look() -> void:
+	_camera_arm.rotation = Vector3(DRIVE_REST_PITCH,0.0,0.0)
+	_cockpit_look = Vector2.ZERO
+	if is_instance_valid(_cockpit_camera):
+		_cockpit_camera.basis = _cockpit_rest_basis
+
+
+func _apply_mouse_look(delta: Vector2) -> void:
+	var look := -delta*DRIVE_LOOK_SENSITIVITY
+	if is_cockpit_view():
+		_cockpit_look.x = clampf(_cockpit_look.x+look.x,-COCKPIT_LOOK_YAW_LIMIT,COCKPIT_LOOK_YAW_LIMIT)
+		_cockpit_look.y = clampf(_cockpit_look.y+look.y,COCKPIT_LOOK_PITCH_DOWN,COCKPIT_LOOK_PITCH_UP)
+		# Yaw about vehicle up; pitch about the seat's local right. Keep its fixed eye point.
+		_cockpit_camera.basis = Basis(Vector3.UP,_cockpit_look.x)*_cockpit_rest_basis \
+			*Basis(Vector3.RIGHT,_cockpit_look.y)
+	else:
+		# Rotate the collision-aware spring arm, never the chassis or its steering state.
+		var yaw := wrapf(_camera_arm.rotation.y+look.x,-PI,PI)
+		var pitch := clampf(_camera_arm.rotation.x+look.y,DRIVE_LOOK_PITCH_MIN,DRIVE_LOOK_PITCH_MAX)
+		_camera_arm.rotation = Vector3(pitch,yaw,0.0)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_instance_valid(driver):
 		return
 	if event.is_action_pressed("toggle_camera_mode") and is_instance_valid(_cockpit_camera):
-		if not _suspended_input and get_viewport().gui_get_focus_owner() == null \
-				and (not _dev_mode_active() or _dev_controls_ready()):
+		if _driver_can_control_view():
 			_cockpit_preferred = not _cockpit_preferred
 			_apply_seated_camera()
 			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion:
+		if _driver_can_control_view() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_apply_mouse_look(event.screen_relative)
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and _driver_can_control_view():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
 		return
 	if not _dev_controls_ready() or not event.is_action_pressed("build_fly_toggle"):
 		return
@@ -259,7 +375,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		floor_snap_length = 0.0
 		velocity.y = 0.0
 	get_viewport().set_input_as_handled()
-
 
 func _begin_dev_landing() -> void:
 	_dev_flying = false
@@ -305,7 +420,7 @@ func road_speed_mph() -> int:
 
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(driver):
-		_headlight.hide()
+		_set_lights_power(false)
 		reset_developer_motion()
 		set_process_unhandled_input(false)
 		set_physics_process(false)
@@ -328,6 +443,9 @@ func _physics_process(dt: float) -> void:
 	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
 	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
 	var opposing := signf(target) != signf(_forward_speed) and throttle != 0.0
+	# Counter-throttle is a brake only while still moving in the opposite
+	# direction. Holding reverse from rest never keeps the brake lamp bright.
+	_set_brake_light(handbrake or (opposing and absf(_forward_speed) > BRAKE_LIGHT_SPEED_THRESHOLD))
 	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
 	if handbrake:
 		target *= 0.46
@@ -421,7 +539,7 @@ func _make_chassis() -> void:
 		for z: float in [-0.82,0.82]:
 			_wheel(Vector3(0,-0.12,z), 0.34, 0.13, rubber)
 		_piece(_chassis, Vector3(0.25,0.14,0.08), Vector3(0,0.39,-0.86), Color(0.9,0.94,1.0), true)
-		_piece(_chassis, Vector3(0.20,0.09,0.09), Vector3(0,0.37,0.88), Color(1.0,0.12,0.1), true)
+		_make_tail_lens(Vector3(0.20,0.09,0.09),Vector3(0,0.37,0.88))
 	else:
 		if not _mount_optional_sedan_asset():
 			_make_sedan_fallback(paint,rubber)
@@ -467,7 +585,7 @@ func _make_sedan_fallback(paint: Color, rubber: Color) -> void:
 		for z: float in [-1.30,1.33]:
 			_wheel(Vector3(side*0.84,-0.10,z),0.37,0.24,rubber)
 		_piece(_chassis,Vector3(0.33,0.15,0.08),Vector3(side*0.56,0.29,-2.10),Color(0.93,0.94,1.0),true)
-		_piece(_chassis,Vector3(0.33,0.15,0.08),Vector3(side*0.56,0.31,2.10),Color(0.93,0.10,0.16),true)
+		_make_tail_lens(Vector3(0.33,0.15,0.08),Vector3(side*0.56,0.31,2.10))
 
 	var steering := MeshInstance3D.new()
 	var ring := TorusMesh.new()
@@ -515,7 +633,12 @@ func _wheel(at: Vector3, radius: float, thick: float, color: Color) -> void:
 	_chassis.add_child(mi)
 
 
-func _piece(parent: Node3D, size: Vector3, at: Vector3, color: Color, emissive: bool = false) -> void:
+func _make_tail_lens(size: Vector3, at: Vector3) -> void:
+	var lens := _piece(_chassis,size,at,Color(0.93,0.085,0.12),true)
+	_tail_lenses.append(lens.material_override as StandardMaterial3D)
+
+
+func _piece(parent: Node3D, size: Vector3, at: Vector3, color: Color, emissive: bool = false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
@@ -523,6 +646,7 @@ func _piece(parent: Node3D, size: Vector3, at: Vector3, color: Color, emissive: 
 	mi.position = at
 	mi.material_override = _make_material(color, emissive)
 	parent.add_child(mi)
+	return mi
 
 
 func _make_material(color: Color, emissive: bool) -> StandardMaterial3D:

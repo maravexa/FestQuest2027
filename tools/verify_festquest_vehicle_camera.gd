@@ -54,6 +54,21 @@ func _exercise() -> void:
 	await _key(KEY_E)
 	_check("physical E initially mounts in the existing chase view",sedan.driver == player
 		and get_viewport().get_camera_3d() == sedan._camera and not player.visible)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if DisplayServer.get_name() == "headless":
+		print("FQ_COCKPIT NOTE dummy display checks view math; run rendered fixture for mouse capture")
+	var steering_basis := sedan.global_basis
+	var before_orbit: Vector3 = sedan._camera_arm.rotation
+	await _look(Vector2(90,-42),sedan)
+	var looked_chase: Vector3 = sedan._camera_arm.rotation
+	_check("captured mouse orbits chase yaw and pitch without turning the car",
+		looked_chase.y < before_orbit.y - 0.10 and looked_chase.x > before_orbit.x + 0.05
+		and sedan.global_basis.is_equal_approx(steering_basis))
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _look(Vector2(140,80))
+	_check("an uncaptured pointer does not rotate the chase camera",
+		sedan._camera_arm.rotation.is_equal_approx(looked_chase))
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var target: float = sedan._camera_zoom_target
 	_wheel(MOUSE_BUTTON_WHEEL_UP)
 	await _frames(6)
@@ -69,6 +84,19 @@ func _exercise() -> void:
 	_check("the road ahead is in the windshield perspective",sedan._cockpit_camera.is_position_in_frustum(front)
 		and not sedan._cockpit_camera.is_position_behind(front)
 		and absf(sedan._cockpit_camera.global_position.y-spawn_y) < 1.6)
+	var eye_position: Vector3 = sedan._cockpit_camera.position
+	var eye_basis: Basis = sedan._cockpit_camera.basis
+	await _look(Vector2(110,-48),sedan)
+	_check("captured mouse turns the cockpit head at its fixed seat without steering",
+		not sedan._cockpit_camera.basis.is_equal_approx(eye_basis)
+		and sedan._cockpit_camera.position.is_equal_approx(eye_position)
+		and sedan._camera_arm.rotation.is_equal_approx(looked_chase)
+		and sedan.global_basis.is_equal_approx(steering_basis))
+	await _look(Vector2(3500,-3300),sedan)
+	_check("cockpit look is bounded even on a large motion",
+		is_equal_approx(sedan._cockpit_look.x,-sedan.COCKPIT_LOOK_YAW_LIMIT)
+		and is_equal_approx(sedan._cockpit_look.y,sedan.COCKPIT_LOOK_PITCH_UP)
+		and sedan._cockpit_camera.position.is_equal_approx(eye_position))
 	var cockpit_fov: float = sedan._cockpit_camera.fov
 	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
 	await _frames(8)
@@ -84,15 +112,19 @@ func _exercise() -> void:
 	shell.get_node("OverworldHUD").add_child(line)
 	line.grab_focus()
 	await tree.process_frame
+	var limits_basis: Basis = sedan._cockpit_camera.basis
 	await _key(KEY_V)
-	_check("focused text input is not stolen by the vehicle",sedan.is_cockpit_view())
+	await _look(Vector2(-140,40))
+	_check("focused text input owns hotkeys and the vehicle does not steal its pointer",
+		sedan.is_cockpit_view() and sedan._cockpit_camera.basis.is_equal_approx(limits_basis))
 	line.release_focus()
 	line.queue_free()
 	await tree.process_frame
 
 	await _key(KEY_V)
-	_check("switching back restores exact chase zoom",not sedan.is_cockpit_view()
-		and get_viewport().get_camera_3d() == sedan._camera and is_equal_approx(sedan._camera_zoom_target,closer))
+	_check("switching back restores exact chase zoom and independent orbit",not sedan.is_cockpit_view()
+		and get_viewport().get_camera_3d() == sedan._camera and is_equal_approx(sedan._camera_zoom_target,closer)
+		and sedan._camera_arm.rotation.is_equal_approx(looked_chase))
 	await _key(KEY_V)
 	map._update_drive_hud(player)
 	_check("Rochester car HUD advertises the actual V action",map._drive_readout._help.text.contains("V view"))
@@ -125,8 +157,9 @@ func _exercise() -> void:
 	_check("the view action still belongs to the player when on foot",player._camera_rig.mode() != foot_mode
 		and not sedan.is_cockpit_view())
 	await _key(KEY_E)
-	_check("remount remembers the selected seated view but not the hidden avatar",sedan.driver == player
-		and sedan.is_cockpit_view() and not player.visible)
+	_check("remount remembers view choice but returns the seat to forward framing",sedan.driver == player
+		and sedan.is_cockpit_view() and not player.visible
+		and sedan._cockpit_camera.basis.is_equal_approx(eye_basis))
 	await _key(KEY_E)
 	KeybindManager.rebind(&"toggle_camera_mode",KEY_V)
 	tree.quit(0 if _fail == 0 else 1)
@@ -184,6 +217,22 @@ func _hits_mesh(eye: Vector3, ray: Vector3, triangle_vertices: PackedVector3Arra
 func _frames(n: int) -> void:
 	for i in range(n):
 		await get_tree().physics_frame
+
+
+func _look(pixels: Vector2, ride: CharacterBody3D = null) -> void:
+	# Dummy display cannot capture the mouse. Check transform math in that run;
+	# the rendered Wayland variant covers the real captured-input routing.
+	if ride != null and DisplayServer.get_name() == "headless":
+		ride.call("_apply_mouse_look",pixels)
+		await get_tree().process_frame
+		return
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(960,540)
+	motion.global_position = motion.position
+	motion.relative = pixels
+	motion.screen_relative = pixels
+	Input.parse_input_event(motion)
+	await get_tree().process_frame
 
 
 func _wheel(button: MouseButton) -> void:
