@@ -4,7 +4,8 @@
 extends Node
 
 const Junction := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
-const STOP_BAR_M := 4.72 # West Main's painted stop-bar station, measured from trimmed port
+const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
+const STOP_BAR_M := Markings.WEST_MAIN_BAR_M # One source with the rendered stop-bar paint.
 const PHASES := [
 	{"axis":0,"lamp":"green","duration":26.0},
 	{"axis":0,"lamp":"yellow","duration":3.0},
