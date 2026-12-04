@@ -1,0 +1,13 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://ff27/assets/vehicles/rochester_motorcycle/road_motorcycle.glb" id="1_motorcycle"]
+
+[node name="RochesterMotorcycleVisual" type="Node3D"]
+
+[node name="RoadMotorcycle" parent="." instance=ExtResource("1_motorcycle")]
+
+[node name="HeadlightSocket" type="Marker3D" parent="."]
+position = Vector3(0, 0.8, -0.696)
+
+[node name="TailLightSocket" type="Marker3D" parent="."]
+position = Vector3(0, 0.64, 0.951)

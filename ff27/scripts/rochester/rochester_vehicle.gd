@@ -14,6 +14,11 @@ var _cockpit_eye: Marker3D
 var _cockpit_rest_basis := Basis.IDENTITY
 var _cockpit_preferred: bool = false
 var _sedan_asset_loaded: bool = false
+var _bike_wheels: Array[Node3D] = []
+var _bike_wheel_spin: float = 0.0
+var _bike_headlight_at := Vector3(0,0.82,-0.94)
+var _bike_tail_light_at := Vector3(0,0.39,0.96)
+var _bike_front_lens: StandardMaterial3D
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -44,6 +49,8 @@ const COCKPIT_NEAR := 0.045
 # Optional normalized visual asset; not a physics dependency. +Y up, -Z forward,
 # wheel contact at y≈-0.18, and a child Marker3D named CockpitEye.
 const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester_sedan.tscn"
+const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/rochester_motorcycle.tscn"
+const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
 # This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
 const DEV_SPRINT_MULTIPLIER := 1.55
@@ -146,7 +153,7 @@ func _apply_seated_camera() -> void:
 
 func _setup_headlights() -> void:
 	if motorcycle:
-		_add_headlight("RoadHeadlight", Vector3(0.0,0.82,-0.94), -0.10, 0.0, 28.0, 6.2)
+		_add_headlight("RoadHeadlight", _bike_headlight_at, -0.10, 0.0, 28.0, 6.2)
 		return
 	# Recessed sports-car lenses are lower and narrower than the fallback bumper.
 	var lens := Vector3(0.46,0.39,-1.81) if _sedan_asset_loaded else Vector3(0.56,0.32,-2.16)
@@ -173,7 +180,7 @@ func _add_headlight(lamp_name: String, at: Vector3, pitch: float, yaw: float, an
 func _setup_rear_light() -> void:
 	_tail_light = SpotLight3D.new()
 	_tail_light.name = "RoadTailLight"
-	_tail_light.position = Vector3(0.0,0.39,0.96) if motorcycle else Vector3(0.0,0.38,1.85)
+	_tail_light.position = _bike_tail_light_at if motorcycle else Vector3(0.0,0.38,1.85)
 	if not motorcycle and not _sedan_asset_loaded:
 		_tail_light.position.z = 2.16
 	_tail_light.rotation = Vector3(-0.16,PI,0.0)
@@ -201,6 +208,8 @@ func _set_lights_power(on: bool) -> void:
 	for light in _headlights:
 		light.visible = on
 	_tail_light.visible = on
+	if is_instance_valid(_bike_front_lens):
+		_bike_front_lens.emission_energy_multiplier = 2.2 if on else 0.08
 	_set_brake_light(false,true)
 
 
@@ -495,6 +504,13 @@ func _physics_process(dt: float) -> void:
 	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
 	var measured := get_real_velocity()
+	if is_on_floor() and not _bike_wheels.is_empty():
+		# Render only: axle spin follows measured forward/reverse travel, not
+		# throttle. Steering/lean, hull contact and all handling stay separate.
+		var roll := measured.dot(global_basis.z) * dt / BIKE_TIRE_RADIUS
+		_bike_wheel_spin = fposmod(_bike_wheel_spin + roll, TAU)
+		for wheel: Node3D in _bike_wheels:
+			wheel.rotation.x = _bike_wheel_spin
 	_actual_speed = lerpf(_actual_speed,Vector2(measured.x, measured.z).length(),1.0-exp(-7.0*dt))
 	var stretch := smoothstep(8.0,37.0,_actual_speed)*6.0
 	_camera.fov = lerpf(_camera.fov,DRIVE_CAMERA_FOV+stretch,1.0-exp(-4.0*dt))
@@ -533,6 +549,8 @@ func _make_chassis() -> void:
 	var silver := Color(0.28,0.37,0.45)
 	var rubber := Color(0.028,0.030,0.034)
 	if motorcycle:
+		if _mount_optional_motorcycle_asset():
+			return
 		_piece(_chassis, Vector3(0.38,0.35,1.40), Vector3(0,0.22,0), paint)
 		_piece(_chassis, Vector3(0.34,0.16,0.60), Vector3(0,0.49,0.13), rubber)
 		_piece(_chassis, Vector3(0.78,0.07,0.07), Vector3(0,0.73,-0.52), silver)
@@ -543,6 +561,46 @@ func _make_chassis() -> void:
 	else:
 		if not _mount_optional_sedan_asset():
 			_make_sedan_fallback(paint,rubber)
+
+
+func _mount_optional_motorcycle_asset() -> bool:
+	if not ResourceLoader.exists(BIKE_VISUAL_PATH,"PackedScene"):
+		return false
+	var packed := load(BIKE_VISUAL_PATH) as PackedScene
+	if packed == null:
+		return false
+	var visual := packed.instantiate() as Node3D
+	if visual == null:
+		return false
+	var front_wheel := visual.find_child("FrontWheel",true,false) as Node3D
+	var rear_wheel := visual.find_child("RearWheel",true,false) as Node3D
+	var head := visual.find_child("HeadlightSocket",true,false) as Marker3D
+	var tail := visual.find_child("TailLightSocket",true,false) as Marker3D
+	var front_lens := _copy_bike_lens(visual.find_child("FrontLens",true,false) as MeshInstance3D)
+	var tail_lens := _copy_bike_lens(visual.find_child("TailLens",true,false) as MeshInstance3D)
+	if front_wheel == null or rear_wheel == null or head == null or tail == null \
+			or front_lens == null or tail_lens == null:
+		visual.free()
+		push_warning("Rochester motorcycle visual is incomplete; using its drivable fallback.")
+		return false
+	_chassis.add_child(visual)
+	_bike_headlight_at = _chassis.to_local(head.global_position)
+	_bike_tail_light_at = _chassis.to_local(tail.global_position)
+	_bike_wheels.assign([front_wheel,rear_wheel])
+	_bike_front_lens = front_lens
+	_tail_lenses.append(tail_lens)
+	return true
+
+
+func _copy_bike_lens(node: MeshInstance3D) -> StandardMaterial3D:
+	if node == null or node.mesh == null or node.mesh.get_surface_count() != 1:
+		return null
+	var material := node.mesh.surface_get_material(0) as StandardMaterial3D
+	if material == null:
+		return null
+	var lens := material.duplicate() as StandardMaterial3D
+	node.set_surface_override_material(0,lens)
+	return lens
 
 
 func _mount_optional_sedan_asset() -> bool:
