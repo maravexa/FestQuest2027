@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/audit_rochester_i490_exit_sections.gd" id="1"]
+
+[node name="I490ExitSections" type="Node"]
+script = ExtResource("1")
