@@ -2,6 +2,7 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const Buildings = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
+const Frontage = preload("res://ff27/scripts/rochester/rochester_frontage_kit.gd")
 const Travel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
 const WestMain = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const PARK_CORNER := Vector2(2150.62, 392.96)
@@ -33,14 +34,22 @@ func _exercise() -> void:
 		[downtown.size(), park.size(), str(pilot.skipped_lots())], downtown.size() >= 7 and park.size() >= 7)
 	var families: Dictionary = {}
 	for row: Array in downtown + park:
-		families[row[4]] = row[5]
+		if row[5] != &"park_residential_infill":
+			families[row[4]] = row[5]
 	_check("same city contains five authored templates, including residential and neighborhood retail",
 		families.size() == 5 and families.get(&"house") == &"R-2" and families.get(&"storefront") == &"C-1")
 	_check("generated styles are zoning constrained, deterministic and fail closed on unknown zones",
 		Buildings.style_for_zone(&"R-2",&"park_house_2",&"") == &"house"
 		and Buildings.style_for_zone(&"C-1",&"park_shops_1",&"") == &"storefront"
 		and Buildings.style_for_zone(&"R-2",&"park_house_2",&"glass_office") == &""
-		and Buildings.style_for_zone(&"unknown",&"site",&"") == &"")
+		and Buildings.style_for_zone(&"unknown",&"site",&"") == &""
+		and Buildings.style_for_zone(&"M-1",&"yard",&"") == &"industrial"
+		and Buildings.style_for_zone(&"M-1",&"yard",&"house") == &"")
+	_check("all six finish families are deterministic, bounded to the lot and support an actual recessed window frame",
+		_check_kit())
+	var infill := park.filter(func(lot: Array) -> bool: return lot[5]==&"park_residential_infill")
+	_check("Park/Oxford receives at least one row of approved road-facing housing, never wholesale fabricated zoning",
+		infill.size() >= 6 and infill.size() <= Buildings.PARK_INFILL_CAP)
 	_check("pilot safety checks crossing inside a footprint, road-end setback and rotated clear area", _capsule_edges())
 	var clearance := 100.0
 	var overlaps := false
@@ -70,6 +79,9 @@ func _exercise() -> void:
 	_check("arrival cell uses bounded shells + detail batches, not per-window nodes",
 		west_shell != null and west_details != null and west_details.multimesh.instance_count > 40 and
 		west_details.multimesh.instance_count < 1300 and west_details.get_child_count() == 0)
+	var snapshots: Dictionary = downtown_cell.get_meta("building_kit_counts", {}).duplicate()
+	_check("West Main has street-facing placards and detached panes, relief, metal trim and sleeping night overlays",
+		_kit_coverage(downtown_cell, true))
 	_check("downtown collision geometry matches render volume and rejects inside-building teleport",
 		_check_tile_hulls(map, downtown_cell) and _rejects_landing(map, player, downtown_cell))
 	_check("actual sidewalk and four road approaches are free of obstructing building shapes",
@@ -98,6 +110,8 @@ func _exercise() -> void:
 		east_roof != null and east_roof.multimesh.instance_count >= 4
 		and east_roof.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		and east_shell != null and east_shell.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	_check("Park/Oxford has individually toned houses, chimney fittings, grouped panes and gables",
+		_kit_coverage(east_cell, false))
 	_check("Park/Oxford visual shells have matching layer-1 collision and Open Mall street remains clear",
 		_check_tile_hulls(map, east_cell) and not _building_ray(map, PARK_CORNER))
 	VideoSettings.set_value(&"object_shadows", false)
@@ -109,8 +123,54 @@ func _exercise() -> void:
 	var returned: Node3D = map._loaded.get(WestMain.TILE)
 	_check("returning recreates the same stable building IDs in one owner, with no duplicate physics",
 		is_instance_valid(returned) and _check_tile_hulls(map, returned)
-		and tree.get_nodes_in_group("rochester_building_surface").size() <= 3)
+		and tree.get_nodes_in_group("rochester_building_surface").size() <= 3
+		and snapshots == returned.get_meta("building_kit_counts", {}))
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _empty_kit() -> Dictionary:
+	return {"panes":[],"reveals":[],"trim":[],"boxy":[],"roofs":[],"lit":[],"signs":[]}
+
+
+func _check_kit() -> bool:
+	var form := Vector3(16.5,12.4,15.0)
+	var padding := Buildings.FACADE_PAD_M
+	for style: StringName in Buildings.STYLE:
+		var a := _empty_kit()
+		var b := _empty_kit()
+		for kit in [a,b]:
+			Frontage.build(kit,Vector3.ZERO,Basis.IDENTITY,form,Buildings.STYLE[style],
+				style,&"test_style",1)
+		if a != b or a.panes.size() != a.reveals.size() or a.panes.is_empty() or a.panes.size() > 4*8*8:
+			return false
+		for group in [a.panes,a.reveals,a.trim,a.boxy,a.roofs]:
+			for item: Array in group:
+				var t: Transform3D = item[0]
+				for x: float in [-0.5,0.5]:
+					for z: float in [-0.5,0.5]:
+						var point := t*Vector3(x,0,z)
+						if absf(point.x)>form.x*0.5+padding or absf(point.z)>form.z*0.5+padding:
+							return false
+	var relief: ArrayMesh = Frontage.new().surround_mesh()
+	var bounds := relief.get_aabb()
+	return relief.get_surface_count() == 1 and bounds.size.z > 0.95
+
+
+func _kit_coverage(cell: Node3D, named: bool) -> bool:
+	if cell == null:
+		return false
+	var counts: Dictionary = cell.get_meta("building_kit_counts", {})
+	var shell := cell.get_node_or_null("RochesterBuildingShells") as MultiMeshInstance3D
+	var reveal := cell.get_node_or_null("RochesterBuildingReveals") as MultiMeshInstance3D
+	var fittings := cell.get_node_or_null("RochesterBuildingFittings") as MultiMeshInstance3D
+	var windows := cell.get_node_or_null("EveningWindowLights") as MultiMeshInstance3D
+	print("FQ_BUILDINGS tile=", cell.name, " streams=", counts)
+	return counts.get("panes",0)>18 and counts.panes == counts.reveals and counts.trim > counts.shells \
+		and (counts.signs > 0 if named else counts.roofs > 0) and counts.signs <= counts.shells \
+		and shell != null and shell.multimesh.use_custom_data and shell.material_override is ShaderMaterial \
+		and reveal != null and fittings != null and reveal.visibility_range_end == Frontage.DETAILS_VISIBLE_M \
+		and fittings.visibility_range_end == Frontage.DETAILS_VISIBLE_M and windows != null \
+		and windows.multimesh.instance_count == counts.evening_panes
 
 
 func _lots(map: Node3D, rect: Rect2) -> Array:
@@ -192,7 +252,7 @@ func _check_junction_clear(map: Node3D, cell: Node3D) -> bool:
 
 func _legacy_clear(map: Node3D) -> bool:
 	for cell: Node3D in map._loaded.values():
-		var mi := cell.get_node_or_null("RochesterLegacyCityBlocks") as MultiMeshInstance3D
+		var mi := cell.get_node_or_null("RochesterLegacyCityBlocks") as GeometryInstance3D
 		if mi == null:
 			continue
 		for form: Transform3D in mi.get_meta("authored_blocks", []):
@@ -209,9 +269,11 @@ func _legacy_collision(map: Node3D) -> bool:
 	var covered_tiles := 0
 	for tile: Vector2i in map._loaded:
 		var cell: Node3D = map._loaded[tile]
-		var mi := cell.get_node_or_null("RochesterLegacyCityBlocks") as MultiMeshInstance3D
+		var mi := cell.get_node_or_null("RochesterLegacyCityBlocks") as GeometryInstance3D
 		if mi == null:
 			continue
+		if mi is MeshInstance3D and (mi.mesh == null or mi.mesh.get_surface_count() != 1):
+			return false
 		covered_tiles += 1
 		var body := cell.get_node_or_null("RochesterLegacyBuildingCollider") as StaticBody3D
 		var authored: Array = mi.get_meta("authored_blocks", [])
@@ -224,7 +286,7 @@ func _legacy_collision(map: Node3D) -> bool:
 			if not shape.position.is_equal_approx(form.origin) or not shape.shape.size.is_equal_approx(size):
 				return false
 			var p := mi.to_global(form.origin)
-			var poly := Buildings.corners(Vector2(p.x,p.z),Vector2(size.x,size.z),0.0)
+			var poly := Buildings.corners(Vector2(p.x,p.z),Vector2(size.x,size.z),atan2(-form.basis.x.z,form.basis.x.x))
 			for x in range(-1,2):
 				for z in range(-1,2):
 					for row: Array in map._roads.get(map._key(tile+Vector2i(x,z)), []):

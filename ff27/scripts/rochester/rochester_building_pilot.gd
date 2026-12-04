@@ -2,15 +2,18 @@
 ## Each static hull and its render batches have the same streamed tile owner.
 extends RefCounted
 
+const Frontage = preload("res://ff27/scripts/rochester/rochester_frontage_kit.gd")
+const Masonry = preload("res://ff27/scripts/rochester/rochester_masonry.gdshader")
 const WindowLights = preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
 const TILE := 256.0
-const ENTRANCE = preload("res://ff27/assets/rochester_architecture/urban_entrance.glb")
 # > 2.1 m pilot sidewalk + 0.65 m fascia beyond the actual road half width.
 const WALK_AND_BUFFER_M := 4.0
 const FACADE_PAD_M := 0.22
 const JUNCTION_PAD_M := 4.0
 const CENTER_CITY := Rect2(-225.0, -393.0, 244.0, 205.0)
 const PARK_AVENUE := Rect2(2060.0, 298.0, 213.0, 205.0)
+const PARK_INFILL_CAP := 16
+const PARK_INFILL_ROUTES := ["Park Avenue","Oxford Street"]
 const STAGING := [
 	[Vector2(-109.7, -273.3), 14.0], # West Main pedestrian/start apron
 	[Vector2(-53.0, -140.0), 12.0],  # legacy playtest parking
@@ -21,13 +24,16 @@ const STAGING := [
 const ZONE_PALETTES := {
 	&"CCD-M": [&"brick_office", &"stone_civic", &"glass_office"],
 	&"R-2": [&"house"],
+	&"park_residential_infill": [&"house"],
 	&"C-1": [&"storefront"],
+	&"M-1": [&"industrial"],
 }
 const STYLE := {
 	&"brick_office": {"band": Color("#c49873"), "wall": Color("#9d6550"), "glass": Color("#4f6873"), "story": 3.3, "bay": 3.3},
 	&"stone_civic": {"band": Color("#d0ccb6"), "wall": Color("#aaa292"), "glass": Color("#536972"), "story": 4.4, "bay": 4.1},
 	&"glass_office": {"band": Color("#a7afb0"), "wall": Color("#657486"), "glass": Color("#315465"), "story": 3.5, "bay": 3.1},
 	&"storefront": {"band": Color("#dcb097"), "wall": Color("#9e6559"), "glass": Color("#38585b"), "story": 3.25, "bay": 2.65},
+	&"industrial": {"band": Color("#827d70"), "wall": Color("#999484"), "glass": Color("#52606a"), "story": 5.2, "bay": 4.9},
 	&"house": {"band": Color("#d7d1bc"), "wall": Color("#b7a989"), "glass": Color("#52696c"), "story": 2.75, "bay": 2.75},
 }
 # Stable ID, center (meters X east, Z south), footprint plus height, yaw,
@@ -63,6 +69,8 @@ var _entrance_sides: Dictionary = {}
 var _box := BoxMesh.new()
 var _gable := PrismMesh.new()
 var _material := StandardMaterial3D.new()
+var _shell_material := ShaderMaterial.new()
+var _frontage := Frontage.new()
 
 
 func prepare(roads: Dictionary, junction: PackedVector3Array, landmarks: Array,
@@ -73,6 +81,8 @@ func prepare(roads: Dictionary, junction: PackedVector3Array, landmarks: Array,
 	_ground = ground
 	_material.vertex_color_use_as_albedo = true
 	_material.roughness = 0.93
+	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_shell_material.shader = Masonry
 	var road_junction := PackedVector2Array()
 	for p in junction:
 		road_junction.append(Vector2(p.x, p.z))
@@ -100,6 +110,60 @@ func prepare(roads: Dictionary, junction: PackedVector3Array, landmarks: Array,
 		if not _by_tile.has(tile):
 			_by_tile[tile] = []
 		_by_tile[tile].append(lot)
+
+	_fill_park_frontage(roads,road_junction,landmarks,accepted)
+
+
+func _fill_park_frontage(roads: Dictionary, junction: PackedVector2Array, landmarks: Array,
+		accepted: Array[PackedVector2Array]) -> void:
+	# Only the small authored neighborhood. Use the road's bearing and a
+	# recognizable setback rhythm, not fake city parcels/zoning coordinates.
+	var tile0 := _tile(PARK_AVENUE.position)
+	var tile1 := _tile(PARK_AVENUE.end)
+	var accepted_count := 0
+	for x in range(tile0.x,tile1.x+1):
+		for z in range(tile0.y,tile1.y+1):
+			var rows: Array = roads.get("%d,%d" % [x,z],[])
+			for row: Array in rows:
+				if row[7] not in PARK_INFILL_ROUTES or absf(row[4])>0.15 or absf(row[5])>0.15:
+					continue
+				var a := Vector2(row[0],row[1])
+				var b := Vector2(row[2],row[3])
+				var distance := a.distance_to(b)
+				if distance < 15.0:
+					continue
+				var along := a.direction_to(b)
+				var lateral := Vector2(-along.y,along.x)
+				var stations := floori(distance/15.0)
+				for station in stations:
+					var shoulder := a.lerp(b,(float(station)+0.5)/stations)
+					for side: float in [-1.0,1.0]:
+						var identity := StringName("park_infill_%s_%d_%d_%s" % [str(row[9]),
+							roundi(shoulder.x*10.0),roundi(shoulder.y*10.0),"a" if side<0.0 else "b"])
+						var seed := str(identity).hash()
+						var size := Vector3(7.7+float(posmod(seed,17))*0.20,5.55+float(posmod(seed,15))*0.12,
+							9.8+float(posmod(seed,16))*0.31)
+						var gap := float(row[6])+WALK_AND_BUFFER_M+size.z*0.5+2.0+float(posmod(seed,7))*0.36
+						var center := shoulder+lateral*side*gap
+						var yaw := -along.angle() + (PI if side < 0.0 else 0.0)
+						var tile := _tile(center)
+						var footprint := corners(center,Vector2(size.x,size.z)+Vector2.ONE*FACADE_PAD_M*2.0,yaw)
+						var bounds := _bounds(footprint)
+						var private_yard := corners(center,Vector2(size.x+2.8,size.z+1.3),yaw)
+						if not PARK_AVENUE.encloses(bounds) or not Rect2(Vector2(tile)*TILE,Vector2.ONE*TILE).encloses(bounds):
+							continue
+						if _conflict(footprint,roads,junction,landmarks,accepted) != &"":
+							continue
+						if accepted.any(func(prior: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(private_yard,prior).is_empty()):
+							continue
+						accepted.append(footprint)
+						_entrance_sides[identity] = 0 # Its local -Z already faces the accepted road edge.
+						if not _by_tile.has(tile):
+							_by_tile[tile] = []
+						_by_tile[tile].append([identity,center,size,yaw,&"house",&"park_residential_infill"])
+						accepted_count += 1
+						if accepted_count >= PARK_INFILL_CAP:
+							return
 
 
 static func style_for_zone(zone: StringName, stable_id: StringName, preferred: StringName) -> StringName:
@@ -242,9 +306,7 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 	if items.is_empty():
 		return
 	var shells: Array = []
-	var facades: Array = []
-	var lit_panes: Array = []
-	var roofs: Array = []
+	var kit := {"panes":[],"reveals":[],"trim":[],"boxy":[],"roofs":[],"lit":[],"signs":[]}
 	var bodies := StaticBody3D.new()
 	bodies.name = "RochesterBuildingCollider"
 	bodies.collision_layer = 1
@@ -276,87 +338,54 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 		proxy.shape = shape
 		proxy.transform = Transform3D(yaw_basis, hull_center)
 		bodies.add_child(proxy)
-		# The same unscaled transform and exact volume drive render and collision.
-		_piece(shells, yaw_basis, hull_center, hull, palette.wall)
-		var entrance_side := -1
-		if lot[4] in [&"brick_office", &"house"]:
-			entrance_side = int(_entrance_sides.get(lot[0], 0))
-			var door := ENTRANCE.instantiate() as Node3D
-			var face := Basis(Vector3.UP, yaw + entrance_side * PI * 0.5)
-			var depth := size.z if entrance_side % 2 == 0 else size.x
-			door.name = "Entrance_" + str(lot[0])
-			door.transform = Transform3D(face, pos + face * Vector3(0, 0, -depth * 0.5 - 0.01))
-			root.add_child(door)
-			for part in door.find_children("*", "GeometryInstance3D", true, false):
-				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_build_facades(facades, roofs, lit_panes, pos, yaw_basis, size, palette, lot[4], str(lot[0]).hash(), entrance_side)
-	_make_batch(root, "RochesterBuildingShells", _box, shells, true)
-	_make_batch(root, "RochesterBuildingFacades", _box, facades, false)
-	_make_batch(root, "RochesterBuildingRooflines", _gable, roofs, true)
-	WindowLights.mount(root, lit_panes)
+		var shell_tint := Frontage.wall_color(palette, lot[4], lot[0])
+		var family_code: int = Frontage.FINISHES[lot[4]]
+		shells.append([Transform3D(yaw_basis.scaled_local(hull),hull_center),shell_tint,Color(float(family_code)*0.25,0,0,1)])
+		Frontage.build(kit,pos,yaw_basis,size,palette,lot[4],lot[0],int(_entrance_sides[lot[0]]))
+	_make_batch(root,"RochesterBuildingShells",_box,shells,true,_shell_material)
+	_make_batch(root,"RochesterBuildingFacades",_box,kit.panes,false)
+	_make_batch(root,"RochesterBuildingReveals",_frontage.surround_mesh(),kit.reveals,false,null,Frontage.DETAILS_VISIBLE_M)
+	_make_batch(root,"RochesterBuildingTrim",_box,kit.trim,false)
+	_make_batch(root,"RochesterBuildingFittings",_box,kit.boxy,false,null,Frontage.DETAILS_VISIBLE_M)
+	_make_batch(root,"RochesterBuildingRooflines",_gable,kit.roofs,true)
+	WindowLights.mount(root,kit.lit)
+	for sign: Array in kit.signs:
+		var label := Label3D.new()
+		label.text = sign[2]
+		label.font_size = 62
+		label.outline_size = 0
+		label.pixel_size = 0.005
+		label.modulate = Color("#f0e5d2")
+		label.visibility_range_end = 50.0
+		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		label.transform = Transform3D(sign[1]*Basis(Vector3.UP,PI),sign[0])
+		label.add_to_group("rochester_frontage_sign")
+		root.add_child(label)
+	root.set_meta("building_kit_counts", {"shells":shells.size(),"panes":kit.panes.size(),"reveals":kit.reveals.size(),
+		"fits":kit.boxy.size(),"trim":kit.trim.size(),"roofs":kit.roofs.size(),
+		"evening_panes":kit.lit.size(),"signs":kit.signs.size()})
 
 
-func _piece(batch: Array, basis: Basis, pos: Vector3, size: Vector3, color: Color) -> void:
-	batch.append([Transform3D(basis.scaled_local(size), pos), color])
-
-
-func _build_facades(facades: Array, roofs: Array, lit_panes: Array, center: Vector3, yaw: Basis, size: Vector3,
-		style: Dictionary, family: StringName, seed: int, entrance_side: int) -> void:
-	var floors := clampi(roundi(size.y / float(style.story)), 2, 8)
-	var story := (size.y - 0.55) / floors
-	if family == &"house":
-		_piece(roofs, yaw, center + Vector3.UP * (size.y + 1.15),
-			Vector3(size.x + 0.32, 2.3, size.z + 0.32), style.band.darkened(0.42))
-	else:
-		_piece(facades, yaw, center + Vector3.UP * (size.y - 0.23),
-			Vector3(size.x + 0.36, 0.46, size.z + 0.36), style.band)
-	# 4 frontages × 8 floors × max 7 panes. Material is one vertex-colored
-	# batch for all details in a cell, without hundreds of draw nodes.
-	for side in 4:
-		var axis := Basis(Vector3.UP, side * PI * 0.5)
-		var face := yaw * axis
-		var w := size.x if side % 2 == 0 else size.z
-		var d := size.z if side % 2 == 0 else size.x
-		var bays := clampi(roundi(w / float(style.bay)), 2, 7)
-		var step := w / bays
-		for floor_id in floors:
-			var y := (floor_id + 0.52) * story
-			for bay in bays:
-				var x := (bay + 0.5) * step - w * 0.5
-				if side == entrance_side and floor_id == 0 and absf(x) < 0.60 + step * 0.31:
-					continue
-				var storefront := floor_id == 0 and family == &"storefront"
-				var window := Vector3(step * (0.78 if storefront else 0.62),
-					story * (0.71 if storefront else 0.52), 0.11)
-				var color: Color = style.glass
-				if posmod(seed + 13 * side + 17 * floor_id + 31 * bay, 11) < 2:
-					color = color.lightened(0.14)
-				var p := center + face * Vector3(x, y, -d * 0.5 - 0.025)
-				_piece(facades, face, p, window, color)
-				var occupancy := 72 if storefront else (43 if family == &"house" else 38)
-				var tint := WindowLights.tint_index(seed, side, floor_id, bay, occupancy)
-				WindowLights.place(lit_panes, face, p + face*Vector3.FORWARD*(window.z*0.5+0.009),
-					window.x, window.y, tint)
-			if family != &"house":
-				var p := center + face * Vector3(0.0, y - story * 0.44, -d * 0.5 - 0.035)
-				_piece(facades, face, p, Vector3(w, 0.17, 0.18), style.band)
-
-
-func _make_batch(root: Node3D, label: String, mesh: Mesh, items: Array, casts: bool) -> void:
+func _make_batch(root: Node3D, label: String, mesh: Mesh, items: Array, casts: bool, material: Material = null, near := 0.0) -> void:
 	if items.is_empty():
 		return
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
+	batch.use_custom_data = material == _shell_material
 	batch.mesh = mesh
 	batch.instance_count = items.size()
 	for i in items.size():
 		batch.set_instance_transform(i, items[i][0])
 		batch.set_instance_color(i, items[i][1])
+		if batch.use_custom_data:
+			batch.set_instance_custom_data(i,items[i][2])
 	var instance := MultiMeshInstance3D.new()
 	instance.name = label
 	instance.multimesh = batch
-	instance.material_override = _material
+	instance.material_override = material if material != null else _material
+	instance.visibility_range_end = near
+	instance.visibility_range_end_margin = 12.0 if near > 0.0 else 0.0
 	root.add_child(instance)
 	if casts:
 		instance.add_to_group(ProfilerGroups.BUILDINGS)

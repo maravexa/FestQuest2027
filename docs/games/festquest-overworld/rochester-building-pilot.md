@@ -11,8 +11,8 @@ Building placement, orientation, height, facades, and individual identities are
 game designs, not city survey or a reconstruction of the current city. The
 separately authored Times Square Building is the first landmark silhouette;
 the other named skyline boxes keep separate clearance reservations and remain
-approximate. Outside the two pilot windows, generic shells stay visually simple
-but now have road-clear footprints and streamed collision.
+approximate. This document covers the detailed frontage kit, not the separate
+general massing layer.
 
 ## Reference, not an imported building dataset
 
@@ -34,24 +34,50 @@ Park–Oxford X 2070…2260/Z 310…480. XY projection is the base map NAD83 /
 UTM 18N (EPSG:26918), with projected easting `287550 + X` and northing
 `4781100 − Z`. Game rectangles are independent design boundaries.
 
+## Frontage and infill
+
+The [2019 City commercial corridor study, p. 28](https://www.cityofrochester.gov/sites/default/files/2025-11/2019%20Commercial%20Corridor%20Study%20FINAL.pdf#page=28)
+distinguishes primarily residential Park Avenue from small pockets of neighborhood
+retail. The game prioritizes detached siding-clad houses, gables, chimney silhouettes
+and a restrained small storefront pocket. Sixteen additional house lots align to the
+imported at-grade Park/Oxford centerlines and leave the median clear rather than
+randomly filling leftover grass. Their roadside setback, orientation, height and
+color are deterministic; they get an illustrative residential game class, not a
+claim to the real zoning of individual parcels. The downtown streetscape mixes
+period masonry, civic pilasters and parapets, and modern metal-and-glass buildings,
+with windows under real shallow frames and visibly differentiated street entrances.
+Commercial placards are fictional. The City’s
+[City Hall architecture notes](https://www.cityofrochester.gov/rochester-city-hall-history-and-architecture)
+inform masonry detail, not a model of City Hall. The reusable industrial template
+is shaped for service bays and clerestories; it has a unit fixture, not an installed
+industrial neighborhood. Building generation does not apply to VR maps.
+
+Trim, wall finishes, signage, roof silhouettes and frontage geometry in this kit are
+original procedural assets. Doors remain visual; these solid shells have no interior
+gameplay. Night panes are sparse emissive overlays, not hundreds of point lights.
+
 ## Runtime and checks
 
-A building must pass the full rotated lot-extent check against road segments
-from all intersecting tiles, not a center-point check against one tile. The
-check includes the road half width plus 4 m for the West Main sidewalk, its
-fascia and placement margin, a separate check around the baked junction polygon,
-the landmark reservations, and the spawn staging space. Clearance works in
-plan view even at bridges, conservatively reserving the space below an elevated
-road. Placement fails closed instead of moving a rejected lot onto another block.
+A building must pass a rotated whole-footprint check against road segments from
+all intersecting tiles, not a center-point check against one tile. The check includes
+the road half width plus 4 m for sidewalks and margin, the baked junction, landmark
+reservations, start staging, and all previously accepted parcels. Plan-view checks
+reserve space below elevated roads too. Small decorative relief stays within the
+additional pad; an entirely blocked footprint never shifts to another block.
 
-Each resident building tile owns one static body with box shapes sized to the
-visible building shells. Render draws use instanced hulls, details and gables
-rather than an object/draw submission per window. Decorative details remain
-noncolliding; near-tile residency owns the colliders, so they are removed with
-the shells. Pilot shells and gables respect the usual Object Shadows setting instead
-of enabling global shadows or adding a light per building. Generic city blocks
-share one static body of simple boxes per resident 256 m tile, capped at 36
-placement attempts; no shadow load is added for those basic silhouettes.
+Each resident detail tile owns one static body of simple boxes fitted to its visible
+hulls. The shell, windows, relief, trim, fittings, roof and evening panes use instanced
+batches. Window relief and close hardware end at 185 m (12 m hysteresis); main
+silhouettes and basic apertures remain. There is no Node per window, and placard
+text is capped at one per named building and culled at 50 m. This follows
+[Godot’s guidance on grouping MultiMeshes spatially](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html).
+Only hulls and major gables opt into Object Shadows; residency owns the render
+batches and collision.
 
-Run the production boot, clearance, collision, and residency proof in a
-disposable profile with `res://tools/verify_festquest_rochester_buildings.tscn`.
+The production-scene check is `res://tools/verify_festquest_rochester_buildings.tscn`
+using a disposable profile, followed by
+`res://tools/verify_festquest_rochester_window_lights.tscn`.
+On the checked Xena revision the West Main center cell contained 6 shells,
+747 window/door pieces and 5 signs. Park/Oxford’s cell contained 24 shells,
+620 window/door pieces and 1 sign. Counts are instance counts, not GPU benchmark
+results. Neither fixture implies citywide completeness.
