@@ -7,7 +7,8 @@ repo=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   "") capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
-  *) echo "Usage: $0 [--celestials]" >&2; exit 2 ;;
+  --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
+  *) echo "Usage: $0 [--celestials|--window-city]" >&2; exit 2 ;;
 esac
 godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
 test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
@@ -32,8 +33,14 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY \
   dbus-run-session -- bash -s "$p" "$repo" "$godot" >"$p/session.log" 2>&1 <<'INNER'
 set -eu
 p=$1; repo=$2; godot=$3
+virtual_w=1980
+virtual_h=1160
+if [[ "${FQ_WINDOW_AUDIT_1440P:-}" == 1 ]]; then
+  virtual_w=2680
+  virtual_h=1560
+fi
 XDG_CONFIG_HOME="$p/compositor" XDG_DATA_HOME="$p/compositor" XDG_CACHE_HOME="$p/compositor" \
-  kwin_wayland --virtual --no-lockscreen --socket=wayland-fq-audit --width=1980 --height=1160 >"$p/compositor.log" 2>&1 &
+  kwin_wayland --virtual --no-lockscreen --socket=wayland-fq-audit --width="$virtual_w" --height="$virtual_h" >"$p/compositor.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 for ((i=0; i<70; i++)); do

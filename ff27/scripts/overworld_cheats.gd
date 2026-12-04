@@ -52,6 +52,8 @@ static func run(raw: String, player: Node = null) -> Array:
 			return _cmd_maxlevel()
 		"clockset":
 			return _cmd_clockset(args)
+		"skydate":
+			return _cmd_skydate(args)
 		"clearsky":
 			return _cmd_clearsky(args)
 	return [_err("unknown command '%s'. Type help for the list." % command)]
@@ -112,6 +114,7 @@ static func _cmd_help() -> Array:
 		_info("  levelup                     +1 character level and 1 perk point"),
 		_info("  maxlevel                    jump to level 50 with 50 perk points"),
 		_info("  clockset <sunrise|noon|sunset|midnight>   set the time of day"),
+		_info("  skydate [YYYY-MM-DDTHH:MM]   show or set Rochester local time (DEV TOOLS)"),
 		_info("  clearsky <on|off>           toggle all fog off/on"),
 		_info("  clear                       clear the console"),
 	]
@@ -194,6 +197,62 @@ static func _cmd_clockset(args: PackedStringArray) -> Array:
 		return [_err("day/night cycle unavailable on this map.")]
 	dnc.skip_to_phase(_CLOCK_PHASES[when])
 	return [_ok("time set to %s." % when)]
+
+
+## Reset only the Rochester simulation clock. No wall-clock, system time,
+## timezone constant, or nondated VR/minigame path changes.
+static func _cmd_skydate(args: PackedStringArray) -> Array:
+	const USAGE := "usage: skydate [YYYY-MM-DDTHH:MM] (Rochester local; append Z for UTC)"
+	if args.size()>1:
+		return [_err(USAGE)]
+	var dnc := _day_night()
+	var ctx := MapContext.instance
+	var map: Node = ctx.active_map if is_instance_valid(ctx) else null
+	if not is_instance_valid(dnc) or not is_instance_valid(map) or map.get("map_id")!=&"fq_rochester" or not dnc.has_method("rochester_local_datetime"):
+		return [_err("dated skies are available only in Rochester Overworld.")]
+	if not args.is_empty():
+		if not map.has_method("can_dev_fast_travel") or not map.call("can_dev_fast_travel"):
+			return [_err("enable DEV TOOLS before changing the Rochester clock.")]
+		var when := args[0].to_upper()
+		var changed := false
+		if when.ends_with("Z"):
+			var utc := _parse_utc_minute(when)
+			if utc != -1 and dnc.has_method("set_rochester_utc"):
+				changed = bool(dnc.call("set_rochester_utc",utc))
+		elif _validate_iso_minute(when) and dnc.has_method("set_rochester_local_datetime"):
+			changed = bool(dnc.call("set_rochester_local_datetime",when))
+		if not changed:
+			return [_err("invalid, ambiguous, or outside the Rochester ephemeris. "+USAGE)]
+	var date: Dictionary = dnc.call("rochester_local_datetime")
+	if date.is_empty():
+		return [_err("Rochester calendar is not loaded.")]
+	return [_ok("Rochester: %04d-%02d-%02d %02d:%02d %s" % [int(date.year),int(date.month),
+		int(date.day),int(date.hour),int(date.minute),str(date.get("zone","local"))])]
+
+
+static func _parse_utc_minute(iso: String) -> int:
+	var civil := iso.trim_suffix("Z")
+	if civil==iso or not _validate_iso_minute(civil):
+		return -1
+	return int(Time.get_unix_time_from_datetime_string(civil+":00"))
+
+
+static func _validate_iso_minute(civil: String) -> bool:
+	if civil.length()!=16 or civil[4]!="-" or civil[7]!="-" or civil[10]!="T" or civil[13]!=":":
+		return false
+	for i in [0,1,2,3,5,6,8,9,11,12,14,15]:
+		if "0123456789".find(civil[i])<0:
+			return false
+	var year := int(civil.substr(0,4))
+	var month := int(civil.substr(5,2))
+	var day := int(civil.substr(8,2))
+	var hour := int(civil.substr(11,2))
+	var minute := int(civil.substr(14,2))
+	if year<1 or month<1 or month>12 or hour>=24 or minute>=60:
+		return false
+	var leap := year%4==0 and (year%100!=0 or year%400==0)
+	var days: Array[int] = [31,29 if leap else 28,31,30,31,30,31,31,30,31,30,31]
+	return day>=1 and day<=days[month-1]
 
 
 ## clearsky <on|off> — ON clears ALL fog (the environment depth fog AND the marine fog patches); OFF

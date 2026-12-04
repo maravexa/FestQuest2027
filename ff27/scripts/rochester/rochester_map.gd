@@ -15,6 +15,8 @@ const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_section
 const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
+const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
+const WindowLightBus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const NearTerrain = preload("res://ff27/scripts/rochester/rochester_ground.gdshader")
 const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.webp")
@@ -97,9 +99,8 @@ var _ground_cover_texture: ImageTexture
 var _ground_cover_dirty := false
 var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
-var _building_material: StandardMaterial3D
 var _building_pilot := BuildingPilot.new()
-var _city_massing := preload("res://ff27/scripts/rochester/rochester_massing.gd").new()
+var _city_massing := Massing.new()
 var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").new()
 var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
@@ -137,7 +138,6 @@ func _ready() -> void:
 	_curb_material.set_shader_parameter("curb",true)
 	_road_material = RoadSurfaceKit.asphalt()
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
-	_building_material = _material(Color(0.43, 0.50, 0.58))
 	_grade = TerrainGrade.new()
 	_grade.prepare_cut_transitions(_roads)
 	_vertical_alignment.prepare(_roads,_imported_deck_height)
@@ -157,6 +157,7 @@ func _ready() -> void:
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
 	_make_landmarks()
+	add_child(WindowLightBus.new())
 	_requeue(DOWNTOWN_SPAWN)
 	# Spawn and adjacent colliders exist before the veil reveals the map.
 	for i in range(mini(9, _queue.size())):
@@ -1057,13 +1058,11 @@ func _make_landmarks() -> void:
 			continue
 		var p: Vector2 = row[0]
 		var size: Vector3 = row[1]
-		var mi := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = size
-		mi.mesh = box
-		mi.name = str(row[2])
-		mi.material_override = _building_material
-		mi.position = Vector3(p.x,elevation_at(p.x,p.y)+size.y/2,p.y)
+		var center := Vector3(p.x,elevation_at(p.x,p.y)+size.y/2,p.y)
+		var mi := Massing.landmark(size,center,StringName(row[2]))
+		mi.add_to_group("rochester_window_landmark")
+		mi.add_to_group(ProfilerGroups.BUILDINGS)
+		VideoSettings.apply_object_shadows_to(mi)
 		add_child(mi)
 
 
