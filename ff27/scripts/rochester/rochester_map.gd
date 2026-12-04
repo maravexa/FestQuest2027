@@ -6,14 +6,22 @@ const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd"
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
 const Streetscape = preload("res://ff27/scripts/roads/rochester_streetscape.gd")
+const RoadDocumentStore = preload("res://ff27/scripts/roads/road_graph_document_store.gd")
 const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const NetRoadTopology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
+const NetRoadJunctions = preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
+const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
+const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const NearTerrain = preload("res://ff27/scripts/rochester/rochester_ground.gdshader")
 const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.webp")
 const DirtColor = preload("res://ff27/assets/rochester_surfaces/dirt.webp")
-const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/concrete_pavement_02.webp")
+const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
+const RoadSurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
+const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
@@ -58,6 +66,8 @@ const LANDMARKS := [
 
 @export var enable_west_main_junction_proof := true
 
+var _road_core_store: RefCounted
+var _road_base_sha256 := ""
 var _west_main_patch: Dictionary = {}
 var _west_main_streetscape: Dictionary = {}
 var _heights: PackedByteArray
@@ -68,16 +78,18 @@ var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
 var _travel_pending := false
 var _ground_material: ShaderMaterial
-var _sidewalk_material: StandardMaterial3D
-var _curb_material: StandardMaterial3D
+var _sidewalk_material: ShaderMaterial
+var _curb_material: ShaderMaterial
 var _soil_shoulder_material: StandardMaterial3D
+var _road_topology := NetRoadTopology.new()
+var _network_junctions := NetRoadJunctions.new()
+var _road_stations := {}
 var _grade: RefCounted
 var _ground_cover: Image
 var _ground_cover_texture: ImageTexture
 var _ground_cover_dirty := false
-var _road_material: StandardMaterial3D
+var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
-var _mark_material: StandardMaterial3D
 var _building_material: StandardMaterial3D
 var _building_pilot := BuildingPilot.new()
 var _rides: Array[CharacterBody3D] = []
@@ -109,18 +121,31 @@ func _ready() -> void:
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
 	_ground_material.set_shader_parameter("dirt_color", DirtColor)
-	_sidewalk_material = _projected_surface(ConcreteColor, 1.8, Color(0.88, 0.90, 0.93))
-	_curb_material = _projected_surface(ConcreteColor, 1.8, Color(0.72, 0.74, 0.76))
+	_sidewalk_material = ShaderMaterial.new()
+	_sidewalk_material.shader = WalkFinish
+	_sidewalk_material.set_shader_parameter("scan",ConcreteColor)
+	_curb_material = _sidewalk_material.duplicate()
+	_curb_material.set_shader_parameter("curb",true)
 	_soil_shoulder_material = _projected_surface(DirtColor, 2.0, Color(0.90, 0.91, 0.86))
-	_road_material = _material(Color(0.19, 0.21, 0.23))
+	_road_material = RoadSurfaceKit.asphalt()
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
-	_mark_material = _material(Color(0.88, 0.83, 0.57))
 	_building_material = _material(Color(0.43, 0.50, 0.58))
+	if enable_west_main_junction_proof:
+		_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
+		if _road_core_store == null:
+			_road_core_store = RoadDocumentStore.new("fq_rochester", _road_base_sha256)
+		var read: Dictionary = _road_core_store.load_core()
+		if not read.ok:
+			push_warning("Rochester: using imported roads. " + str(read.message))
+		var local_rows: Array = _roads.get(_key(JunctionPatch.TILE), [])
+		_west_main_patch = JunctionPatch.prepare(local_rows, _deck_height, read)
+	_road_topology.build(_roads)
+	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
+	_road_stations=RoadSurfaceKit.stations_for(_roads)
 	_grade = TerrainGrade.new()
 	_grade.build(_roads,elevation_at,_deck_height)
-	if enable_west_main_junction_proof:
+	if not _west_main_patch.is_empty():
 		var local_rows: Array = _roads.get(_key(JunctionPatch.TILE), [])
-		_west_main_patch = JunctionPatch.prepare(local_rows, _deck_height)
 		_west_main_streetscape = Streetscape.bake(local_rows,_west_main_patch,_deck_height,Callable(_grade,"sample"))
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
@@ -143,7 +168,7 @@ func _ready() -> void:
 
 
 ## Advertise one explicitly supported editor asset. Saved authoring data is
-## not consumed by the live road/collider path in this phase.
+## never read from a private draft by the live road/collider path.
 func has_road_graph_authoring() -> bool:
 	return not _west_main_patch.is_empty()
 
@@ -153,7 +178,7 @@ func road_graph_authoring_source() -> Dictionary:
 		return {}
 	return {
 		"graph": _west_main_patch.authoring_seed.duplicate(true),
-		"base_sha256": FileAccess.get_sha256(GIS_PATH),
+		"base_sha256": _road_base_sha256,
 		"label": "West Main × Fitzhugh",
 		"profile_id": "matching_legacy"
 	}
@@ -175,43 +200,12 @@ func get_default_camera_yaw() -> float:
 
 
 func _make_downtown_corner_sign() -> void:
+	const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
 	var p := Vector2(-95.8, -274.5)
-	var signpost := Node3D.new()
+	var signpost := StreetBlades.make_post([["W Main St",3.10,0.285],["S Fitzhugh St",2.73,0.285+PI/2.0]])
 	signpost.name = "WestMainFitzhughStreetSign"
-	signpost.position = Vector3(p.x, elevation_at(p.x, p.y), p.y)
+	signpost.position = Vector3(p.x,elevation_at(p.x,p.y),p.y)
 	add_child(signpost)
-	_add_corner_sign_box(signpost, Vector3(0.09, 3.45, 0.09), Vector3(0, 1.72, 0), Color(0.45, 0.48, 0.51))
-	_add_corner_sign_blade(signpost, "W MAIN ST", 3.10, 0.285)
-	_add_corner_sign_blade(signpost, "S FITZHUGH ST", 2.77, 0.285 + PI / 2.0)
-
-
-func _add_corner_sign_blade(parent: Node3D, title: String, height: float, yaw: float) -> void:
-	var blade := Node3D.new()
-	blade.position.y = height
-	blade.rotation.y = yaw
-	parent.add_child(blade)
-	_add_corner_sign_box(blade, Vector3(1.47, 0.28, 0.065), Vector3.ZERO, Color(0.055, 0.28, 0.18))
-	for side: float in [-1.0, 1.0]:
-		var label := Label3D.new()
-		label.text = title
-		label.position.z = side * 0.035
-		label.rotation.y = 0.0 if side > 0.0 else PI
-		label.font_size = 52
-		label.pixel_size = 0.0036
-		label.outline_size = 0
-		label.shaded = true
-		blade.add_child(label)
-
-
-func _add_corner_sign_box(parent: Node3D, size: Vector3, position: Vector3, color: Color) -> void:
-	var piece := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = _material(color)
-	piece.mesh = mesh
-	piece.position = position
-	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(piece)
 
 
 func fog_override() -> Dictionary:
@@ -589,9 +583,9 @@ func _load_tile(tile: Vector2i) -> void:
 	root.position = Vector3(origin.x, 0.0, origin.y)
 	root.name = "RochesterTile_%d_%d" % [tile.x, tile.y]
 	var divisions := 32 if _grade.is_fine(tile) else 16
-	_make_near_ground(root,tile,divisions)
+	var ground_grid := _make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
-	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {})
+	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {},ground_grid,divisions)
 	if tile == JunctionPatch.TILE and not _west_main_streetscape.is_empty():
 		_make_streetscape(root,origin)
 	_make_city_blocks(root, tile, origin)
@@ -609,7 +603,7 @@ func _terrain_color(y: float, p: Vector2) -> Color:
 	return Color(0.57,0.65,0.60).lerp(Color(0.95,0.96,0.83),land)
 
 
-func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> void:
+func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVector3Array:
 	var origin := Vector2(tile)*TILE
 	var spacing := TILE/float(divisions)
 	var v := PackedVector3Array()
@@ -642,6 +636,7 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> void:
 		_terrain_skirt(skirts,v[i*pitch],v[(i+1)*pitch],c[i*pitch],Vector3.LEFT)
 		_terrain_skirt(skirts,v[i*pitch+divisions],v[(i+1)*pitch+divisions],c[i*pitch+divisions],Vector3.RIGHT)
 	_add_mesh(root,skirts.commit(),_ground_material,false).name = "RochesterTerrainSkirt"
+	return v
 
 
 func _terrain_skirt(s: SurfaceTool, a: Vector3, b: Vector3, color: Color, normal: Vector3) -> void:
@@ -685,102 +680,111 @@ func _sync_ground_cover() -> void:
 		_ground_cover_dirty = false
 
 
-func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary) -> void:
+func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, grid: PackedVector3Array, div: int) -> void:
+	var shift := Vector3(origin.x,0,origin.y)
 	var asphalt := SurfaceTool.new()
-	var marks := SurfaceTool.new()
 	var fascia := SurfaceTool.new()
 	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
-	marks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	fascia.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 0
-	var painted := 0
 	var cuts: Dictionary = patch.get("cuts", {})
+	var patches: Array = _network_junctions.by_tile.get(_key(_tile_for(origin+Vector2.ONE)),[]).duplicate()
 	if not patch.is_empty():
 		root.set_meta("road_junction", JunctionPatch.ID)
 		var outline: PackedVector3Array = patch.outline
-		for v: Vector3 in patch.faces:
-			asphalt.set_normal(Vector3.UP)
-			asphalt.add_vertex(v - Vector3(origin.x, 0.0, origin.y))
-		for i in range(1, outline.size(), 2):
-			# Only the outside sectors receive fascia, not the shared lane mouths.
-			var p := outline[i] - Vector3(origin.x, 0.0, origin.y)
-			var q := outline[(i + 1) % outline.size()] - Vector3(origin.x, 0.0, origin.y)
-			var direction := q - p
-			var side := Vector3(direction.z, 0.0, -direction.x).normalized()
-			var bottom := side * 0.62 - Vector3.UP * 0.38
-			_side_quad(fascia, p, q, p + bottom, q + bottom, (side + Vector3.UP * 0.28).normalized())
-		count += 1
-	for row_index in range(rows.size()):
+		var lips := PackedVector3Array()
+		for i in range(1,outline.size(),2):
+			lips.append(outline[i])
+			lips.append(outline[(i+1)%outline.size()])
+		patches.append({"faces":patch.faces,"fascia":lips})
+	for node: Dictionary in patches:
+		var faces: PackedVector3Array = node.faces
+		for i in range(0,faces.size(),3):
+			var a := faces[i]
+			var b := faces[i+1]
+			var c := faces[i+2]
+			var normal := -(b-a).cross(c-a).normalized()
+			for v: Vector3 in [a,b,c]:
+				asphalt.set_normal(normal)
+				asphalt.set_uv(Vector2(v.x,v.z))
+				asphalt.set_color(Color.WHITE)
+				asphalt.set_uv2(Vector2.ZERO) # junction owns asphalt; no through lane paint
+				asphalt.add_vertex(v-shift)
+		var lips: PackedVector3Array = node.fascia
+		for i in range(0,lips.size(),2):
+			var a := lips[i]-shift
+			var b := lips[i+1]-shift
+			var outward := Vector3(b.z-a.z,0.0,a.x-b.x).normalized()
+			var bottom := outward*0.45-Vector3.UP*0.38
+			NetRoadSections._wall(fascia,a,b,a+bottom,b+bottom,outward)
+		count+=1
+	var bank_sampler := NetRoadBanks.new()
+	bank_sampler.initialize(_tile_for(origin+Vector2.ONE),div,grid,_grade)
+	var banks := SurfaceTool.new()
+	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bank_count := 0
+	var edge_runs: Array = []
+	for row_index in rows.size():
 		var row: Array = rows[row_index]
-		var a := Vector2(float(row[0]), float(row[1]))
-		var b := Vector2(float(row[2]), float(row[3]))
-		var cut: Dictionary = cuts.get(row_index, {})
-		if not cut.is_empty():
-			# One top surface owns the seam. Keep source rows unchanged for
-			# navigation, posted limits, city setbacks and legacy terrain fitting.
-			if cut.from_center:
-				a = cut.point
-			else:
-				b = cut.point
-		var delta := b-a
-		var distance := delta.length()
-		if distance <= 0.06:
+		var station := RoadSurfaceKit.row_stations(_road_stations,row)
+		var cut: Dictionary = cuts.get(row_index,{})
+		var sections := NetRoadSections.sample(row,_road_topology,_network_junctions,_deck_height,station,cut)
+		if sections.size()<2:
 			continue
-		var normal := Vector2(-delta.y, delta.x) / distance
-		var width := float(row[6])
-		var route := str(row[7])
-		var signed := route.begins_with("I-") or route.begins_with("S-")
-		var elevated := maxf(float(row[4]),float(row[5])) > 0.1
-		var spacing := Streetscape.ROAD_STEP_M if not cut.is_empty() and not _west_main_streetscape.is_empty() else 6.0
-		var pieces := maxi(1, ceili(distance/spacing))
-		for k in range(pieces):
-			var t0 := float(k)/pieces
-			var t1 := float(k+1)/pieces
-			var p := a.lerp(b,t0)
-			var q := a.lerp(b,t1)
-			var h0 := _deck_height(p, lerpf(float(row[4]),float(row[5]),t0), route)
-			var h1 := _deck_height(q, lerpf(float(row[4]),float(row[5]),t1), route)
-			var mouth_at_start: bool = not cut.is_empty() and cut.from_center and k == 0
-			var mouth_at_end: bool = not cut.is_empty() and not cut.from_center and k == pieces - 1
-			var mouth := PackedVector3Array()
-			if mouth_at_start or mouth_at_end:
-				# Preserve the exact baked vertex coordinates rather than asking
-				# the shortened legacy row to recalculate its port perpendicular.
-				var shift := Vector3(origin.x, 0.0, origin.y)
-				mouth = PackedVector3Array([cut.right-shift, cut.left-shift] if mouth_at_start
-					else [cut.left-shift, cut.right-shift])
-			_road_quad(asphalt, p-origin, q-origin, normal*width, h0, h1, mouth, mouth_at_start)
-			var thickness := 0.65 if elevated else 0.38
-			if h0-elevation_at(p.x,p.y) > 0.85 or h1-elevation_at(q.x,q.y) > 0.85:
-				thickness = 0.65
-			for sign: float in [-1.0,1.0]:
-				var toward := normal*sign
-				var ap := p-origin+toward*width
-				var bp := q-origin+toward*width
-				var v0 := Vector3(ap.x,h0,ap.y)
-				var v1 := Vector3(bp.x,h1,bp.y)
-				if mouth_at_start:
-					v0 = mouth[0 if sign > 0.0 else 1]
-				if mouth_at_end:
-					v1 = mouth[0 if sign > 0.0 else 1]
-				var profile := toward*(0.22 if thickness > 0.4 else 0.62)
-				var bottom := Vector3(profile.x,-thickness,profile.y)
-				_side_quad(fascia,v0,v1,v0+bottom,v1+bottom,Vector3(toward.x,0.28,toward.y).normalized())
-				if signed:
-					var edge := toward*(width-0.42)
-					_road_quad(marks,p-origin+edge,q-origin+edge,normal*0.078,h0+0.042,h1+0.042)
-					painted += 1
-			count += 1
-			if signed and k % 2 == 0:
-				_road_quad(marks, p-origin, q-origin, normal*0.085, h0+0.035, h1+0.035)
-				painted += 1
-	if count > 0:
-		asphalt.index()
-		_add_mesh(root, asphalt.commit(), _road_material, true, true).name = "RochesterRoadDeck"
-		# Fascias and stripe ribbons are not fed to the road trimesh collider.
-		_add_mesh(root, fascia.commit(), _edge_material, false).name = "RochesterDeckEdges"
-	if painted > 0:
-		_add_mesh(root, marks.commit(), _mark_material, false).name = "RochesterLanePaint"
+		var paint := RoadSurfaceKit.paint_code(row)
+		var previous_fill: Array=[]
+		for k in range(1,sections.size()):
+			var old: Dictionary=sections[k-1]
+			var fresh: Dictionary=sections[k]
+			var raised := maxf(old.level,fresh.level)>0.1
+			if not raised and str(row[7])=="I-490":
+				var mid: Vector3=fresh.mid
+				raised=mid.y-elevation_at(mid.x,mid.z)>0.9
+			NetRoadSections.emit_strip(asphalt,fascia,old,fresh,shift,paint,0.65 if raised else 0.38)
+			if raised:
+				previous_fill.clear()
+			else:
+				if previous_fill.is_empty():
+					previous_fill=[bank_sampler.edge_section(old.left,old.mid),bank_sampler.edge_section(old.right,old.mid)]
+				var next_fill := [bank_sampler.edge_section(fresh.left,fresh.mid),bank_sampler.edge_section(fresh.right,fresh.mid)]
+				for side_index in 2:
+					bank_sampler.emit(banks,previous_fill[side_index],next_fill[side_index],shift)
+				bank_count+=1
+				previous_fill=next_fill
+			count+=1
+		if RoadSurfaceKit.eligible_walk(row):
+			var junction_cuts: Dictionary=_network_junctions.endpoints.get(row,{})
+			edge_runs.append({"row":row,"sections":sections,"west_main":not cut.is_empty(),
+				"opening_a":sections[0].opening_a,"opening_b":sections[-1].opening_b,
+				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,
+				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})
+	if count==0:
+		return
+	if bank_count>0:
+		banks.index()
+		_add_mesh(root,banks.commit(),_soil_shoulder_material,false).name="RochesterShoulderFill"
+	asphalt.index()
+	var pavement := _add_mesh(root,asphalt.commit(),_road_material,true,true)
+	pavement.name="RochesterRoadDeck"
+	pavement.set_meta("junctions",patches.size())
+	# Every emitted road or junction owns at least one exterior fascia.
+	fascia.index()
+	_add_mesh(root,fascia.commit(),_edge_material,false).name="RochesterDeckEdges"
+	if not edge_runs.is_empty() or not patches.is_empty():
+		_make_network_walks(root,edge_runs,origin,patches)
+
+
+func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array) -> void:
+	var result := NetworkWalks.bake(runs,origin,patches)
+	if result.is_empty():
+		return
+	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
+	var walk_body := root.get_child(-1) as StaticBody3D
+	walk_body.name = "RochesterNetworkSidewalkCollider"
+	walk_body.add_to_group("rochester_sidewalk_surface")
+	var walk_shape := (walk_body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
+	walk_shape.backface_collision = false
+	_add_mesh(root,result.curb,_curb_material,false).name = "RochesterNetworkCurb"
 
 
 func _make_streetscape(root: Node3D, origin: Vector2) -> void:
@@ -790,7 +794,6 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 		["walks","RochesterSidewalk",_sidewalk_material,true],
 		["curbs","RochesterCurbs",_curb_material,false],
 		["shoulders","RochesterSidewalkShoulder",_soil_shoulder_material,true],
-		["scoring","RochesterSidewalkJoints",_material(Color(0.41,0.40,0.37)),false],
 		["crossings","RochesterCrosswalks",_material(Color(0.88,0.87,0.77)),false]
 	]:
 		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
@@ -798,10 +801,14 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 			continue
 		var tool := SurfaceTool.new()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for vertex: Vector3 in faces:
-			tool.add_vertex(vertex-shift)
-			if part[3]:
-				contacts.append(vertex-shift)
+		for k in range(0,faces.size(),3):
+			var arm := NetworkWalks.approach_for(_west_main_streetscape.arms,(faces[k]+faces[k+1]+faces[k+2])/3.0)
+			for i in range(k,k+3):
+				var vertex := faces[i]
+				tool.set_uv(NetworkWalks.local_uv(arm,vertex))
+				tool.add_vertex(vertex-shift)
+				if part[3]:
+					contacts.append(vertex-shift)
 		tool.generate_normals()
 		tool.index()
 		_add_mesh(root,tool.commit(),part[2],false).name = part[1]
@@ -824,21 +831,6 @@ func _deck_height(p: Vector2, level: float, route: String) -> float:
 		# Authored bridge-deck approximation through the river crossing, not surveyed elevation.
 		h = lerpf(h, maxf(h, 155.0), smoothstep(110.0, 180.0, p.x) * (1.0-smoothstep(405.0,470.0,p.x)))
 	return h + clampf(level, 0.0, 3.0) * 4.0
-
-
-func _road_quad(s: SurfaceTool, a: Vector2, b: Vector2, side: Vector2, ha: float, hb: float,
-		mouth := PackedVector3Array(), at_start := false) -> void:
-	var points: Array[Vector3] = [
-		Vector3(a.x+side.x,ha,a.y+side.y), Vector3(a.x-side.x,ha,a.y-side.y),
-		Vector3(b.x+side.x,hb,b.y+side.y), Vector3(b.x-side.x,hb,b.y-side.y)]
-	if mouth.size() == 2:
-		var i := 0 if at_start else 2
-		points[i] = mouth[0]
-		points[i + 1] = mouth[1]
-	# Godot front faces are clockwise, viewed from over the deck.
-	for i: int in [0, 1, 2, 1, 3, 2]:
-		s.set_normal(Vector3.UP)
-		s.add_vertex(points[i])
 
 
 func _side_quad(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
