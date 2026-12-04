@@ -91,19 +91,44 @@ static func _first_span(rows:PackedFloat32Array,z:float)->int:
 	return low*6
 
 
-func wet(p: Vector2) -> bool:
+## Bank coordinates at this cross-section of the occupied channel, not a
+## single bounding box through islands or adjacent channels.
+func channel_banks(p: Vector2) -> Vector2:
 	var key:=floori(p.y/GROUP)
 	var bound:Rect2=_bounds.get(key,Rect2())
 	if not bound.grow(0.002).has_point(p):
-		return false
+		return Vector2.INF
 	var rows:PackedFloat32Array=_groups.get(key,PackedFloat32Array())
 	for i in range(_first_span(rows,p.y),rows.size(),6):
 		if p.y < rows[i]:
 			break
 		var f:float=(p.y-rows[i])/(rows[i+1]-rows[i])
-		if p.x>=lerpf(rows[i+2],rows[i+4],f) and p.x<=lerpf(rows[i+3],rows[i+5],f):
-			return true
-	return false
+		var l:=lerpf(rows[i+2],rows[i+4],f)
+		var r:=lerpf(rows[i+3],rows[i+5],f)
+		if p.x>=l and p.x<=r:
+			return Vector2(l,r)
+	return Vector2.INF
+
+
+func wet(p: Vector2) -> bool:
+	return channel_banks(p).is_finite()
+
+
+func bed_depth(p: Vector2) -> float:
+	var banks:=channel_banks(p)
+	if not banks.is_finite():
+		return 0.0
+	var width:=banks.y-banks.x
+	var from_bank:=minf(p.x-banks.x,banks.y-p.x)
+	# 3DEP maps the surface of water, not the bottom. These are game depth
+	# profiles. 6.4 m is the authorized lower harbor channel anchor; natural
+	# tributaries/side channels scale down instead of becoming slots.
+	var max_depth:=lerpf(3.9,4.8,1.0-smoothstep(-5200.0,-950.0,p.y))
+	max_depth=lerpf(max_depth,6.40,1.0-smoothstep(-11410.0,-9900.0,p.y))
+	var capacity:=minf(max_depth,maxf(0.16,width*0.145))
+	var shore:=clampf(width*0.21,2.25,14.0)
+	return lerpf(minf(0.18,capacity),capacity,smoothstep(0.0,shore,from_bank))
+
 
 func overlaps(footprint: PackedVector2Array)->bool:
 	if not ready or footprint.size()<3:
@@ -130,7 +155,8 @@ func overlaps(footprint: PackedVector2Array)->bool:
 func submerged_terrain(point:Vector2,terrain_y:float)->float:
 	# Once wet, submerge the raster even where an original bridge or water
 	# pixel was at/above the waterline. Separate road deck sampling stays raw.
-	return minf(terrain_y,pool_elevation(point)-1.15) if ready and wet(point) else terrain_y
+	var depth:=bed_depth(point) if ready else 0.0
+	return minf(terrain_y,pool_elevation(point)-depth) if depth>0.0 else terrain_y
 
 func _quad(rows: PackedFloat32Array, i:int)->PackedVector2Array:
 	return PackedVector2Array([Vector2(rows[i+2],rows[i]),Vector2(rows[i+3],rows[i]),

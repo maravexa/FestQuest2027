@@ -417,6 +417,38 @@ func rochester_traffic_snapshot() -> Dictionary:
 	return snapshot
 
 
+## Depth comes from exact river banks and a separate bed model, never the
+## hydro-flattened land DEM. Body origin sits about 18 cm above its tire plane.
+func vehicle_path_dry(from:Vector3,to:Vector3)->bool:
+	if not from.is_finite() or not to.is_finite():
+		return false
+	var travel:=Vector2(to.x-from.x,to.z-from.z)
+	var steps:=clampi(ceili(travel.length()),1,24)
+	var last_depth:=_vehicle_water_depth(Vector2(from.x,from.z))
+	for i in range(1,steps+1):
+		var point:=from.lerp(to,float(i)/steps)
+		var xz:=Vector2(point.x,point.z)
+		var depth:=_vehicle_water_depth(xz)
+		if depth<=0.33:
+			last_depth=depth
+			continue
+		var surface:=Waterfront.LEVEL if _waterfront.open_lake(xz) else _genesee.pool_elevation(xz)
+		var tire_y:=point.y-0.18
+		# Airborne above the surface and real bridge decks are naturally dry.
+		# Shallow water is passable; below the wading limit release propulsion.
+		# Keep the route out available if a vehicle already fell into water.
+		if surface-tire_y>0.33 and not (last_depth>0.33 and depth<last_depth-0.004):
+			return false
+		last_depth=depth
+	return true
+
+
+func _vehicle_water_depth(xz:Vector2)->float:
+	if _waterfront.open_lake(xz):
+		return 3.5 # conservative driveability classification; not lake bathymetry
+	return _genesee.bed_depth(xz)
+
+
 func can_dev_fast_travel() -> bool:
 	var ctx := MapContext.instance
 	if ctx == null or ctx.active_map != self or not is_content_ready():
@@ -655,7 +687,8 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 	_current_street = str(road.get("name",""))
 	var map_closed: bool = not (is_instance_valid(_navigation) and _navigation.is_map_open())
 	if driving:
-		_drive_prompt.text = ""
+		var recovered_ready:bool=_occupied.has_method("can_recover_from_water") and bool(_occupied.call("can_recover_from_water"))
+		_drive_prompt.text = "E  ·  Recover to Last Dry Ground" if recovered_ready else ""
 		_drive_readout.visible = map_closed
 		var on_road := bool(road.get("on_road",false))
 		var effective_mph := int(road.get("speed_mph",0))

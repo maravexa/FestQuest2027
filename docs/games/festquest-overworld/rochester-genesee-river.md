@@ -29,3 +29,23 @@ and cars use surrounding street connections.
 
 Rebuild: `python3 tools/bake_rochester_genesee.py
 ff27/data/rochester/rochester-genesee.gis.gz`. Network at bake time only.
+
+
+## World scale and drivable water
+NYS centerlines and USGS shape coordinates are projected meters; the
+Overworld uses one unit per meter and a 1.8 m avatar collision capsule.
+Independent packed sections at East Broad span about 136 m of wet channel.
+The 16 m land raster is low-resolution for bank slopes and is hydro-flattened:
+[USGS surface specification](https://www.usgs.gov/ngp-standards-and-specifications/lidar-base-specification-digital-elevation-model-surface).
+It does not contain the underwater riverbed. The bounded earlier 1.15 m
+carve was a visual clearance placeholder, not a scale ratio.
+
+Physical near-terrain colliders now drop to modeled depth based on channel
+width and meters from the nearest bank. Ordinary pools span roughly 3.9–4.8 m
+at center; near the lower harbor, the game tends toward 6.4 m using the
+[Army Corps' authorized 21 ft channel depth](https://www.army.mil/article/221739/corps_of_engineers_awards_contract_for_rochester_harbor_dredging)
+as a guide. This is a local design anchor, not a survey of present bottom
+depth, and it does not apply uniformly throughout the river. Modeled shallows
+blend to dry ground. Tires on a real elevated bridge never use the riverbed
+as their support; submerged tires lose drive once deeper than 0.33 m, but
+can retreat toward shore. No swimming or boating system is added.

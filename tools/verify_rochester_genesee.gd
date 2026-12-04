@@ -35,8 +35,38 @@ func _exercise() -> void:
 		not river.wet(Vector2(404,-200))
 		and river.overlaps(PackedVector2Array([Vector2(320,-210),Vector2(410,-210),Vector2(410,-170),Vector2(320,-170)])))
 	_check("river carves a submerged terrain sample without changing the road elevation source",
-		is_equal_approx(river.submerged_terrain(Vector2(260,-188.52),152.0),river.pool_elevation(Vector2(260,-188.52))-1.15)
+		is_equal_approx(river.submerged_terrain(Vector2(260,-188.52),152.0),river.pool_elevation(Vector2(260,-188.52))-river.bed_depth(Vector2(260,-188.52)))
 		and is_equal_approx(river.submerged_terrain(Vector2(404,-200),150.0),150.0))
+	var broad:=Vector2(260,-188.52)
+	var banks:Vector2=river.channel_banks(broad)
+	_check("Genesee at Broad Street keeps its actual ~136 metre cross-section",
+		banks.y-banks.x>134.0 and banks.y-banks.x<138.0)
+	var bed:float=river.bed_depth(broad)
+	var level:float=river.pool_elevation(broad)
+	var riverbed:=Vector3(broad.x,level-bed+0.18,broad.y)
+	_check("the center channel is several metres deep, rather than a terrain shelf",bed>3.7
+		and river.bed_depth(Vector2(1121,-11690))>6.0)
+	_check("vehicle drive policy rejects a submerged sweep while leaving actual upper deck clearance",
+		not map.vehicle_path_dry(riverbed,riverbed+Vector3(1,0,0))
+		and not map.vehicle_path_dry(riverbed,riverbed)
+		and map.vehicle_path_dry(Vector3(238,map._deck_height(Vector2(238,-188.52),0.6,"S-31")+0.18,-188.52),
+			Vector3(285,map._deck_height(Vector2(285,-188.52),0.6,"S-31")+0.18,-188.52)))
+	var shore:=Vector3(banks.x+0.5,level-0.12,broad.y)
+	_check("dry land and a shallow bank are not treated as an invisible wall",
+		map.vehicle_path_dry(shore,shore+Vector3(-1,0,0)))
+	var below_bridge:=Vector2(278,-149)
+	var tile:Vector2i=map._tile_for(below_bridge)
+	if not map._loaded.has(tile):
+		await map._load_tile(tile)
+	await tree.physics_frame
+	await tree.physics_frame
+	var bank_level:float=river.pool_elevation(below_bridge)
+	var ray:=PhysicsRayQueryParameters3D.create(Vector3(below_bridge.x,bank_level+0.2,below_bridge.y),
+		Vector3(below_bridge.x,bank_level-12.0,below_bridge.y),1)
+	var collider:=map.get_world_3d().direct_space_state.intersect_ray(ray)
+	_check("native physics bed collider is deep; the change is not just a texture",
+		not collider.is_empty() and collider.collider.is_in_group("rochester_ground_surface")
+		and bank_level-float(collider.position.y)>3.3)
 	_check("actual water surface uses the Vampirates shader without planar reflections",
 		river.material().shader.resource_path=="res://ff27/shaders/ocean.gdshader"
 		and river.material().get_shader_parameter("mesh_depth")==true
