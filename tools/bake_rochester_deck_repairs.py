@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Cook surveyed road-course fixes from pinned GIS edges and reviewed lidar medians.
+
+No data downloads are needed. The measured controls are local model metres;
+the bake deliberately leaves unowned junctions at their existing height.
+"""
+import argparse
+import collections
+import gzip
+import json
+import math
+from pathlib import Path
+
+from bake_rochester_south_broad_pilot import make_graph, record_key, route_subpath
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "ff27/data/rochester"
+TARGET = DATA / "rochester_deck_repair_records.gd"
+# Control tuples: source port (world x, world z, relative tier), physical y.
+# None retains the existing alignment. Never convert a relative tier to height.
+# Source: USGS NY_FEMAR2_Central_3_2018 class 2/17 near named ports.
+FAIRPORT = "Exit 25 Interstate 490 Eastbound to Fairport Road"
+SPECS = [
+    ("veterans_east", "S-104", .075, [
+        ((-606.57,-4527.00,0),None),((-581.54,-4510.88,1),126.86),
+        ((-557.94,-4495.57,1),126.97),((-520.18,-4470.27,1),127.20),
+        ((-474.54,-4439.49,1),127.46),((-396.54,-4387.24,0),127.94),
+        ((-364.83,-4366.13,0),128.12),((-341.70,-4352.00,0),None)]),
+    ("veterans_west", "S-104", .075, [
+        ((-619.55,-4517.96,0),None),((-590.06,-4498.36,1),126.84),
+        ((-564.57,-4481.33,1),126.98),((-530.07,-4458.46,1),127.18),
+        ((-484.57,-4428.24,1),127.43),((-459.31,-4411.55,1),127.58),
+        ((-400.89,-4373.26,0),127.94),((-367.69,-4352.00,0),128.29),
+        ((-336.53,-4332.22,0),None)]),
+    ("veterans_st_paul_tie", "St Paul Street to State Route 104 Westbound", .08, [
+        ((-396.54,-4387.24,0),127.94),((-352.55,-4366.19,0),None)]),
+    ("fairport_first_deck", "I-490", .08, [
+        ((8493.84,4743.40,0),None),((8478.39,4854.09,.60),139.40),
+        ((8472.54,4897.38,.84),139.49),((8468.39,4927.04,1),139.41),
+        # Same-grade ramp port. Interpolate between visible highway returns.
+        ((8467.14,4936.34,0),139.30),((8458.30,5003.00,0),138.63),
+        ((8452.01,5055.50,0),None)]),
+    ("fairport_second_deck", "I-490", .08, [
+        ((8503.06,4813.48,0),None),((8495.12,4869.49,0),139.35),
+        ((8489.09,4910.32,.58),139.45),((8484.77,4940.32,1),139.32),
+        ((8480.29,4973.20,.69),138.96),((8475.45,5004.18,.40),138.45),
+        ((8469.59,5047.57,0),None)]),
+    ("fairport_exit_tie", FAIRPORT, .10, [
+        ((8467.14,4936.34,0),139.30),((8453.31,4973.84,0),None)]),
+    ("lake_boxart_rail", "Lake Avenue", .115, [
+        ((-861.36,-8200.47,0),None),((-859.07,-8231.86,0),114.25),
+        ((-857.09,-8258.59,1),114.60),((-856.06,-8273.23,0),None)]),
+]
+
+
+def compile_paths(rows):
+    ports = collections.defaultdict(set)
+    for row in rows:
+        key = record_key(row)
+        for i in (0, 2):
+            ports[tuple(row[i:i+2]) + (row[4+i//2],)].add(key)
+    pending = []
+    owned = set()
+    for profile_id, route, limit, controls in SPECS:
+        graph = make_graph(rows, route)
+        station = 0.0
+        spans = []
+        nodes = {controls[0][0]: 0.0}
+        for (begin, _), (end, _) in zip(controls, controls[1:]):
+            for a,b,row in route_subpath(graph, begin, end):
+                key = record_key(row)
+                if key in owned:
+                    raise ValueError(f"duplicate repaired row {profile_id} {key}")
+                next_s = station+math.dist(a[:2], b[:2])
+                spans.append([*a[:2],*b[:2],a[2],b[2],row[9],round(station,4),round(next_s,4)])
+                owned.add(key)
+                nodes[b]=next_s
+                station=next_s
+        pending.append((profile_id,route,limit,dict(controls),nodes,spans))
+
+    paths=[]
+    for profile_id,route,limit,controls,nodes,spans in pending:
+        # Do not move unowned junctions: trim the repaired path or add the
+        # verified entry arm to SPECS in the same change, as at Fairport.
+        for p in nodes:
+            if ports[p]-owned:
+                if p in controls and controls[p] is not None:
+                    raise ValueError(f"{profile_id} shifts unowned port {p}: {ports[p]-owned}")
+                controls[p]=None
+        knots=[[round(nodes[p],4),*p,y]for p,y in sorted(controls.items(),key=lambda kv:nodes[kv[0]])]
+        if len(knots)<2 or knots[0][0]!=0 or knots[-1][0]!=spans[-1][-1]:
+            raise ValueError(f"{profile_id}: anchors miss entry or exit")
+        paths.append([profile_id,route,limit,knots,spans])
+    return paths
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--check",action="store_true")
+    args=ap.parse_args()
+    rows=[]
+    for name in ("rochester.gis.gz","rochester-waterfront.gis.gz"):
+        doc=json.loads(gzip.decompress((DATA/name).read_bytes()))
+        rows.extend(r for entries in doc["roads"].values() for r in entries)
+    paths=compile_paths(rows)
+    parts=["## Generated with tools/bake_rochester_deck_repairs.py; use --check to verify.",
+           "## Each record binds a grade-aware GIS course to measured local deck controls.",
+           "extends RefCounted","","const PATHS := ["]
+    for profile in paths:
+        pid,route,limit,knots,spans=profile
+        parts.append("\t["+json.dumps(pid)+","+json.dumps(route)+","+str(limit)+",[")
+        parts.extend("\t\t"+json.dumps(r,separators=(",",":"))+"," for r in knots)
+        parts.append("\t],[")
+        parts.extend("\t\t"+json.dumps(r,separators=(",",":"))+"," for r in spans)
+        parts.append("\t]],")
+        print(pid,len(spans),round(spans[-1][-1],1))
+    parts.extend(["]", ""])
+    source="\n".join(parts)
+    if args.check:
+        if TARGET.read_text()!=source:
+            raise SystemExit("road deck repair records are stale")
+    else:
+        TARGET.write_text(source)
+
+
+if __name__=="__main__":
+    main()
