@@ -57,6 +57,15 @@ static func segment_in_rect(a: Vector2, b: Vector2, bounds: Rect2) -> bool:
 		and maxf(a.y,b.y)>=bounds.position.y and minf(a.y,b.y)<=bounds.end.y
 
 
+static func _valid_traffic_style(row: Array) -> bool:
+	var n := row.size()
+	if n<3 or n>5 or not row[2] is int or int(row[2])<0 or int(row[2])>2:
+		return false
+	if n>=4 and (not row[3] is int or int(row[3])<1 or int(row[3])>5):
+		return false
+	return n<5 or (row[4] is int and int(row[4])>=0 and int(row[4])<TRAFFIC_INK.size())
+
+
 static func build_traffic(rows: Array, map_bounds: Rect2) -> Dictionary:
 	var index := {}
 	var valid := []
@@ -64,26 +73,19 @@ static func build_traffic(rows: Array, map_bounds: Rect2) -> Dictionary:
 	for row in rows:
 		if valid.size()>=MAX_TRAFFIC_ROWS:
 			break
-		if not row is Array or row.size() not in [3,4,5] or not row[0] is Vector2 or not row[1] is Vector2 \
-				or not row[2] is int or not row[2] in [0,1,2]:
-			continue
-		if row.size()>=4 and (not row[3] is int or int(row[3]) not in [1,2,3,4]):
-			continue
-		if row.size()==5 and (not row[4] is int or int(row[4])<0 or int(row[4])>=TRAFFIC_INK.size()):
+		if not row is Array or not _valid_traffic_style(row) or not row[0] is Vector2 or not row[1] is Vector2:
 			continue
 		var a: Vector2 = row[0]
 		var b: Vector2 = row[1]
 		if not a.is_finite() or not b.is_finite() or a.is_equal_approx(b) or not segment_in_rect(a,b,map_bounds):
 			continue
 		var rect := tile_bounds(Rect2(a.min(b),a.max(b)-a.min(b))).intersection(limit)
-		# Tile-clipped road data normally touches one or two tiles. Long
-		# authored lines remain supported, without an unbounded input loop.
+		# Source rows are tile-clipped. The conservative bounding tiles
+		# also handle future long authored streets without a data-format change.
 		var id := valid.size()
 		valid.append(row)
 		for x in range(rect.position.x,rect.end.x):
 			for z in range(rect.position.y,rect.end.y):
-				if not segment_in_rect(a,b,Rect2(Vector2(x,z)*TILE,Vector2.ONE*TILE)):
-					continue
 				var key := Vector2i(x,z)
 				if not index.has(key):
 					index[key] = []
@@ -91,12 +93,31 @@ static func build_traffic(rows: Array, map_bounds: Rect2) -> Dictionary:
 	return {"tiles":index,"rows":valid}
 
 
+static func refresh_traffic(previous: Dictionary, rows: Array, map_bounds: Rect2) -> Dictionary:
+	# Clock buckets change colors but keep endpoints in stable order. Check
+	# the exact geometry before reusing row-indexed tiles, and fall back when
+	# a source row moves, disappears, or fails validation.
+	var old: Array = previous.get("rows",[])
+	if not rows.is_empty() and old.size()==rows.size():
+		var geometry_unchanged := true
+		for i in range(rows.size()):
+			var row: Variant = rows[i]
+			if not row is Array or not _valid_traffic_style(row) or row[0]!=old[i][0] or row[1]!=old[i][1]:
+				geometry_unchanged = false
+				break
+		if geometry_unchanged:
+			return {"tiles":previous.tiles,"rows":rows}
+	return build_traffic(rows,map_bounds)
+
+
 static func traffic_in_band(row: Array, band: int) -> bool:
 	# Production model can mark road importance independently of speed.
-	# 1: collector; 2: arterial; 3: highway; 4: ramp.
+	# 1: collector; 2: arterial; 3: highway; 4: ramp; 5: local.
 	if row.size()<4:
 		return true
 	var kind := int(row[3])
+	if kind==5:
+		return band==Zoom.DETAIL
 	if band==Zoom.METRO:
 		return kind==3
 	if band==Zoom.CITY:

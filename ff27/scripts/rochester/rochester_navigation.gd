@@ -4,6 +4,7 @@ extends CanvasLayer
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 const Carto = preload("res://ff27/scripts/rochester/rochester_cartography.gd")
 const TRAFFIC_REFRESH_SEC := 0.5
+const PORT_VIEW_SPAN_M := 2200.0
 const RouteProgress = preload("res://ff27/scripts/rochester/rochester_route_progress.gd")
 const REROUTE_DELAY_MS := 750
 const ROUTE_RETRY_AFTER_M := 22.0
@@ -233,8 +234,9 @@ func set_waterfront(water_polygons: Array, landmarks: Array, waterfront_spot:=Ve
 
 
 func _choose_waterfront() -> void:
-	if _waterfront_spot.is_finite():
-		_choose_named_pilot(_waterfront_spot,"Port & Waterfront")
+	if _waterfront_spot.is_finite() and _open and not _travel_busy:
+		if set_waypoint(_waterfront_spot,"Port & Waterfront"):
+			_map_view.focus_on(_waterfront_spot,PORT_VIEW_SPAN_M)
 
 
 func _make_traffic_key() -> PanelContainer:
@@ -253,12 +255,23 @@ func _make_traffic_key() -> PanelContainer:
 	_traffic_key_colors.add_theme_constant_override("separation",12)
 	body.add_child(_traffic_key_colors)
 	for rank in range(3):
+		var entry := HBoxContainer.new()
+		entry.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry.add_theme_constant_override("separation",4)
+		_traffic_key_colors.add_child(entry)
+		# Separately rendered swatches avoid theme text overrides and are
+		# matched to the actual road palette, not the application's accent.
+		var swatch := ColorRect.new()
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		swatch.color = Carto.TRAFFIC_INK[rank*4]
+		swatch.custom_minimum_size = Vector2(10,9)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		entry.add_child(swatch)
 		var caption := Label.new()
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.text = ["Free flow","Slow","Heavy"][rank]
-		caption.add_theme_color_override("font_color",Carto.TRAFFIC_INK[rank*4])
 		UITextStandard.attach(caption,UITextStandard.Role.CAPTION)
-		_traffic_key_colors.add_child(caption)
+		entry.add_child(caption)
 	_traffic_key_coverage = Label.new()
 	_traffic_key_coverage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_traffic_key_coverage.text = "Coverage varies by road and zoom"

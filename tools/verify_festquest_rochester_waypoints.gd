@@ -266,7 +266,19 @@ func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 	_check("metro labels prioritize signed routes without local names or route loss",
 		view._label_roads.size()>0 and Carto.Road.LOCAL not in view._label_roads.values()
 		and view._route == route and nav._minimap._route == route)
+	if nav._waterfront_spot.is_finite():
+		_check("Lake Ontario remains named at metro zoom when its shoreline is present",
+			view._visible_labels.has("Lake Ontario"))
 	await _capture_waypoint("map-metro-hierarchy")
+	if nav._waterfront_spot.is_finite():
+		_pick_playtest(nav,"Port & Waterfront")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_check("Port Playtest centers the mainland at a map-detail scale without Dev mode",
+			nav.waypoint_position()==nav._waterfront_spot and view._center==nav._waterfront_spot
+			and view._drawn_mode==Carto.Zoom.DETAIL and not nav._fast_travel_button.visible)
+		await _capture_waypoint("map-port-waterfront-detail")
+		_pick_playtest(nav,Nav.SOUTH_BROAD_LABEL)
 	view.zoom_at(-20.0,view.size*0.5)
 	view.center_on(Nav.SOUTH_BROAD_PAINT_PILOT)
 	for i in range(3):
@@ -289,6 +301,12 @@ func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 		_check("production traffic colors only validated visible model strokes and leaves GPS intact",
 			nav._traffic_revision==live.revision and view._traffic_preview_count>0
 			and view._route==route and nav._traffic_key_coverage.visible)
+		var distinct := {}
+		for entry: HBoxContainer in nav._traffic_key_colors.get_children():
+			var swatch := entry.get_child(0) as ColorRect
+			if is_instance_valid(swatch) and swatch.is_visible_in_tree() and swatch.size.x>=9.0:
+				distinct[swatch.color]=true
+		_check("legend uses actual visible green, amber and red traffic swatches",distinct.size()==3)
 		await _capture_waypoint("map-traffic-simulation")
 	else:
 		_check("unavailable production model draws no traffic and states lack of coverage",
@@ -296,6 +314,16 @@ func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 	# Verify culling, row deduplication at tile seams, directional color
 	# status bounds, and invalid row rejection independently of model data.
 	var start: Vector2 = view._center
+	var extent: Rect2 = view._world_bounds
+	var cached := Carto.build_traffic([[start,start+Vector2(55,95),0,5,0]],extent)
+	var recolored := Carto.refresh_traffic(cached,[[start,start+Vector2(55,95),0,5,2]],extent)
+	var reindexed := Carto.refresh_traffic(recolored,[[start,start+Vector2(455,95),1,3,4]],extent)
+	_check("unchanged traffic geometry reuses tiles across color revisions while shifted rows are reindexed",
+		is_same(cached.tiles,recolored.tiles) and Carto.traffic_intensity(recolored.rows[0])==2
+		and not is_same(recolored.tiles,reindexed.tiles))
+	_check("local traffic is green and only admitted at detail scale",
+		Carto.traffic_in_band(recolored.rows[0],Carto.Zoom.DETAIL)
+		and not Carto.traffic_in_band(recolored.rows[0],Carto.Zoom.NEIGHBORHOOD))
 	view.set_traffic_rows([
 		[start-Vector2(270,0),start+Vector2(170,0),0],
 		[start,start+Vector2(180,45),1],

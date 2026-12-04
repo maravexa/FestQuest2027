@@ -41,16 +41,17 @@ corridors without asserting a jurisdiction, legal road class, or speed.
 simulated free-flow, slow and heavy roads for the in-game time and day; it is
 not live Rochester traffic. Coverage varies by road and zoom; uncolored roads
 are not reports of light traffic. At metro scale the overlay shows highways
-only. At city scale it adds arterials; ramps and collectors appear closer in.
+only. At city scale it adds arterials; ramps and collectors appear closer in,
+and lightly colored streets only appear at street scale.
 The map samples at most twice per second while the layer is open, rebuilds
-its tile index only on a model revision, and draws at most nine batched tones
+its tile index only when model geometry changes, and draws at most nine batched tones
 from green to red without a separate 3D pass. GPS stays above the traffic ink.
 
 The optional Lake Ontario extension uses separately supplied surveyed water
 and pier shapes and game POIs. Both maps share pre-triangulated water geometry;
 the world map fits the envelope of the city and optional north extension. The
-**Port & Waterfront** Playtest choice marks a land point when the extension
-is installed; not all terrain or authored locations can be routed to.
+**Port & Waterfront** Playtest choice marks a land point and opens at street
+scale when the extension is installed; not all terrain or authored locations can be routed to.
 
 The progressive scale and feature ranking follow
 [MapLibre's layer and label guidance](https://maplibre.org/maplibre-style-spec/layers/);

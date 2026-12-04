@@ -10,6 +10,7 @@ const BORDER := Color(0.39, 0.69, 0.74)
 const ROAD_INK := [Color("#304550"),Color("#62757e"),Color("#9caaa8"),Color("#dcc690"),Color("#f4b56c")]
 const ROAD_WIDTH := [0.75,1.2,1.7,2.15,3.0]
 const WATER_INK := Color("#193e55")
+const WATER_LABEL := Color("#abd8ef")
 const PIER_INK := Color("#82a7b7")
 const PLACE_INK := Color("#ded0b7")
 const ZONE := Color(0.38, 0.77, 0.79, 0.83)
@@ -122,6 +123,13 @@ func center_on(point: Vector2) -> void:
 	queue_redraw()
 
 
+func focus_on(point: Vector2, span: float) -> void:
+	if _small:
+		return
+	_meters_per_pixel = clampf(span/maxf(1.0,maxf(size.x,size.y*1.25)),0.72,_max_scale)
+	center_on(point)
+
+
 func set_waypoint(point: Vector2, distance: String) -> void:
 	if point == _waypoint and distance == _waypoint_distance:
 		return
@@ -145,8 +153,9 @@ func set_chrome_exclusions(rects: Array) -> void:
 
 
 func set_world_bounds(bounds: Rect2) -> void:
-	if bounds.has_area() and bounds.is_finite():
+	if bounds.has_area() and bounds.is_finite() and bounds!=_world_bounds:
 		_world_bounds = bounds
+		_traffic.clear()
 		_on_resize()
 
 
@@ -195,7 +204,7 @@ func set_traffic_visible(active: bool) -> void:
 func set_traffic_rows(rows: Array) -> void:
 	if _small:
 		return
-	_traffic = Carto.build_traffic(rows,_world_bounds)
+	_traffic = Carto.refresh_traffic(_traffic,rows,_world_bounds)
 	queue_redraw()
 
 
@@ -468,6 +477,17 @@ func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 	capacity = mini(capacity,maxi(6,roundi(bounds.get_area()/18000.0)))
 	_visible_labels.clear()
 	_label_roads.clear()
+	# Lake Ontario is regional context, not a street-level POI. Its
+	# geographic anchor is supplied by the optional waterfront pack.
+	for feature: Array in _landmarks:
+		if str(feature[2]) != "Lake Ontario":
+			continue
+		var anchor := _to_view(feature[0])
+		for offset in [Vector2.ZERO,Vector2(0,24),Vector2(-58,20)]:
+			_label_if_clear(font,"Lake Ontario",anchor+offset,bounds,taken,18,WATER_LABEL)
+			if _visible_labels.has("Lake Ontario"):
+				break
+		break
 	if band<=Carto.Zoom.CITY:
 		for district: Array in _districts:
 			if (taken.size()-reserved)>=capacity/2:
@@ -475,6 +495,8 @@ func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 			_label_if_clear(font,str(district[2]),_to_view(district[0]),bounds,taken,14,ZONE)
 	if band==Carto.Zoom.DETAIL:
 		for landmark: Array in _landmarks:
+			if str(landmark[2])=="Lake Ontario":
+				continue
 			var point := _to_view(landmark[0])
 			if (taken.size()-reserved)>=capacity-8:
 				break
