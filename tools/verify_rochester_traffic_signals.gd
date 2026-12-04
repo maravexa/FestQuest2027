@@ -102,9 +102,51 @@ func _exercise()->void:
 	_check("unloaded/recreated visuals inherit the advanced clock and lamp materials",
 		replacement!=null and snapshot.phase!=arrived.phase and arrived.lamp=="yellow"
 		and replacement.get_node("Lens_0_1").multimesh.mesh.material.emission_energy_multiplier>1.0)
+	_test_layout_reuse(map)
 	if OS.get_environment("FQ_SIGNAL_CAPTURE")=="1":
 		await _render_signals(shell,kit,map)
 	tree.quit(int(_fail>0))
+
+
+func _test_layout_reuse(map:Node3D)->void:
+	var plan: Dictionary=Catalog.WEST_MAIN_PLAN.duplicate(true)
+	plan.id="unmounted_reference"
+	plan.phases=[
+		{"axis":1,"lamp":"green","duration":12.0},
+		{"axis":1,"lamp":"yellow","duration":4.0},
+		{"axis":-1,"lamp":"red","duration":2.0},
+		{"axis":0,"lamp":"green","duration":10.0},
+		{"axis":0,"lamp":"yellow","duration":3.0},
+		{"axis":-1,"lamp":"red","duration":2.0},
+	]
+	var controller:=Catalog.new()
+	var rows: Array=map._roads[map._key(Junction.TILE)]
+	controller.configure(rows,map._west_main_patch,map._deck_height,plan)
+	var initial: Dictionary=controller.movement_at(FITZ[0])
+	controller.advance(16.1)
+	var red: bool=_both_axes_stop(controller)
+	controller.advance(2.0)
+	_check("unmounted nondefault plan supplies order, timings and ID to the same controller",
+		initial.junction=="unmounted_reference" and initial.may_enter and initial.phase_remaining_s==12.0
+		and red and controller.movement_at(MAIN[0]).may_enter and controller._cycle_duration==33.0)
+	var no_clearance: Dictionary=plan.duplicate(true)
+	no_clearance.phases.remove_at(2)
+	var conflicting: Dictionary=plan.duplicate(true)
+	conflicting.phases[2].axis=0
+	var wrong_membership: Dictionary=plan.duplicate(true)
+	wrong_membership.approach_axes[str(MAIN[0])]=1
+	var wrong_pairing: Dictionary=plan.duplicate(true)
+	wrong_pairing.approach_axes[str(MAIN[0])]=1
+	wrong_pairing.approach_axes[str(FITZ[0])]=0
+	_check("reject missing/invalid all-red and unbalanced approach grouping",
+		not Catalog.validate_plan(no_clearance) and not Catalog.validate_plan(conflicting)
+		and not Catalog.validate_plan(wrong_membership))
+	controller.configure(rows,map._west_main_patch,map._deck_height,wrong_pairing)
+	_check("even two balanced groups must point in opposing directions on real geometry",
+		controller.approaches.is_empty() and controller.movement_at(MAIN[0]).permission=="unknown"
+		and controller._lenses[0][0].material.emission_energy_multiplier>1.0
+		and controller._lenses[0][2].material.emission_energy_multiplier==0.0)
+	controller.free()
 
 
 func _mast_ray(map:Node3D,p:Vector3)->bool:

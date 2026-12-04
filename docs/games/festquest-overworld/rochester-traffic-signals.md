@@ -17,6 +17,7 @@ On green, a left turn is **yield**, never a protected entry permission. This pil
 
 ## Reuse and testing
 
+- A reusable four-way plan defines the junction ID, world center, stop-bar station, source approach-to-axis associations and its **two opposing-axis** triplets. It rejects unknown IDs, inconsistent/opposing geometry, unbalanced groups, inappropriate timing ranges and missing or non-neutral all-red intervals. Untrusted plans never grant entry or keep a previous green lit.
 - The map owns a persistent timer. Tile unload/reload rebuilds signal scenery from the current phase; it does not reset the cycle. The timer honors scene pause. An entire map re-entry starts its authored cycle.
 - `movement_at(source_approach_id, turn)` returns the current lamp, a movement permission (`unknown`, `stop`, `clear`, `yield`, `proceed`), separate admission / clearance flags, incoming heading and the lane-width 3D stop line. The line center is 4.72 m behind the trimmed port; it matches the painted bar upstream of the crosswalk. Unknown or unsupported movements grant no permission.
 - Two visored faces per approach are aimed toward oncoming traffic. Lens color is emissive display geometry, not a new source of road illumination. Six instanced lens batches and seven shared static meshes cover all eight faces. One collision body holds four narrow mast cylinders; no collisions extend below the heads or across the road.

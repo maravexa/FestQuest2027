@@ -1,5 +1,5 @@
-## Fixed simulated clock + visual/stop geometry for the West Main/Fitzhugh
-## first pilot. Data is keyed by NYS approach segment, not mutable street label.
+## Fixed simulated clock and four-way geometry. A validated per-site plan
+## selects axes by source segment ID, never by mutable street label.
 ## Never interpreted as Rochester's actual legal signal timing.
 extends Node
 
@@ -14,30 +14,43 @@ const PHASES := [
 	{"axis":-1,"lamp":"red","duration":1.5},
 ]
 const CYCLE_S := 55.0
+const WEST_MAIN_PLAN := {"id":Junction.ID,"center":Junction.CENTER,"visual_name":"WestMainTrafficSignals",
+	"stop_bar_m":STOP_BAR_M,"phases":PHASES,
+	"approach_axes":{"437631335":0,"437631424":0,"437631336":1,"437631723":1}}
 const COLORS := [Color(0.84,0.023,0.015),Color(1.0,0.55,0.028),Color(0.019,0.70,0.17)]
 const ACTIVE_LEVELS := [1.35,1.25,1.08]
 const VIEW_M := 245.0
 
 var approaches: Dictionary = {}
 var _clock := 0.0
+var _phase_plan: Array = []
+var _cycle_duration := 0.0
+var _layout: Dictionary = {}
 var _index := 0
 var _elapsed_in_phase := 0.0
 var _lenses: Array = []
 var _mesh_library: Dictionary = {}
 
 
-func configure(rows: Array, patch: Dictionary, deck_at: Callable) -> void:
-	approaches.clear()
+func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictionary = WEST_MAIN_PLAN) -> void:
+	_invalidate()
+	if not validate_plan(plan):
+		return
+	_layout=plan.duplicate(true)
 	var cuts: Dictionary = patch.get("cuts",{})
 	if cuts.size()!=4:
-		set_process(false)
+		_invalidate()
 		return
-	for index: int in cuts:
+	for key: Variant in cuts:
+		if not key is int or key < 0 or key >= rows.size() or not rows[key] is Array or rows[key].size()<10 \
+				or not cuts[key] is Dictionary:
+			_invalidate()
+			return
+		var index:= int(key)
 		var cut: Dictionary = cuts[index]
 		var id := str(cut.source_id)
-		if not Junction.ARMS.has(id) or approaches.has(id):
-			approaches.clear()
-			set_process(false)
+		if not _layout.approach_axes.has(id) or approaches.has(id):
+			_invalidate()
 			return
 		var row: Array=rows[index]
 		var end := Vector2(row[2],row[3]) if cut.from_center else Vector2(row[0],row[1])
@@ -45,10 +58,14 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable) -> void:
 		var axis := port.direction_to(end)
 		var right := Vector2(axis.y,-axis.x) # approaching the intersection
 		var width_m: float = minf((cut.left as Vector3).distance_to(cut.right)*0.5,float(row[6]))
-		var line_center := port+axis*STOP_BAR_M
+		var offset: float = _layout.stop_bar_m
+		if axis.length_squared()<0.99 or port.distance_to(end)<offset+0.10:
+			_invalidate()
+			return
+		var line_center := port+axis*offset
 		var lane_edge := line_center+right*maxf(0.7,width_m-0.70)
 		var route: String = row[7]
-		approaches[id]={"id":id,"axis":int(route!="West Main Street"),"direction":axis,
+		approaches[id]={"id":id,"axis":int(_layout.approach_axes[id]),"direction":axis,
 			"right":right,"port":port,"width":width_m,"route":route,
 			"stop_from":_xyz(line_center,float(deck_at.call(line_center,0.0,route))),
 			"stop_to":_xyz(lane_edge,float(deck_at.call(lane_edge,0.0,route)))}
@@ -61,12 +78,76 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable) -> void:
 				lowest=dot
 				best=other
 		if lowest > -0.86:
-			approaches.clear()
-			set_process(false)
+			_invalidate()
 			return
 		item["opposite"]=best.id
+	_phase_plan=_layout.phases
+	_cycle_duration=0.0
+	for part: Dictionary in _phase_plan:
+		_cycle_duration+=float(part.duration)
+	_clock=0.0
+	_index=0
+	_elapsed_in_phase=0.0
 	_prepare_materials()
+	_refresh_lenses()
 	set_process(true)
+
+
+## Limit the initial library to a safe two-axis cycle: each opposing set
+## gets one green/yellow/neutral triplet, in either order, with all-red before
+## the other set can enter. Support additional phase types only with their
+## own conflict/clearance model; don't accept an unchecked custom schedule.
+static func validate_plan(plan: Dictionary) -> bool:
+	var ids: Variant = plan.get("approach_axes")
+	var phases: Variant = plan.get("phases")
+	var center: Variant = plan.get("center")
+	var offset: Variant = plan.get("stop_bar_m")
+	var id: Variant = plan.get("id")
+	if (not id is String or id.is_empty() or not center is Vector2 or not center.is_finite()
+			or not _valid_duration(offset,3.3,15.0) or not ids is Dictionary or ids.size()!=4
+			or not phases is Array or phases.size()!=6):
+		return false
+	var counts := [0,0]
+	for key: Variant in ids:
+		var axis: Variant = ids[key]
+		if not key is String or key.is_empty() or not axis is int or axis not in [0,1]:
+			return false
+		counts[axis]+=1
+	if counts != [2,2]:
+		return false
+	var seen: Array[int] = []
+	for i in [0,3]:
+		var go: Variant=phases[i]
+		var warn: Variant=phases[i+1]
+		var clear: Variant=phases[i+2]
+		if not go is Dictionary or not warn is Dictionary or not clear is Dictionary:
+			return false
+		var axis: Variant = go.get("axis")
+		if not axis is int or axis not in [0,1] or seen.has(axis):
+			return false
+		if (go.get("lamp")!="green" or warn.get("lamp")!="yellow" or clear.get("lamp")!="red"
+				or warn.get("axis")!=axis or clear.get("axis")!=-1):
+			return false
+		if (not _valid_duration(go.get("duration"),4.0,180.0)
+				or not _valid_duration(warn.get("duration"),2.0,7.0)
+				or not _valid_duration(clear.get("duration"),0.75,10.0)):
+			return false
+		seen.append(axis)
+	return seen.size()==2
+
+
+static func _valid_duration(value: Variant, minimum: float, maximum: float) -> bool:
+	return ((value is int or value is float) and is_finite(float(value))
+			and float(value)>=minimum and float(value)<=maximum)
+
+
+func _invalidate() -> void:
+	set_process(false)
+	approaches.clear()
+	_layout={}
+	_phase_plan=[]
+	_cycle_duration=0.0
+	_refresh_lenses()
 
 
 func _process(dt: float)->void:
@@ -78,11 +159,11 @@ func _process(dt: float)->void:
 func advance(seconds: float)->void:
 	if approaches.is_empty() or not is_finite(seconds) or seconds<0:
 		return
-	_clock=fposmod(_clock+seconds,CYCLE_S)
+	_clock=fposmod(_clock+seconds,_cycle_duration)
 	_elapsed_in_phase=_clock
 	var next:=0
-	while next<PHASES.size()-1 and _elapsed_in_phase>=float(PHASES[next].duration):
-		_elapsed_in_phase-=float(PHASES[next].duration)
+	while next<_phase_plan.size()-1 and _elapsed_in_phase>=float(_phase_plan[next].duration):
+		_elapsed_in_phase-=float(_phase_plan[next].duration)
 		next+=1
 	if next!=_index:
 		_index=next
@@ -93,7 +174,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 	var arm: Dictionary=approaches.get(str(approach_id),{})
 	if arm.is_empty() or turn not in [&"through",&"right",&"left"]:
 		return {"permission":"unknown","may_enter":false}
-	var phase: Dictionary=PHASES[_index]
+	var phase: Dictionary=_phase_plan[_index]
 	var same: bool=phase.axis==arm.axis
 	var lamp: String=phase.lamp if same else "red"
 	var permission: String="stop"
@@ -101,7 +182,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 		permission="yield" if turn==&"left" else "proceed"
 	elif lamp=="yellow":
 		permission="clear"
-	return {"junction":Junction.ID,"approach_id":approach_id,"lamp":lamp,"permission":permission,
+	return {"junction":_layout.id,"approach_id":approach_id,"lamp":lamp,"permission":permission,
 		"may_enter":permission=="proceed", "may_clear":permission in ["proceed","yield","clear"],
 		"stop_from":arm.stop_from,"stop_to":arm.stop_to,"heading":_xyz(-arm.direction,0.0),
 		"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
@@ -111,11 +192,11 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
 	if approaches.size()!=4:
 		return
 	var visual:=Node3D.new()
-	visual.name="WestMainTrafficSignals"
+	visual.name=str(_layout.get("visual_name","RochesterSignalAssembly"))
 	# Instance and range centers are near the real junction, not a distant
 	# 256 m tile corner. World stop-line/aim data is unchanged.
-	visual.position=_xyz(Junction.CENTER-origin,0.0)
-	var local_origin:=Junction.CENTER
+	var local_origin: Vector2=_layout.center
+	visual.position=_xyz(local_origin-origin,0.0)
 	root.add_child(visual)
 	_prepare_meshes()
 	var frames: Dictionary={}
@@ -192,7 +273,7 @@ func _prepare_materials()->void:
 
 func _refresh_lenses()->void:
 	for axis in _lenses.size():
-		var lamp: String=PHASES[_index].lamp if PHASES[_index].axis==axis else "red"
+		var lamp: String=_phase_plan[_index].lamp if not _phase_plan.is_empty() and _phase_plan[_index].axis==axis else "red"
 		for i in 3:
 			var material: StandardMaterial3D=_lenses[axis][i].material
 			var lit: bool=["red","yellow","green"][i]==lamp
