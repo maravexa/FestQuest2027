@@ -18,3 +18,17 @@
 - On another substantial quality pass, prioritize designed roadway grades and better block frontage before adding global triangle counts.
 
 [Godot visibility ranges](https://docs.godotengine.org/en/stable/tutorials/3d/visibility_ranges.html) · [Godot GPU instancing](https://docs.godotengine.org/en/stable/classes/class_multimesh.html) · [Godot 3D antialiasing](https://docs.godotengine.org/en/stable/tutorials/3d/3d_antialiasing.html)
+
+## Driving follow-up
+
+Staged terrain rows, road sections, walk segments and collision publication across frames for already-warm maps. Initial spawn and developer teleport still build their safety ring before reveal. Source data and collision geometry do not change because of the timing split. Tree detail now uses eight baked viewpoints from attributed CC0 leaf and needle sources. Distant and midrange trees use the same palette and silhouette; these are scenic impostors, not full 3D crowns for close walking inspection. Shrubs remain geometry within a near distance budget.
+
+A native Xena Compatibility screen test used the same 684 m path and 1920×1080 viewport. No center tile was unready during the moving samples. These are observed present intervals, including CPU and compositor contention, not controlled GPU time or mobile guarantees.
+
+| Test | Median | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| First richer-art pass, synchronous 55 mph | 16.72 ms | 20.48 ms | 121.78 ms | 313.39 ms |
+| Paced geometry, 55 mph | 17.03 ms | 27.78 ms | 33.38 ms | 38.36 ms |
+| Paced geometry and directional trees, 110 mph | 17.46 ms | 33.18 ms | 37.24 ms | 47.73 ms |
+
+Later grades must be judged independently of these timing samples. `tools/audit_rochester_grade_hotspots.tscn` samples named imported links in 2 m steps against the effective height provider and ranks remaining corridors. It is a diagnostic for apparent slopes and source IDs; it is neither a measured road survey nor a mandate to flatten genuine hills. Check same-grade port ties and below-deck obstruction before extending any fitted grade.
