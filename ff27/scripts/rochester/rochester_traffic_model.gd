@@ -7,6 +7,9 @@ const STEP_MINUTES := 15
 const MINUTES_PER_DAY := 24 * 60
 const BUCKETS_PER_DAY := 96
 const MIN_SEGMENT_M := 0.06
+const VEHICULAR_SUFFIX := ["st","street","rd","road","ave","avenue","blvd","boulevard",
+	"way","dr","drive","ter","terrace","cir","circle","ct","court","pl","place","ln","lane",
+	"pkwy","parkway","cres","crescent","run","sq","square","xing","crossing","ext","extension"]
 const SLOW_PRESSURE := 0.63
 const JAM_PRESSURE := 0.79
 const PALETTE_PRESSURE := [0.18,0.41,SLOW_PRESSURE,0.69,0.74,JAM_PRESSURE,0.88,0.96]
@@ -14,7 +17,7 @@ const DOWNTOWN := Vector2(320.0,-205.0)
 const CAN_OF_WORMS := Vector2(5330.0,1240.0)
 const INNER_LOOP := Vector2(-885.0,-340.0)
 enum Band {FREE, SLOW, JAM}
-enum Road {NONE, COLLECTOR, ARTERIAL, HIGHWAY, RAMP}
+enum Road {NONE, COLLECTOR, ARTERIAL, HIGHWAY, RAMP, LOCAL}
 
 var _groups: Array[Array] = []
 var _profiles: Array[Vector4] = []
@@ -109,12 +112,14 @@ func snapshot(local_day_index: int, local_minutes: float) -> Dictionary:
 # contribute already-built rows with no per-fragment pressure work. Retaining
 # one result snapshot cannot mutate its rows on a later game clock update.
 static func _render_group(geometry: Array, shade: int) -> Array:
-	var band := floori(float(shade)/3.0)
 	var lines := []
 	lines.resize(geometry.size())
+	var band := floori(float(shade)/3.0)
 	for i in geometry.size():
 		var geo: Array = geometry[i]
-		var line := [geo[0],geo[1],band,geo[2],shade]
+		# Unknown local counts never masquerade as observed congestion.
+		var cap_local := band!=Band.FREE and int(geo[2])==Road.LOCAL
+		var line := [geo[0],geo[1],Band.FREE if cap_local else band,geo[2],2 if cap_local else shade]
 		line.make_read_only()
 		lines[i]=line
 	return lines
@@ -173,6 +178,9 @@ static func _compile(p: Vector2, q: Vector2, name: String, kind: int, directions
 				hot=0.10*_influence(mid,DOWNTOWN,1000.0)
 		Road.COLLECTOR:
 			base=0.40+urban*0.05
+		Road.LOCAL:
+			base=0.40+urban*0.09
+			direction_bias=0.025
 	return Vector4(base,am*direction_bias*radial,pm*direction_bias*radial,hot)
 
 
@@ -184,8 +192,10 @@ static func _kind(row: Array, name: String) -> int:
 	if row.size()>10 and row[10] is Dictionary:
 		var author: Dictionary = row[10]
 		match str(author.get("kind","")):
-			"local","parking","path":
+			"parking","path":
 				return Road.NONE
+			"local":
+				return Road.LOCAL if _named_local(name) else Road.NONE
 			"collector":
 				return Road.COLLECTOR
 			"arterial":
@@ -196,14 +206,47 @@ static func _kind(row: Array, name: String) -> int:
 				return Road.RAMP
 	if name.begins_with("I-") or name in ["S-390","S-590","SH-940T"]:
 		return Road.HIGHWAY
-	var street_class := int(StreetClasses.CLASS_BY_ID.get(str(row[9]),0))
+	if name in ["Lake Avenue","Lake Ave","SH-940M"]:
+		return Road.ARTERIAL
+	var source := str(row[9])
+	var street_class := int(StreetClasses.CLASS_BY_ID.get(source,-1))
 	if street_class==3:
 		return Road.RAMP
 	if name=="Park Avenue":
 		return Road.COLLECTOR
 	if street_class==1:
 		return Road.ARTERIAL
+	if street_class==2 and _named_local(name):
+		return Road.LOCAL
+	# New tiles may legitimately postdate the bundled class catalog. Accept
+	# only familiar road-like labels from numbered source IDs; never override
+	# a classified non-public/unknown road or turn a connector into a local.
+	if street_class==-1 and source.is_valid_int():
+		if _signed_arterial(name):
+			return Road.ARTERIAL
+		if float(row[6])>=4.0 and _named_local(name):
+			var label := name.to_lower().strip_edges()
+			var tail := label.get_slice(" ",label.get_slice_count(" ")-1).trim_suffix(".")
+			if tail in VEHICULAR_SUFFIX:
+				return Road.LOCAL
 	return Road.NONE
+
+
+static func _signed_arterial(name: String) -> bool:
+	for prefix: String in ["S-","US-","U-","NY-"]:
+		if name.begins_with(prefix) and name.length()>prefix.length():
+			return name.substr(prefix.length(),1).is_valid_int()
+	return false
+
+
+static func _named_local(name: String) -> bool:
+	var label := name.to_lower().strip_edges()
+	if label in ["","unnamed","unknown","no name","road","ramp","connecting road","local road","none"]:
+		return false
+	for word in label.replace("-"," ").replace("/"," ").split(" ",false):
+		if word in ["parking","driveway","service","alley","walkway","pedestrian","trail","path","bike","bicycle"]:
+			return false
+	return true
 
 
 ## Bit 0 is original forward, bit 1 is reverse. Authored directions take precedence.
