@@ -1,0 +1,143 @@
+## Road surfaces in world metres. Render/collision consume the same vertex positions.
+## Crown heights are representative, not design/survey data for an individual street.
+extends RefCounted
+
+const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const RATE := 0.020
+const MAX_BEND_SHIFT := 0.64
+const PILOT_CROSSING_FLAT_M := 5.5
+
+static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Callable, sta: Vector2, pilot: Dictionary) -> Array:
+	var a := Vector2(row[0],row[1])
+	var b := Vector2(row[2],row[3])
+	var length := a.distance_to(b)
+	if length <= 0.06:
+		return []
+	var dir := a.direction_to(b)
+	var normal := Vector2(-dir.y,dir.x)
+	var net_cuts: Dictionary = network.endpoints.get(row,{})
+	var first := float(net_cuts.get(true,{}).get("t",0.0))
+	var last := float(net_cuts.get(false,{}).get("t",1.0))
+	if not pilot.is_empty():
+		var t := clampf((pilot.point-a).dot(dir)/length,0.0,1.0)
+		if pilot.from_center:
+			first=t
+		else:
+			last=t
+	if (last-first)*length<0.05:
+		return []
+	var ends := [top.port(row,true),top.port(row,false)]
+	var lat0: Vector2 = ends[0].lateral if ends[0].kind=="through" and first==0.0 else normal
+	var lat1: Vector2 = ends[1].lateral if ends[1].kind=="through" and last==1.0 else normal
+	var w := float(row[6])
+	var w0 := float(ends[0].width) if ends[0].kind=="through" and first==0.0 else w
+	var w1 := float(ends[1].width) if ends[1].kind=="through" and last==1.0 else w
+	# A paired grade comes from one deterministic height at the shared terminal.
+	# Both arms use the same height even if a named, hand-shaped bridge ends here.
+	var start_y := _terminal_height(ends[0],deck) if first==0.0 and ends[0].kind=="through" else INF
+	var end_y := _terminal_height(ends[1],deck) if last==1.0 and ends[1].kind=="through" else INF
+	var n := maxi(1,ceili((last-first)*length/(2.0 if not pilot.is_empty() else 4.8)))
+	var result: Array = []
+	var span := (last-first)*length
+	for k in range(n+1):
+		var u := float(k)/n
+		var t := lerpf(first,last,u)
+		var p := a.lerp(b,t)
+		var from_a := span*u
+		var from_b := span*(1.0-u)
+		# Give long straights actual endpoint stations for width and crown transitions.
+		# Small Hermite offsets smooth shallow GIS bends without crossing city setbacks.
+		var bend0 := _bend(dir,lat0,from_a,minf(span*0.48,5.0),normal)
+		var bend1 := _bend(dir,lat1,from_b,minf(span*0.48,5.0),normal)
+		p+=normal*(bend0.x-bend1.x)
+		var sloped_dir := (dir+normal*(bend0.y+bend1.y)).normalized()
+		var lateral := Vector2(-sloped_dir.y,sloped_dir.x)
+		var section_width := Junction.half_width_at(row,t)
+		var blend_a := 1.0-smoothstep(0.0,minf(span*0.5,7.5),from_a)
+		var blend_b := 1.0-smoothstep(0.0,minf(span*0.5,7.5),from_b)
+		section_width=lerpf(lerpf(section_width,w0,blend_a),w1,blend_b)
+		var side := lateral*lerpf(1.0,lat0.length(),blend_a)*lerpf(1.0,lat1.length(),blend_b)
+		if k==0:
+			side=lat0
+		elif k==n:
+			side=lat1
+		var level := lerpf(row[4],row[5],t)
+		var h := float(deck.call(p,level,row[7]))
+		if is_finite(start_y):
+			h+=(start_y-float(deck.call(a,row[4],row[7])))*blend_a
+		if is_finite(end_y):
+			h+=(end_y-float(deck.call(b,row[5],row[7])))*blend_b
+		var crown := RATE*section_width
+		var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
+		var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
+		if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
+			var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
+			crown*=smoothstep(hold,hold+5.5,from_a)
+		if net_cuts.has(false) or ends[1].kind=="junction" or ends[1].kind=="ambiguous" or pilot_b:
+			var hold := PILOT_CROSSING_FLAT_M if pilot_b else 0.0
+			crown*=smoothstep(hold,hold+5.5,from_b)
+		var center := Vector3(p.x,h,p.y)
+		var off := Vector3(side.x,0.0,side.y)*section_width
+		var left := center+off
+		var right := center-off
+		if (pilot_a and k==0) or (pilot_b and k==n):
+			left=pilot.right if pilot_a else pilot.left
+			right=pilot.left if pilot_a else pilot.right
+			center=(left+right)*0.5
+		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,
+			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
+			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
+			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
+			"opening_b":net_cuts.has(false) or ends[1].degree>=3 or ends[1].kind=="ambiguous"})
+	return result
+
+static func _bend(dir:Vector2,lateral:Vector2,d:float,extent:float,n:Vector2)->Vector2:
+	if extent<0.1 or d>=extent:
+		return Vector2.ZERO
+	var tangent:=Vector2(lateral.y,-lateral.x).normalized()
+	if tangent.dot(dir)<0.94:
+		return Vector2.ZERO # explicit miter for sharp source bends
+	var slope:=clampf(tangent.dot(n)/maxf(0.9,tangent.dot(dir)),-MAX_BEND_SHIFT/extent*4.0,MAX_BEND_SHIFT/extent*4.0)
+	var u:=d/extent
+	return Vector2(slope*d*(1.0-u)*(1.0-u),slope*(1.0-u)*(1.0-3.0*u))
+
+static func _terminal_height(port:Dictionary,deck:Callable)->float:
+	var h:=-INF
+	for leg:Dictionary in port.legs:
+		h=maxf(h,float(deck.call(port.point,port.grade,leg.route)))
+	return h
+
+static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:Dictionary,shift:Vector3,code:float,thick:float)->void:
+	var a:Array[Vector3]=[old.left-shift,old.mid-shift,old.right-shift]
+	var b:Array[Vector3]=[fresh.left-shift,fresh.mid-shift,fresh.right-shift]
+	for band in range(2):
+		# Actual crossfall and grade affect light instead of applying a uniform UP normal.
+		var raw := (a[band+1]-a[band]).cross(b[band]-a[band])
+		var normal := -raw.normalized()
+		if normal.y<0.0: normal=-normal
+		for idx in [0,1,2,1,3,2]:
+			var at_b:bool = idx>=2
+			var side_i:int = band+(idx%2)
+			var section:Dictionary=fresh if at_b else old
+			var lk:float=1.0-side_i
+			tool.set_uv(Vector2(lk*float(section.width),float(section.station)))
+			tool.set_uv2(Vector2(float(section.width),code))
+			tool.set_normal(normal)
+			tool.add_vertex(b[side_i] if at_b else a[side_i])
+	for e in [0,2]:
+		var direction:Vector3=a[e]-a[1]
+		direction.y=0.0
+		direction=direction.normalized()
+		var base:=direction*(0.14 if thick>0.45 else 0.45)-Vector3.UP*thick
+		_wall(fascia,a[e],b[e],a[e]+base,b[e]+base,direction)
+	if thick>0.45:
+		var down:=Vector3.DOWN*thick
+		_wall(fascia,a[2]+down,b[2]+down,a[0]+down,b[0]+down,Vector3.DOWN)
+
+static func _wall(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3)->void:
+	# Culling and illumination both follow the true outward face; the untouched
+	# terrain helper has different vertex conventions on opposite tile boundaries.
+	var order := [a,b,c,c,b,d] if (b-a).cross(c-a).dot(n)<0.0 else [a,c,b,c,d,b]
+	tool.set_normal(n)
+	for v:Vector3 in order: tool.add_vertex(v)
+

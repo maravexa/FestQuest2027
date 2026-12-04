@@ -58,15 +58,23 @@ func _verify_real_mesh(map: Node3D, cell: Node3D, patch: Dictionary) -> void:
 	var road: MeshInstance3D = cell.get_node("RochesterRoadDeck")
 	var collider: CollisionShape3D = cell.get_node("RochesterRoadCollider").get_child(0)
 	var faces: PackedVector3Array = collider.shape.get_faces()
-	var points: PackedVector3Array = road.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	# UV2.y deliberately separates painted approaches from the unpainted
+	# intersection. Attribute discontinuity duplicates vertex indices; both
+	# representations must have the *identical physical coordinate*.
+	var arrays := road.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var channels: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	var port_ends_match := true
 	for cut: Dictionary in patch.cuts.values():
 		for endpoint: Vector3 in [cut.left, cut.right]:
-			var n := 0
-			for p in points:
-				n += int((p + origin).distance_to(endpoint) < 0.001)
-			port_ends_match = port_ends_match and n == 1
-	_check("junction and all eight legacy port endpoints index to exactly one shared render vertex", port_ends_match)
+			var body := false
+			var mouth := false
+			for i in points.size():
+				if (points[i] + origin).distance_to(endpoint) < 0.0001:
+					body = body or channels[i].y == 0.0
+					mouth = mouth or channels[i].y != 0.0
+			port_ends_match = port_ends_match and body and mouth
+	_check("all eight ports share precise coordinates across independent road/junction paint domains", port_ends_match)
 	_check("the single cell road collider is top-only, and side geometry is render-only",
 		not collider.shape.backface_collision and cell.get_node("RochesterDeckEdges").get_child_count() == 0)
 	var around: Array[Vector2] = []
