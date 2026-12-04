@@ -74,13 +74,13 @@ func _setup_drive_camera() -> void:
 func _setup_headlight() -> void:
 	_headlight = SpotLight3D.new()
 	_headlight.name = "RoadHeadlight"
-	_headlight.position = Vector3(0.0,0.58,-0.94) if motorcycle else Vector3(0.0,0.63,-2.16)
-	_headlight.rotation.x = -0.13
+	_headlight.position = Vector3(0.0,0.82,-0.94) if motorcycle else Vector3(0.0,0.85,-2.16)
+	_headlight.rotation.x = -0.10
 	_headlight.light_color = Color(0.91,0.95,1.0)
-	_headlight.light_energy = 3.2
-	_headlight.spot_angle = 28.0 if motorcycle else 34.0
-	_headlight.spot_range = 58.0
-	_headlight.spot_attenuation = 1.35
+	_headlight.light_energy = 6.2
+	_headlight.spot_angle = 28.0 if motorcycle else 32.0
+	_headlight.spot_range = 72.0
+	_headlight.spot_attenuation = 0.72
 	_headlight.shadow_enabled = false
 	_headlight.hide()
 	add_child(_headlight)

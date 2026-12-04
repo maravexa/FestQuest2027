@@ -2,6 +2,8 @@
 extends OverworldMap
 
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
+const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
+const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
 const MAX_GIS_BYTES := 15 * 1024 * 1024
@@ -45,7 +47,12 @@ var _queue: Array[Vector2i] = []
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
 var _ground_material: StandardMaterial3D
+var _grade: RefCounted
+var _ground_cover: Image
+var _ground_cover_texture: ImageTexture
+var _ground_cover_dirty := false
 var _road_material: StandardMaterial3D
+var _edge_material: StandardMaterial3D
 var _mark_material: StandardMaterial3D
 var _building_material: StandardMaterial3D
 var _rides: Array[CharacterBody3D] = []
@@ -70,16 +77,20 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_roads = data.roads
-	_ground_material = _material(Color(0.19, 0.25, 0.17), true)
-	_road_material = _material(Color(0.16, 0.17, 0.19))
-	_mark_material = _material(Color(0.82, 0.79, 0.49))
+	_ground_material = _material(Color(0.25, 0.32, 0.22), true)
+	_road_material = _material(Color(0.19, 0.21, 0.23))
+	_edge_material = _material(Color(0.26, 0.28, 0.27))
+	_mark_material = _material(Color(0.88, 0.83, 0.57))
 	_building_material = _material(Color(0.43, 0.50, 0.58))
+	_grade = TerrainGrade.new()
+	_grade.build(_roads,elevation_at,_deck_height)
 	_make_far_ground()
 	_make_landmarks()
 	_requeue(DOWNTOWN_SPAWN)
 	# Spawn and adjacent colliders exist before the veil reveals the map.
 	for i in range(mini(9, _queue.size())):
 		_load_tile(_queue.pop_front())
+	_sync_ground_cover()
 	_make_vehicle(Vector2(-53, -140), false)
 	_make_vehicle(Vector2(-53, -133), true)
 	_build_drive_hud()
@@ -214,6 +225,7 @@ func _process(delta: float) -> void:
 	if not _queue.is_empty():
 		# One ready mesh/collider package per frame; pacing is a prototype.
 		_load_tile(_queue.pop_front())
+	_sync_ground_cover()
 	_hud_tick += delta
 	if _hud_tick >= 0.16:
 		_hud_tick = 0.0
@@ -296,7 +308,8 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
 	if is_instance_valid(_navigation):
 		_current_street = street_at(feet, _current_street)
-		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_current_street)
+		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_current_street,
+			not player.favorites_open())
 
 
 func _requeue(p: Vector2) -> void:
@@ -310,6 +323,8 @@ func _requeue(p: Vector2) -> void:
 		if maxi(absi(delta.x), absi(delta.y)) > RETAIN_RING:
 			_loaded[old].queue_free()
 			_loaded.erase(old)
+			_ground_cover.set_pixel(old.x+36,old.y+24,Color.BLACK)
+			_ground_cover_dirty = true
 	for x in range(-RING, RING + 1):
 		for z in range(-RING, RING + 1):
 			var id := _center + Vector2i(x, z)
@@ -324,52 +339,107 @@ func _load_tile(tile: Vector2i) -> void:
 	var origin := Vector2(tile) * TILE
 	root.position = Vector3(origin.x, 0.0, origin.y)
 	root.name = "RochesterTile_%d_%d" % [tile.x, tile.y]
-	var terrain := _make_ground(origin, 16, 16, STEP, 0.0)
-	_add_mesh(root, terrain, _ground_material, true)
+	var divisions := 32 if _grade.is_fine(tile) else 16
+	_make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
 	_make_roads(root, rows, origin)
 	_make_city_blocks(root, tile, rows, origin)
 	add_child(root)
 	_loaded[tile] = root
+	_ground_cover.set_pixel(tile.x+36,tile.y+24,Color.WHITE)
+	_ground_cover_dirty = true
 
 
-func _terrain_color(y: float) -> Color:
-	return Color(0.66, 0.68, 0.59).lerp(Color(1.0, 1.0, 1.0), clampf((y - 85.0) / 132.0, 0.0, 1.0))
+func _terrain_color(y: float, p: Vector2) -> Color:
+	# World-space variation keeps adjacent tiles identical at a shared vertex.
+	var variation := sin(p.x/93.0)*cos(p.y/109.0)*0.09 + sin((p.x+p.y)/26.0)*0.028
+	var land := clampf((y-82.0)/132.0+variation,0.0,1.0)
+	return Color(0.57,0.65,0.60).lerp(Color(0.95,0.96,0.83),land)
 
 
-func _make_ground(origin: Vector2, nx: int, nz: int, spacing: float, y_offset: float) -> ArrayMesh:
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> void:
+	var origin := Vector2(tile)*TILE
+	var spacing := TILE/float(divisions)
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
 	var indices := PackedInt32Array()
-	var pitch := nx + 1
-	for z in range(nz + 1):
-		for x in range(nx + 1):
-			var lx := x * spacing
-			var lz := z * spacing
-			var y := elevation_at(origin.x + lx, origin.y + lz)
-			vertices.append(Vector3(lx, y + y_offset, lz))
-			normals.append(Vector3.UP)
-			colors.append(_terrain_color(y))
-			if x < nx and z < nz:
-				var i := z * pitch + x
-				indices.append_array(PackedInt32Array([i, i+1, i+pitch, i+1, i+pitch+1, i+pitch]))
-	return _array_mesh(vertices, normals, colors, indices)
+	var pitch := divisions+1
+	for z in range(pitch):
+		for x in range(pitch):
+			var local := Vector2(x,z)*spacing
+			var wp := origin+local
+			var y: float = _grade.sample_vertex(tile,x,z,divisions)
+			v.append(Vector3(local.x,y,local.y))
+			# Use one consistent terrain normal sample distance across 8 m/16 m joins.
+			var dx := elevation_at(wp.x+STEP,wp.y)-elevation_at(wp.x-STEP,wp.y)
+			var dz := elevation_at(wp.x,wp.y+STEP)-elevation_at(wp.x,wp.y-STEP)
+			n.append(Vector3(-dx,STEP*2.0,-dz).normalized())
+			c.append(_terrain_color(y,wp))
+			if x < divisions and z < divisions:
+				var i := z*pitch+x
+				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
+	_add_mesh(root,_array_mesh(v,n,c,indices),_ground_material,true).name = "RochesterGround"
+	# A render-only skirt closes the far LOD edge. Internal streamed tile
+	# borders share vertex heights; the skirt is never used for collision.
+	var skirts := SurfaceTool.new()
+	skirts.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(divisions):
+		_terrain_skirt(skirts,v[i],v[i+1],c[i],Vector3.FORWARD)
+		_terrain_skirt(skirts,v[divisions*pitch+i],v[divisions*pitch+i+1],c[divisions*pitch+i],Vector3.BACK)
+		_terrain_skirt(skirts,v[i*pitch],v[(i+1)*pitch],c[i*pitch],Vector3.LEFT)
+		_terrain_skirt(skirts,v[i*pitch+divisions],v[(i+1)*pitch+divisions],c[i*pitch+divisions],Vector3.RIGHT)
+	_add_mesh(root,skirts.commit(),_ground_material,false).name = "RochesterTerrainSkirt"
+
+
+func _terrain_skirt(s: SurfaceTool, a: Vector3, b: Vector3, color: Color, normal: Vector3) -> void:
+	s.set_color(color)
+	_side_quad(s,a,b,a-Vector3.UP*14.0,b-Vector3.UP*14.0,normal)
 
 
 func _make_far_ground() -> void:
+	_ground_cover = Image.create_empty(72,48,false,Image.FORMAT_R8)
+	_ground_cover.fill(Color.BLACK)
+	_ground_cover_texture = ImageTexture.create_from_image(_ground_cover)
+	var mat := ShaderMaterial.new()
+	mat.shader = FarTerrain
+	mat.set_shader_parameter("occupied_tiles",_ground_cover_texture)
 	var root := Node3D.new()
 	root.name = "RochesterDistantTerrain"
 	root.position = Vector3(-DX, 0, -DZ)
 	add_child(root)
-	_add_mesh(root, _make_ground(Vector2(-DX,-DZ), 144, 96, 128.0, -4.0), _ground_material, false)
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var pitch := 145
+	for z in range(97):
+		for x in range(pitch):
+			var p := Vector2(x,z)*128.0
+			var wp := p-Vector2(DX,DZ)
+			var y := elevation_at(wp.x,wp.y)
+			v.append(Vector3(p.x,y-6.0,p.y))
+			n.append(Vector3.UP)
+			colors.append(_terrain_color(y,wp))
+			if x < 144 and z < 96:
+				var i := z*pitch+x
+				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
+	_add_mesh(root,_array_mesh(v,n,colors,indices),mat,false)
+
+
+func _sync_ground_cover() -> void:
+	if _ground_cover_dirty:
+		_ground_cover_texture.update(_ground_cover)
+		_ground_cover_dirty = false
 
 
 func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
 	var asphalt := SurfaceTool.new()
 	var marks := SurfaceTool.new()
+	var fascia := SurfaceTool.new()
 	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
 	marks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	fascia.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 0
 	var painted := 0
 	for row: Array in rows:
@@ -381,24 +451,45 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
 			continue
 		var normal := Vector2(-delta.y, delta.x) / distance
 		var width := float(row[6])
+		var route := str(row[7])
+		var signed := route.begins_with("I-") or route.begins_with("S-")
+		var elevated := maxf(float(row[4]),float(row[5])) > 0.1
 		var pieces := maxi(1, ceili(distance/6.0))
 		for k in range(pieces):
 			var t0 := float(k)/pieces
 			var t1 := float(k+1)/pieces
 			var p := a.lerp(b,t0)
 			var q := a.lerp(b,t1)
-			var h0 := _deck_height(p, lerpf(float(row[4]),float(row[5]),t0), str(row[7]))
-			var h1 := _deck_height(q, lerpf(float(row[4]),float(row[5]),t1), str(row[7]))
+			var h0 := _deck_height(p, lerpf(float(row[4]),float(row[5]),t0), route)
+			var h1 := _deck_height(q, lerpf(float(row[4]),float(row[5]),t1), route)
 			_road_quad(asphalt, p-origin, q-origin, normal*width, h0, h1)
+			var thickness := 0.65 if elevated else 0.38
+			if h0-elevation_at(p.x,p.y) > 0.85 or h1-elevation_at(q.x,q.y) > 0.85:
+				thickness = 0.65
+			for sign: float in [-1.0,1.0]:
+				var toward := normal*sign
+				var ap := p-origin+toward*width
+				var bp := q-origin+toward*width
+				var v0 := Vector3(ap.x,h0,ap.y)
+				var v1 := Vector3(bp.x,h1,bp.y)
+				var profile := toward*(0.22 if thickness > 0.4 else 0.62)
+				var bottom := Vector3(profile.x,-thickness,profile.y)
+				_side_quad(fascia,v0,v1,v0+bottom,v1+bottom,Vector3(toward.x,0.28,toward.y).normalized())
+				if signed:
+					var edge := toward*(width-0.42)
+					_road_quad(marks,p-origin+edge,q-origin+edge,normal*0.078,h0+0.042,h1+0.042)
+					painted += 1
 			count += 1
-			if str(row[7]).begins_with("I-") and k % 2 == 0:
+			if signed and k % 2 == 0:
 				_road_quad(marks, p-origin, q-origin, normal*0.085, h0+0.035, h1+0.035)
 				painted += 1
 	if count > 0:
 		asphalt.index()
-		_add_mesh(root, asphalt.commit(), _road_material, true, true)
+		_add_mesh(root, asphalt.commit(), _road_material, true, true).name = "RochesterRoadDeck"
+		# Fascias and stripe ribbons are not fed to the road trimesh collider.
+		_add_mesh(root, fascia.commit(), _edge_material, false).name = "RochesterDeckEdges"
 	if painted > 0:
-		_add_mesh(root, marks.commit(), _mark_material, false)
+		_add_mesh(root, marks.commit(), _mark_material, false).name = "RochesterLanePaint"
 
 
 func _deck_height(p: Vector2, level: float, route: String) -> float:
@@ -419,6 +510,12 @@ func _road_quad(s: SurfaceTool, a: Vector2, b: Vector2, side: Vector2, ha: float
 		s.add_vertex(points[i])
 
 
+func _side_quad(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	s.set_normal(normal)
+	for point: Vector3 in [a,b,c,c,b,d]:
+		s.add_vertex(point)
+
+
 func _array_mesh(v: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, ix: PackedInt32Array) -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -431,7 +528,7 @@ func _array_mesh(v: PackedVector3Array, normals: PackedVector3Array, colors: Pac
 	return result
 
 
-func _add_mesh(root: Node3D, mesh: ArrayMesh, material: StandardMaterial3D, collide: bool, is_road: bool = false) -> void:
+func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool, is_road: bool = false) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.material_override = material
@@ -448,7 +545,9 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: StandardMaterial3D, coll
 		body.add_child(shape)
 		root.add_child(body)
 		if is_road:
+			body.name = "RochesterRoadCollider"
 			body.add_to_group("rochester_road_surface")
+	return instance
 
 
 func _make_city_blocks(root: Node3D, id: Vector2i, rows: Array, origin: Vector2) -> void:

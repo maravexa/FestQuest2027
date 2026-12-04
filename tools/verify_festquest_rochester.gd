@@ -139,7 +139,76 @@ func _exercise() -> void:
 			"to Interstate 490 Eastbound", 0.0, 13.0)
 		await _drive_route(map, player, ride, I590_MERGE_ROUTE, "I-590 merge on I-490",
 			"I-490", 0.75, 24.0)
+	await _test_terrain(map)
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _test_terrain(map: Node3D) -> void:
+	await get_tree().physics_frame
+	# An actual formerly buried I-490 shoulder just past the eastbound I-590 merge.
+	var shoulder := Vector2(5328.43,1263.84)
+	var centerline := Vector2(5330.02,1258.99)
+	var deck: float = map._deck_height(centerline,0.0,"I-490")
+	var raw: float = map.elevation_at(shoulder.x,shoulder.y)
+	var tile: Vector2i = map._tile_for(shoulder)
+	var cell: Node3D = map._loaded.get(tile)
+	if not is_instance_valid(cell):
+		_check("sampled I-490 shoulder streaming cell current",false)
+		return
+	var ground := cell.get_node("RochesterGround") as MeshInstance3D
+	var vertices: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var divisions := roundi(sqrt(vertices.size()))-1
+	var conditioned := _surface_at(vertices, shoulder-Vector2(tile)*256.0, divisions)
+	_check("actual I-490 mesh keeps a formerly buried shoulder clear (raw %.2fm above, now %.2fm clear)" %
+		[raw-deck,deck-conditioned], raw-deck > 2.2 and deck-conditioned > 0.25 and divisions == 32)
+	var collider: StaticBody3D = cell.get_node("RochesterRoadCollider")
+	var shape := collider.get_child(0) as CollisionShape3D
+	var fascia: MeshInstance3D = cell.get_node("RochesterDeckEdges")
+	_check("3D fascia exists but the only asphalt collider is top-only", fascia.mesh.get_aabb().size.y > 0.38
+		and fascia.get_child_count() == 0 and not shape.shape.backface_collision
+		and cell.get_node("RochesterTerrainSkirt").get_child_count() == 0)
+	var q := PhysicsRayQueryParameters3D.create(Vector3(centerline.x,deck+1.7,centerline.y),
+		Vector3(centerline.x,deck-0.7,centerline.y),1)
+	var hit := map.get_world_3d().direct_space_state.intersect_ray(q)
+	_check("reference deck remains a real upward road collider", not hit.is_empty()
+		and hit.collider.is_in_group("rochester_road_surface") and hit.normal.y > 0.70)
+	_check("far LOD mask covers every live tile but leaves outside cells visible",
+		map._ground_cover.get_pixel(tile.x+36,tile.y+24).r > 0.99 and map._ground_cover.get_pixel(0,0).r < 0.01
+		and not map._ground_cover_dirty and map.find_child("RochesterDistantTerrain",false,false) != null)
+	var joins := 0
+	var bad := 0
+	for fine: Vector2i in map._loaded:
+		var coarse := fine+Vector2i.RIGHT
+		if not map._grade.is_fine(fine) or map._grade.is_fine(coarse) or not map._loaded.has(coarse):
+			continue
+		var fine_mesh: ArrayMesh = map._loaded[fine].get_node("RochesterGround").mesh
+		var coarse_mesh: ArrayMesh = map._loaded[coarse].get_node("RochesterGround").mesh
+		var fv: PackedVector3Array = fine_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var cv: PackedVector3Array = coarse_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for step in range(33):
+			var fraction := (step % 2)*0.5
+			var parent_index := floori(step*0.5)*17
+			var expected := lerpf(cv[parent_index].y,cv[mini(parent_index+17,272)].y,fraction)
+			if absf(fv[step*33+32].y-expected)>0.001:
+				bad += 1
+		joins += 1
+	_check("8 m/16 m streamed terrain borders share the identical edge (%d joins)" % joins, joins > 0 and bad == 0)
+
+
+func _surface_at(vertices: PackedVector3Array, local: Vector2, div: int) -> float:
+	var p := local/(256.0/float(div))
+	var x := floori(p.x)
+	var z := floori(p.y)
+	var dx := p.x-x
+	var dz := p.y-z
+	var i := z*(div+1)+x
+	var a := vertices[i].y
+	var b := vertices[i+1].y
+	var c := vertices[i+div+1].y
+	var d := vertices[i+div+2].y
+	if dx+dz <= 1.0:
+		return a*(1.0-dx-dz)+b*dx+c*dz
+	return d*(dx+dz-1.0)+b*(1.0-dz)+c*(1.0-dx)
 
 
 func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
@@ -151,6 +220,11 @@ func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
 		await tree.process_frame
 	_check("north-up local minimap and map popup share the road cache", nav._minimap.visible
 		and is_same(nav._minimap._tiles,nav._map_view._tiles) and nav._minimap._tiles.size() > 1000)
+	var hud: OverworldHUD = shell.get_node("OverworldHUD")
+	_check("Rochester district and minimap reserve the full vitals stack", nav._district_strip.visible
+		and nav._district_strip.position.y >= hud.vitals_bottom()+5
+		and nav._minimap.position.y >= nav._district_strip.get_rect().end.y
+		and not hud.zone_hud._territory_label.get_parent().visible)
 	var line := LineEdit.new()
 	shell.get_node("OverworldHUD").add_child(line)
 	line.grab_focus()

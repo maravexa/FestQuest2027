@@ -40,6 +40,7 @@ const UNDERWATER_MAX_ALPHA: float = 0.55       # strongest tint
 const UNDERWATER_FADE_SPEED: float = 2.5       # alpha units/sec the overlay eases toward its target
 const UNDERWATER_FALLBACK_COLOR: Color = Color(0.1, 0.3, 0.55)  # used if the biome has no water tint
 
+var _vitals_stack: VBoxContainer
 var _health_bar: ProgressBar = null
 var _health_label: Label = null
 var _stamina_bar: ProgressBar = null
@@ -68,6 +69,7 @@ var _player_ref: CharacterBody3D = null
 
 
 func _ready() -> void:
+	add_to_group("overworld_hud")
 	# The key prompts render over the live 3D world with no backing plate — SUBTITLE role gives
 	# them the standard outline and a responsive size (docs/systems/ui/text.md).
 	UITextStandard.attach(_interaction_prompt, UITextStandard.Role.SUBTITLE)
@@ -78,6 +80,9 @@ func _ready() -> void:
 	_build_weapon_bar()
 	_build_favorites_popup()
 	_build_cheat_console()
+	if MapContext.instance != null:
+		MapContext.instance.map_changed.connect(_refresh_map_territory_hud)
+		_refresh_map_territory_hud()
 	# Refresh the favorites popup live as items are starred / unstarred (only matters while it's open).
 	InventoryManager.favorites_changed.connect(_on_favorites_changed)
 	PlayerVitals.health_changed.connect(_on_health_changed)
@@ -96,6 +101,7 @@ func _build_vitals_hud() -> void:
 	add_child(layer)
 
 	var box := VBoxContainer.new()
+	_vitals_stack = box
 	box.add_theme_constant_override("separation", 2)
 	box.position = Vector2(24, 20)
 	box.custom_minimum_size = Vector2(BAR_SIZE.x, 0)
@@ -119,6 +125,19 @@ func _build_vitals_hud() -> void:
 	UITextStandard.attach(_effects_label, UITextStandard.Role.BODY,
 		{"color": Color(0.6, 0.85, 0.6), "outlined": true})
 	box.add_child(_effects_label)
+
+
+## Top-left map UI reserves the complete vitals stack, including active effects.
+func vitals_bottom() -> float:
+	if _vitals_stack == null:
+		return 146.0
+	var rect := _vitals_stack.get_global_rect()
+	return maxf(rect.end.y,rect.position.y+_vitals_stack.get_combined_minimum_size().y)
+
+
+func _refresh_map_territory_hud() -> void:
+	var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
+	zone_hud.set_territory_bar_visible(map == null or not map.has_method("open_rochester_map"))
 
 
 ## A small caption label tinted toward its bar's colour.

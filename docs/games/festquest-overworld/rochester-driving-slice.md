@@ -11,7 +11,7 @@ to ease the occupied chase camera in and out. The HUD uses measured travel for i
 readout and a modest speed-sensitive field of view without changing vehicle performance.
 Each occupied vehicle casts one forward light on the road.
 
-The top-left minimap updates in play. Use **M** for the larger **Rochester World Map**,
+The top-left district strip and minimap sit below the full vitals stack and update in play. Use **M** for the larger **Rochester World Map**,
 then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** closes it.
 Gameplay pauses only while this map is open. The nearby street remains a separate
 top-of-screen label and distinguishes stacked road decks by elevation.
@@ -57,15 +57,22 @@ loads one package per frame, and the one-cell wider retention ring prevents chur
 seam; the vehicle brakes before entering a non-resident cell. A coarse distant terrain
 mesh provides a horizon but is never used as collision. Road ribbons collide from above
 only, so the underside of an overlapping ramp does not catch a vehicle on the through
-carriageway. Solid bridge structures and surveyed deck elevations are outside this preview.
+carriageway. Render-only thickness, shoulders and painted edges improve the read of the
+road deck without introducing new collision faces. Downtown and signed-road cells use
+8 m geometry derived from the existing 16 m inputs, not denser surveyed data. Adjacent
+8 m and 16 m cells share their edge heights. The same conditioned terrain is used for
+local visibility and ground collision. Code feathers small cuts into at-grade shoulders
+without flattening elevated approaches; the far mesh is masked wherever near terrain
+is resident. The known eastbound I-490 shoulder near I-590 is checked on the runtime
+mesh. Solid bridge structures and surveyed deck elevations are outside this preview.
 
 A scripted Xena run started each vehicle on the South Plymouth ramp and drove I-490
 eastbound past I-590 toward Linden Avenue without repositioning the vehicle mid-drive.
 At fixed 60 Hz and 300 simulated seconds per vehicle, the sedan covered 8.55 km and
 the motorcycle 8.57 km. Both crossed 42 cells with a maximum of 64 resident packages
 and zero collision-readiness vetoes. These are headless input-driven continuity checks
-(22 seconds and 21 seconds of measured wall-clock driving in accelerated runs), not a
-human playtest or a frame-time benchmark. Asynchronous builds, visible traffic continuity,
+(28.39 and 27.87 wall-clock seconds with the conditioned terrain and accelerated
+simulation), not a human playtest or a frame-time benchmark. Asynchronous builds, visible traffic continuity,
 and Android/Steam Deck acceptance are unverified. Spatial traffic records, representations,
 and collider allocation should remain separate from terrain-cell ownership.
 

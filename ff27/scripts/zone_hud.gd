@@ -22,6 +22,13 @@ func connect_to_zone_manager(zone_mgr: ZoneManager) -> void:
 	# Initialise the territory bar to reflect the spawn cell immediately.
 	_refresh_territory_bar(ZoneData.cells()[zone_mgr.current_cell].territory)
 
+## A map may reserve a different location for its persistent district readout.
+## Keep the transient central district announcement unchanged.
+func set_territory_bar_visible(show_bar: bool) -> void:
+	if is_instance_valid(_territory_label):
+		(_territory_label.get_parent() as Control).visible = show_bar
+
+
 # --- signal handlers ---
 
 func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
