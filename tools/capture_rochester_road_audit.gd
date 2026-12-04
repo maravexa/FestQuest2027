@@ -36,6 +36,9 @@ func _run() -> void:
 	clock.set_fog_enabled(false)
 
 	player.set_physics_process(false)
+	# The test avatar anchors tile streaming at the camera. It must not
+	# obscure the external view or cast an implausible nearby shadow.
+	player.hide()
 	var camera := Camera3D.new()
 	map.add_child(camera)
 	camera.fov = 62.0
