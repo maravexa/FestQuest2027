@@ -128,7 +128,66 @@ func _exercise() -> void:
 		camera.global_position=Vector3(67,211,-1307)
 		camera.look_at(Vector3(-151,141,-1000))
 		await _record("pont-de-rennes-overhead")
+	if OS.get_environment("FQ_GENESEE_LIVE_RIDE")=="1":
+		await _verify_river_ride(map,player)
 	tree.quit(0 if _fail==0 else 1)
+
+
+func _verify_river_ride(map:Node3D,player:CharacterBody3D)->void:
+	var tree:=get_tree()
+	var build:Node=tree.current_scene.get_node("BuildModeController")
+	if build.active:
+		await _key(KEY_B)
+	var bike:CharacterBody3D=map.get_node("Motorcycle")
+	var west:=Vector2(196,-188.4)
+	var channel:=Vector2(264,-153)
+	player.global_position=Vector3(west.x,159.0,west.y)
+	map._requeue(west)
+	for p:Vector2 in [west,channel]:
+		var cell:Vector2i=map._tile_for(p)
+		if not map._loaded.has(cell):
+			await map._load_tile(cell)
+	await tree.physics_frame
+	await tree.physics_frame
+	var ground:Dictionary=map.get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(Vector3(west.x,165.0,west.y),Vector3(west.x,143.0,west.y),1))
+	if ground.is_empty():
+		_check("real dry West Main landing supports the bike fixture",false)
+		return
+	var safe:=Vector3(west.x,ground.position.y+0.22,west.y)
+	bike.global_position=safe
+	bike.rotation.y=-PI*0.5
+	bike.velocity=Vector3.ZERO
+	for _i in range(10):
+		await tree.physics_frame
+	player.global_position=bike.global_position+Vector3(0,0.5,-1.5)
+	var mount_ok:bool=bike.try_enter(player)
+	_check("mounts the production motorcycle on the west bank",mount_ok)
+	if not mount_ok:
+		return
+	map._occupied=bike
+	for _i in range(45):
+		await tree.physics_frame
+	var safe_pose:=bike.global_position
+	var depth:float=map._genesee.bed_depth(channel)
+	var level:float=map._genesee.pool_elevation(channel)
+	bike.global_position=Vector3(channel.x,level-depth+0.22,channel.y)
+	bike.velocity=Vector3.ZERO
+	for _i in range(15):
+		await tree.physics_frame
+	var before:=bike.global_position
+	Input.action_press("move_forward")
+	for _i in range(100):
+		await tree.physics_frame
+	Input.action_release("move_forward")
+	var delta:=Vector2(bike.global_position.x-before.x,bike.global_position.z-before.z).length()
+	_check("production throttle cannot drive the bike along the submerged riverbed",
+		delta<0.8 and bike.global_position.y<level-2.5)
+	_check("a fully submerged, stopped bike offers explicit E recovery",
+		bike.has_method("can_recover_from_water") and bool(bike.call("can_recover_from_water")))
+	await _key(KEY_E)
+	_check("E safely recovers and dismounts on the prior real, dry bank",bike.driver==null
+		and bike.global_position.distance_to(safe_pose)<2.0 and map.vehicle_path_dry(bike.global_position,bike.global_position))
 
 
 func _record(name:String)->void:
