@@ -4,13 +4,17 @@ render_mode cull_disabled, specular_disabled;
 
 uniform sampler2D grass_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dirt_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform int terrain_quality = 0;
 uniform vec3 distant_tint : source_color = vec3(0.20, 0.26, 0.18);
 varying vec3 ground_world;
 varying float view_range;
+varying vec3 ground_normal;
 
 void vertex() {
 	ground_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	view_range = length(CAMERA_POSITION_WORLD - ground_world);
+	ground_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
@@ -33,6 +37,30 @@ void fragment() {
 	float land = clamp((ground_world.y-82.0)/132.0 + (macro-0.5)*0.12, 0.0, 1.0);
 	vec3 tint = mix(vec3(0.57,0.65,0.60),vec3(0.95,0.96,0.83),land);
 	vec3 detail = mix(turf, earth, soil) * mix(vec3(0.79), vec3(1.0), tint) * (0.84+0.27*macro);
+	if (terrain_quality > 0) {
+		// Project the existing scanned siltstone onto steep land faces instead
+		// of stretching grass vertically. This is a cliff surface palette, not
+		// a geological survey. Render-only vertical skirts use normal.y == 0.
+		vec3 steep = normalize(ground_normal);
+		float overhead = abs(steep.y);
+		float stones = (1.0 - smoothstep(0.44, 0.79, overhead))
+			* smoothstep(0.035, 0.13, overhead)
+			* smoothstep(0.12, 0.69, 0.52*macro+0.48*cluster);
+		float rock_mix = stones * (1.0-smoothstep(175.0, 340.0, view_range));
+		vec2 vertical_a = vec2(turned.x, ground_world.y) / 2.05;
+		vec2 vertical_b = vec2(turned.y, ground_world.y) / 2.61 + vec2(0.54,0.12);
+		vec2 a_dx=dFdx(vertical_a), a_dy=dFdy(vertical_a);
+		vec2 b_dx=dFdx(vertical_b), b_dy=dFdy(vertical_b);
+		if (rock_mix > 0.008) {
+			// 1 extra texture read only over a visible steep patch in Balanced.
+			vec3 stone = textureGrad(rock_color, vertical_a, a_dx, a_dy).rgb;
+			if (terrain_quality > 1) {
+				float fold = smoothstep(0.24, 0.79, abs(steep.z));
+				stone = mix(stone, textureGrad(rock_color, vertical_b, b_dx, b_dy).rgb, fold);
+			}
+			detail = mix(detail, stone * vec3(0.72,0.66,0.60) * (0.78+0.33*macro), rock_mix);
+		}
+	}
 	ALBEDO = mix(detail, distant_tint * tint, smoothstep(120.0, 380.0, view_range));
 	ROUGHNESS = 1.0;
 }

@@ -1,0 +1,218 @@
+{
+  "source": "USGS Native 1m 3DEP bare earth, public domain",
+  "source_project": "NY_FEMAR2_Central_2018_D19",
+  "references": [
+    {
+      "file": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/NY_FEMAR2_Central_2018_D19/TIFF/USGS_1M_18_x28y478_NY_FEMAR2_Central_2018_D19.tif",
+      "etag": "\"63c13f9c5eca752bf460354f3dd14992-62\"",
+      "header_sha256": "22f29e76103794441a1c92818f2a25361c47d28b0e4c6338753fa309e807c646"
+    },
+    {
+      "file": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/NY_FEMAR2_Central_2018_D19/TIFF/USGS_1M_18_x28y479_NY_FEMAR2_Central_2018_D19.tif",
+      "etag": "\"9c2ff6d0cf2dbb2373fc26f2a02b7996-65\"",
+      "header_sha256": "8ef986f90ef9ac33a72281752dd2f5fdd1f022ebe8e0f5d184ae08d12893683c"
+    },
+    {
+      "file": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/NY_FEMAR2_Central_2018_D19/TIFF/USGS_1M_18_x29y478_NY_FEMAR2_Central_2018_D19.tif",
+      "etag": "\"e27930211b533ec136c16a590df80221-67\"",
+      "header_sha256": "9f8a95d9d11e7efa893c7e83614809f1fe1a37c59216665e70e16454b813e841"
+    },
+    {
+      "file": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/NY_FEMAR2_Central_2018_D19/TIFF/USGS_1M_18_x29y479_NY_FEMAR2_Central_2018_D19.tif",
+      "etag": "\"09a2ea27a9650bb898b18080945ed856-64\"",
+      "header_sha256": "eee34c196d42a543840ccb8feb0de73566dabbabe37bb916e9df704e598e4fcd"
+    }
+  ],
+  "base_sha256": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa",
+  "sha256": "a694e0dab739d9d42d5cb05f961444ed7199757a6581c81ff20748a6c5183ba2",
+  "quantization_m": 0.05,
+  "grid_step_m": 2,
+  "bytes": 2122421,
+  "raw_bytes": 8665310,
+  "regions": [
+    {
+      "region": "Genesee gorge and east rim",
+      "rect_m": [
+        -1792,
+        -3584,
+        768,
+        -256
+      ],
+      "nodes": 2132865,
+      "area_km2": 8.51968,
+      "residual_rmse_m": 0.772,
+      "residual_absolute_p95_m": 1.154,
+      "residual_absolute_max_m": 19.86
+    },
+    {
+      "region": "Cobbs Hill and Washington Grove",
+      "rect_m": [
+        1536,
+        0,
+        4096,
+        1792
+      ],
+      "nodes": 1149057,
+      "area_km2": 4.58752,
+      "residual_rmse_m": 0.461,
+      "residual_absolute_p95_m": 0.823,
+      "residual_absolute_max_m": 6.477
+    },
+    {
+      "region": "Genesee Valley Park and Erie Canal",
+      "rect_m": [
+        -3584,
+        2816,
+        -1536,
+        4864
+      ],
+      "nodes": 1050625,
+      "area_km2": 4.194304,
+      "residual_rmse_m": 0.399,
+      "residual_absolute_p95_m": 0.828,
+      "residual_absolute_max_m": 5.893
+    }
+  ],
+  "fine_tiles": [
+    [
+      -14,
+      11,
+      1
+    ],
+    [
+      -13,
+      11,
+      1
+    ],
+    [
+      -12,
+      12,
+      1
+    ],
+    [
+      -5,
+      -14,
+      1
+    ],
+    [
+      -5,
+      -13,
+      2
+    ],
+    [
+      -5,
+      -12,
+      2
+    ],
+    [
+      -5,
+      -11,
+      1
+    ],
+    [
+      -5,
+      -10,
+      1
+    ],
+    [
+      -4,
+      -14,
+      2
+    ],
+    [
+      -4,
+      -10,
+      1
+    ],
+    [
+      -4,
+      -9,
+      2
+    ],
+    [
+      -3,
+      -8,
+      1
+    ],
+    [
+      -3,
+      -6,
+      1
+    ],
+    [
+      -3,
+      -2,
+      1
+    ],
+    [
+      -2,
+      -6,
+      1
+    ],
+    [
+      -2,
+      -5,
+      1
+    ],
+    [
+      -2,
+      -3,
+      1
+    ],
+    [
+      -1,
+      -5,
+      2
+    ],
+    [
+      -1,
+      -4,
+      2
+    ],
+    [
+      -1,
+      -3,
+      1
+    ],
+    [
+      0,
+      -4,
+      1
+    ],
+    [
+      1,
+      -4,
+      1
+    ],
+    [
+      11,
+      6,
+      1
+    ],
+    [
+      12,
+      6,
+      1
+    ],
+    [
+      13,
+      5,
+      2
+    ],
+    [
+      14,
+      5,
+      2
+    ],
+    [
+      15,
+      5,
+      1
+    ],
+    [
+      15,
+      6,
+      1
+    ]
+  ]
+}

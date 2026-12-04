@@ -3,6 +3,7 @@
 ## It is not survey data and does not alter the measured height array.
 extends RefCounted
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const TerrainDetail = preload("res://ff27/scripts/rochester/rochester_terrain_detail.gd")
 # The cut tapers at the city boundary; it does not move authored bridge decks.
 const CITY_CUT_M := 0.48
 const CUT_SEAT_CLEARANCE_M := 0.14
@@ -17,12 +18,17 @@ const FITTED_ROAD_CLEARANCE := 0.46
 var _buckets: Dictionary = {}
 var _cut_protection: Dictionary = {}
 const PROTECTION_RADIUS := 18.0
-const GEOMETRY_SAMPLE_M := 4.0
-const NORMAL_SAMPLE_M := 8.0
-const NORMAL_STRIDE := 2
+const GEOMETRY_SAMPLE_M := 2.0
+const NORMAL_SAMPLE_M := 8
+const DETAIL_NORMAL_M := 4
+const DETAIL_GUARD_M := 12.0
+const DETAIL_RELEASE_M := 30.0
 const PLAYTEST_DETAIL := [Vector2(-108,-275),Vector2(2100,370)]
 const DETAIL_RADIUS_M := 290.0
 var _fine_tiles: Dictionary = {}
+var _terrain_detail := TerrainDetail.new()
+var _detail_protection: Dictionary = {}
+var _surface_finalizer: Callable
 var _height_cache: Dictionary = {}
 var _normal_cache: Dictionary = {}
 var _relief := FastNoiseLite.new()
@@ -87,6 +93,12 @@ func _protect_cut(p: Vector2, cut: float) -> float:
 	return cut*smoothstep(0.0,PROTECTION_RADIUS*PROTECTION_RADIUS,min_dist)
 
 
+func configure_detail(tier: int, base_hash: String, surface_finalizer: Callable = Callable(),
+		file: String = TerrainDetail.PATH) -> bool:
+	_surface_finalizer=surface_finalizer
+	return _terrain_detail.load_pack(tier,base_hash,file)
+
+
 func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_reference: bool = false, alignment: RefCounted = null) -> void:
 	_elevation = heights
 	_deck_height = deck
@@ -106,6 +118,11 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			var b := Vector2(float(row[2]),float(row[3]))
 			if a.distance_squared_to(b) < 0.01:
 				continue
+			var width := float(row[6])
+			# Include elevated decks and all route types in the protection index.
+			# The fine survey may be newer than frozen engineered deck heights.
+			if _terrain_detail.quality>0:
+				_add_detail_guard(a,b,width)
 			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5])
 			var ordinary: bool = alignment!=null and alignment.ordinary.matches_segment(a,b,route,row[4],row[5])
 			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
@@ -117,7 +134,6 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			var marker_level := lerpf(float(row[4]),float(row[5]),0.5)
 			if not fitted and float(deck.call(marker,marker_level,route))-float(heights.call(marker.x,marker.y)) > 0.60:
 				continue
-			var width := float(row[6])
 			var radius := width+SHOULDER_FEATHER
 			# When the standard at-grade sampler is in use, the height callback is
 			# exactly DEM + .25 - cut, except I-490's separately modeled bridge.
@@ -135,16 +151,59 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 					_buckets[bucket_key].append(hint)
 
 
+func _add_detail_guard(a: Vector2, b: Vector2, width: float) -> void:
+	var radius := width+DETAIL_RELEASE_M
+	var lower := a.min(b)-Vector2.ONE*radius
+	var upper := a.max(b)+Vector2.ONE*radius
+	var tile_start := Vector2i((lower/TILE).floor())
+	var tile_end := Vector2i((upper/TILE).floor())
+	var relevant := false
+	for z: int in range(tile_start.y,tile_end.y+1):
+		for x: int in range(tile_start.x,tile_end.x+1):
+			if _terrain_detail.covers(Vector2i(x,z)):
+				relevant=true
+				break
+		if relevant:
+			break
+	if not relevant:
+		return
+	var guard := [a,b,pow(width+DETAIL_GUARD_M,2.0),radius*radius]
+	var start := _cell(lower)
+	var end := _cell(upper)
+	for x: int in range(start.x,end.x+1):
+		for z: int in range(start.y,end.y+1):
+			var key := Vector2i(x,z)
+			_detail_protection.get_or_add(key,[]).append(guard)
+
+
+func _survey_refinement(p: Vector2) -> float:
+	if _terrain_detail.quality==0:
+		return 0.0
+	var residual := _terrain_detail.residual_at(p)
+	if residual==0.0:
+		return 0.0
+	var multiplier := 1.0
+	for guard: Array in _detail_protection.get(_cell(p),[]):
+		var distance := p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,guard[0],guard[1]))
+		if distance <= float(guard[2]):
+			return 0.0
+		if distance < float(guard[3]):
+			multiplier=minf(multiplier,smoothstep(guard[2],guard[3],distance))
+	return residual*multiplier
+
+
 func is_fine(tile: Vector2i) -> bool:
 	return _fine_tiles.has(tile)
 
 
 func divisions_at(tile: Vector2i) -> int:
 	var center := (Vector2(tile)+Vector2(0.5,0.5))*TILE
+	var base := 32 if is_fine(tile) else 16
 	for place: Vector2 in PLAYTEST_DETAIL:
 		if center.distance_squared_to(place) < DETAIL_RADIUS_M*DETAIL_RADIUS_M:
-			return 64
-	return 32 if is_fine(tile) else 16
+			base=64
+			break
+	return maxi(base,_terrain_detail.density_at(tile))
 
 
 func begin_patch() -> void:
@@ -192,38 +251,52 @@ func sample(p: Vector2) -> float:
 		result = minf(result,lerpf(source,bounded_cut,extent))
 	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land
 	# is suppressed around road cuts, so it cannot poke through driving surfaces.
-	return result+_relief.get_noise_2d(p.x,p.y)*0.21*detail
+	return result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail
 
 
-# Every 4m node samples the exact same world point. Cache only while building
-# one cell (plus its visible apron fringe), not a persistent metro-scale grid.
+# The 2/4/8/16 m geometry taps one world lattice. Cache for one cell only.
+# Apply water before stitching: neighboring terraces meet at the exact final
+# heights, including where a curved shoreline crosses a mixed-density edge.
 func _sample_grid(grid: Vector2i) -> float:
 	if not _height_cache.has(grid):
-		_height_cache[grid] = sample(Vector2(grid)*GEOMETRY_SAMPLE_M)
+		var point := Vector2(grid)*GEOMETRY_SAMPLE_M
+		var height := sample(point)
+		_height_cache[grid]=float(_surface_finalizer.call(point,height)) if _surface_finalizer.is_valid() else height
 	return _height_cache[grid]
 
 
-func _normal_grid(grid: Vector2i) -> Vector3:
-	if not _normal_cache.has(grid):
-		var p := grid*NORMAL_STRIDE
-		var dx := _sample_grid(p+Vector2i.RIGHT*NORMAL_STRIDE)-_sample_grid(p+Vector2i.LEFT*NORMAL_STRIDE)
-		var dz := _sample_grid(p+Vector2i.DOWN*NORMAL_STRIDE)-_sample_grid(p+Vector2i.UP*NORMAL_STRIDE)
-		_normal_cache[grid] = Vector3(-dx,NORMAL_SAMPLE_M*2.0,-dz).normalized()
-	return _normal_cache[grid]
+func _normal_grid(grid: Vector2i, step_m: int) -> Vector3:
+	var key := Vector3i(grid.x,grid.y,step_m)
+	if not _normal_cache.has(key):
+		var stride := int(step_m/GEOMETRY_SAMPLE_M)
+		var p := grid*stride
+		var dx := _sample_grid(p+Vector2i.RIGHT*stride)-_sample_grid(p+Vector2i.LEFT*stride)
+		var dz := _sample_grid(p+Vector2i.DOWN*stride)-_sample_grid(p+Vector2i.UP*stride)
+		_normal_cache[key]=Vector3(-dx,step_m*2.0,-dz).normalized()
+	return _normal_cache[key]
 
 
 func shading_normal(p: Vector2) -> Vector3:
-	var u := p/NORMAL_SAMPLE_M
+	var weight := _terrain_detail.normal_weight(p) if _terrain_detail.quality>0 else 0.0
+	if weight>0.999:
+		return _shading_normal_at(p/DETAIL_NORMAL_M,DETAIL_NORMAL_M)
+	var broad := _shading_normal_at(p/NORMAL_SAMPLE_M,NORMAL_SAMPLE_M)
+	if weight<=0.0:
+		return broad
+	return broad.lerp(_shading_normal_at(p/DETAIL_NORMAL_M,DETAIL_NORMAL_M),weight)
+
+
+func _shading_normal_at(u: Vector2, step_m: int) -> Vector3:
 	var g := Vector2i(floori(u.x),floori(u.y))
 	var w := u-Vector2(g)
-	var a := _normal_grid(g)
+	var a := _normal_grid(g,step_m)
 	if w.length_squared() < 0.000001:
 		return a
-	var b := _normal_grid(g+Vector2i.RIGHT)
-	var c := _normal_grid(g+Vector2i.DOWN)
+	var b := _normal_grid(g+Vector2i.RIGHT,step_m)
+	var c := _normal_grid(g+Vector2i.DOWN,step_m)
 	if w.x+w.y <= 1.0:
 		return a*(1.0-w.x-w.y)+b*w.x+c*w.y
-	return _normal_grid(g+Vector2i(1,1))*(w.x+w.y-1.0)+b*(1.0-w.y)+c*(1.0-w.x)
+	return _normal_grid(g+Vector2i(1,1),step_m)*(w.x+w.y-1.0)+b*(1.0-w.y)+c*(1.0-w.x)
 
 
 # At a heterogeneous boundary, constrain the fine profile to the coarse
@@ -275,6 +348,39 @@ func sample_vertex(tile: Vector2i, ix: int, iz: int, divisions: int) -> float:
 	var direction := Vector2i.RIGHT if seam.x>0 else Vector2i.DOWN
 	var lo := p-direction*stride*r
 	return lerpf(_sample_grid(lo),_sample_grid(lo+seam*stride),float(r)/ratio)
+
+
+# Concave exact same faces as the visual mesh, but no one-off 33k-face
+# collision bake. Yield between slices; a resident tile publishes atomically
+# only after every shape exists. One body owns all its non-overlapping slices.
+static func collider_slices(divisions: int) -> Array[Rect2i]:
+	var chunks: Array[Rect2i] = []
+	for z: int in range(0,divisions,32):
+		for x: int in range(0,divisions,32):
+			chunks.append(Rect2i(x,z,mini(32,divisions-x),mini(32,divisions-z)))
+	return chunks
+
+
+static func make_collider_slice(vertices: PackedVector3Array, divisions: int, chunk: Rect2i) -> ConcavePolygonShape3D:
+	var pitch := divisions+1
+	var faces := PackedVector3Array()
+	faces.resize(chunk.size.x*chunk.size.y*6)
+	var j := 0
+	for z: int in range(chunk.position.y,chunk.end.y):
+		var row := z*pitch
+		for x: int in range(chunk.position.x,chunk.end.x):
+			var i := row+x
+			faces[j]=vertices[i]
+			faces[j+1]=vertices[i+1]
+			faces[j+2]=vertices[i+pitch]
+			faces[j+3]=vertices[i+1]
+			faces[j+4]=vertices[i+pitch+1]
+			faces[j+5]=vertices[i+pitch]
+			j+=6
+	var result := ConcavePolygonShape3D.new()
+	result.backface_collision=true
+	result.set_faces(faces)
+	return result
 
 
 func _cell(p: Vector2) -> Vector2i:
