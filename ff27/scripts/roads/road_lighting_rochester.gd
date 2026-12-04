@@ -15,6 +15,8 @@ const POLE_HEIGHT_M := 6.0
 const OUTREACH_M := 3.45
 const SPOT_RANGE_M := 7.7
 const SPOT_ANGLE_DEG := 34.0
+# Stronger pools without enlarging the cone or increasing the light budget.
+const SPOT_ENERGY := 12.0
 const LIGHT_BUDGET := 3
 const LIGHT_DISTANCE_M := 96.0
 const VISUAL_DISTANCE_M := 200.0
@@ -51,9 +53,9 @@ func _start() -> void:
 		light.rotation_degrees.x = -90.0
 		light.spot_range = SPOT_RANGE_M
 		light.spot_angle = SPOT_ANGLE_DEG
-		light.spot_attenuation = 1.45
+		light.spot_attenuation = 1.20
 		light.spot_angle_attenuation = 1.1
-		light.light_energy = 5.0
+		light.light_energy = SPOT_ENERGY
 		light.light_color = Color(1.0, 0.85, 0.65)
 		light.shadow_enabled = false
 		light.hide()

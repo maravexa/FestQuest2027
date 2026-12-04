@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/verify_festquest_rochester_window_lights.gd" id="1"]
+
+[node name="VerifyFestQuestRochesterWindowLights" type="Node"]
+script = ExtResource("1")

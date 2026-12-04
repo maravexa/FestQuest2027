@@ -2,6 +2,7 @@
 ## Public references: Rochester DRI Round 8 p. 11 and the building owner's gallery.
 extends RefCounted
 
+const WindowLights = preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
 const CENTER := Vector2(23.3, -208.1)
 const BASE := Vector3(26.0, 9.0, 28.0)
 const HEIGHT := 78.7
@@ -16,6 +17,8 @@ static func build(ground: float) -> Node3D:
 	var masonry: Array[Transform3D] = []
 	var ribs: Array[Transform3D] = []
 	var glass: Array[Transform3D] = []
+	var lit_panes: Array = []
+	var tier_index := 0
 	var crown: Array[Transform3D] = []
 	for tier: Array in [
 		[Vector3(26, 9, 28), 4.0], [Vector3(22, 30, 24), 23.0],
@@ -35,8 +38,12 @@ static func build(ground: float) -> Node3D:
 				var stories := maxi(1, floori(size.y / 3.2))
 				for j in stories:
 					var h := mid - size.y * 0.5 + (j + 0.65) * size.y / stories
-					glass.append(_piece(side, side * Vector3(x, h, -depth*0.5-0.015), Vector3(1.06, 1.88, 0.08)))
+					var pane := side * Vector3(x, h, -depth*0.5-0.015)
+					glass.append(_piece(side, pane, Vector3(1.06, 1.88, 0.08)))
+					var tint := WindowLights.tint_index(TITLE.hash(), i, tier_index*16+j, bay, 42)
+					WindowLights.place(lit_panes, side, pane + side*Vector3.FORWARD*0.049, 1.06, 1.88, tint)
 		ribs.append(_piece(Basis.IDENTITY, Vector3.UP * (mid + size.y * 0.5), Vector3(size.x+0.32, 0.46, size.z+0.32)))
+		tier_index += 1
 	# A stylized four-fin brushed aluminum crown. The 12.8 m rise matches the
 	# owner's 42-foot description; geometry and ornament are independently made.
 	for i in 4:
@@ -50,6 +57,7 @@ static func build(ground: float) -> Node3D:
 	_batch(root, "StoneTerraces", masonry, Color("#ddccb6"), true)
 	_batch(root, "VerticalMullions", ribs, Color("#ece0c9"), false)
 	_batch(root, "WindowBays", glass, Color("#344c57"), false)
+	WindowLights.mount(root, lit_panes)
 	_batch(root, "FourFinCrown", crown, Color("#a8b8c3"), true)
 	var body := StaticBody3D.new()
 	body.name = "LandmarkCollision"

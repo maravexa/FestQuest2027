@@ -2,6 +2,7 @@
 ## Each static hull and its render batches have the same streamed tile owner.
 extends RefCounted
 
+const WindowLights = preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
 const TILE := 256.0
 const ENTRANCE = preload("res://ff27/assets/rochester_architecture/urban_entrance.glb")
 # > 2.1 m pilot sidewalk + 0.65 m fascia beyond the actual road half width.
@@ -242,6 +243,7 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 		return
 	var shells: Array = []
 	var facades: Array = []
+	var lit_panes: Array = []
 	var roofs: Array = []
 	var bodies := StaticBody3D.new()
 	bodies.name = "RochesterBuildingCollider"
@@ -287,17 +289,18 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 			root.add_child(door)
 			for part in door.find_children("*", "GeometryInstance3D", true, false):
 				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_build_facades(facades, roofs, pos, yaw_basis, size, palette, lot[4], str(lot[0]).hash(), entrance_side)
+		_build_facades(facades, roofs, lit_panes, pos, yaw_basis, size, palette, lot[4], str(lot[0]).hash(), entrance_side)
 	_make_batch(root, "RochesterBuildingShells", _box, shells, true)
 	_make_batch(root, "RochesterBuildingFacades", _box, facades, false)
 	_make_batch(root, "RochesterBuildingRooflines", _gable, roofs, true)
+	WindowLights.mount(root, lit_panes)
 
 
 func _piece(batch: Array, basis: Basis, pos: Vector3, size: Vector3, color: Color) -> void:
 	batch.append([Transform3D(basis.scaled_local(size), pos), color])
 
 
-func _build_facades(facades: Array, roofs: Array, center: Vector3, yaw: Basis, size: Vector3,
+func _build_facades(facades: Array, roofs: Array, lit_panes: Array, center: Vector3, yaw: Basis, size: Vector3,
 		style: Dictionary, family: StringName, seed: int, entrance_side: int) -> void:
 	var floors := clampi(roundi(size.y / float(style.story)), 2, 8)
 	var story := (size.y - 0.55) / floors
@@ -330,6 +333,10 @@ func _build_facades(facades: Array, roofs: Array, center: Vector3, yaw: Basis, s
 					color = color.lightened(0.14)
 				var p := center + face * Vector3(x, y, -d * 0.5 - 0.025)
 				_piece(facades, face, p, window, color)
+				var occupancy := 72 if storefront else (43 if family == &"house" else 38)
+				var tint := WindowLights.tint_index(seed, side, floor_id, bay, occupancy)
+				WindowLights.place(lit_panes, face, p + face*Vector3.FORWARD*(window.z*0.5+0.009),
+					window.x, window.y, tint)
 			if family != &"house":
 				var p := center + face * Vector3(0.0, y - story * 0.44, -d * 0.5 - 0.035)
 				_piece(facades, face, p, Vector3(w, 0.17, 0.18), style.band)
