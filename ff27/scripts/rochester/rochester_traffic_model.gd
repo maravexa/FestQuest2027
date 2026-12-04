@@ -7,6 +7,8 @@ const STEP_MINUTES := 15
 const MINUTES_PER_DAY := 24 * 60
 const BUCKETS_PER_DAY := 96
 const MIN_SEGMENT_M := 0.06
+const SLOW_PRESSURE := 0.63
+const JAM_PRESSURE := 0.79
 const DOWNTOWN := Vector2(320.0,-205.0)
 const CAN_OF_WORMS := Vector2(5330.0,1240.0)
 const INNER_LOOP := Vector2(-885.0,-340.0)
@@ -87,7 +89,7 @@ func snapshot(local_day_index: int, local_minutes: float) -> Dictionary:
 	var result: Array[Array] = []
 	for i in _profiles.size():
 		var pressure := _profiles[i].dot(factors)
-		var band := Band.JAM if pressure>=0.79 else (Band.SLOW if pressure>=0.46 else Band.FREE)
+		var band := Band.JAM if pressure>=JAM_PRESSURE else (Band.SLOW if pressure>=SLOW_PRESSURE else Band.FREE)
 		var lines: Array = _groups[i][band]
 		result.append_array(lines)
 	result.make_read_only()

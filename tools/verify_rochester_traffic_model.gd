@@ -77,8 +77,9 @@ func _real_pack() -> void:
 		_check(valid and view.segments.size()==count,"display contract and coverage at %d" % time)
 		if time==120.0:
 			_check(bands[0]==count,"real pack quiet overnight")
-		if time==1020.0:
-			_check(bands[0]>0 and bands[1]>0 and bands[2]>0,"real PM network has all three bands")
+		if time==480.0 or time==1020.0:
+			_check(bands[0]>=count*0.25 and bands[1]>0 and bands[2]>0 and bands[2]<count*0.12,
+				"simulated peak %d leaves clear routes and limited jam pockets" % time)
 	_check(count>1500 and count<18500,"real network coverage excludes some lower classes")
 
 
