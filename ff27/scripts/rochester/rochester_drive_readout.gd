@@ -56,8 +56,11 @@ func _ready() -> void:
 	hide()
 
 
-func set_developer_controls(active: bool) -> void:
-	_help.text = "Dev: Space fly  ·  R/F altitude  ·  Shift boost" if active else "WASD drive  ·  Space brake  ·  E exit"
+func set_developer_controls(active: bool, has_cockpit: bool = false) -> void:
+	var help := "Dev: Space fly  ·  R/F altitude  ·  Shift boost" if active else "WASD drive  ·  Space brake  ·  E exit"
+	if has_cockpit and KeybindManager.get_keycode(&"toggle_camera_mode") != 0:
+		help += "  ·  %s view" % KeybindManager.get_key_label(&"toggle_camera_mode")
+	_help.text = help
 
 
 func update_speed(mph: int, vehicle: String, on_mapped_road: bool, posted_mph: int) -> void:

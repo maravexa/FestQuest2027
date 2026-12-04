@@ -9,6 +9,10 @@ var _motion := Vector3.ZERO
 var _chassis: Node3D
 var _camera: Camera3D
 var _camera_arm: SpringArm3D
+var _cockpit_camera: Camera3D
+var _cockpit_eye: Marker3D
+var _cockpit_preferred: bool = false
+var _sedan_asset_loaded: bool = false
 var _camera_zoom_target: float
 var _headlight: SpotLight3D
 var _actual_speed: float = 0.0
@@ -16,6 +20,11 @@ var _actual_speed: float = 0.0
 const DRIVE_CAMERA_FOV := 70.0
 const DRIVE_CAMERA_MIN := 3.4
 const DRIVE_CAMERA_MAX := 34.0
+const COCKPIT_FOV := 57.0
+const COCKPIT_NEAR := 0.045
+# Optional normalized visual asset; not a physics dependency. +Y up, -Z forward,
+# wheel contact at y≈-0.18, and a child Marker3D named CockpitEye.
+const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/challenger_rt/challenger_rt.tscn"
 const ROAD_SNAP_LENGTH := 0.85
 # This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
 const DEV_SPRINT_MULTIPLIER := 1.55
@@ -85,6 +94,33 @@ func _setup_drive_camera() -> void:
 	_camera.far = 4600.0
 	_camera.fov = DRIVE_CAMERA_FOV
 	_camera_arm.add_child(_camera)
+	if _cockpit_eye == null:
+		return
+	_cockpit_camera = Camera3D.new()
+	_cockpit_camera.name = "CockpitCamera"
+	_cockpit_camera.fov = COCKPIT_FOV
+	_cockpit_camera.near = COCKPIT_NEAR
+	_cockpit_camera.far = _camera.far
+	# Use the visual marker's seat location without inheriting asset scale
+	# or the chassis' exaggerated cornering lean.
+	var eye := global_transform.affine_inverse()*_cockpit_eye.global_transform
+	_cockpit_camera.transform = Transform3D(eye.basis.orthonormalized(),eye.origin)
+	add_child(_cockpit_camera)
+
+
+func has_cockpit_view() -> bool:
+	return is_instance_valid(_cockpit_camera)
+
+
+func is_cockpit_view() -> bool:
+	return is_instance_valid(driver) and has_cockpit_view() and _cockpit_camera.current
+
+
+func _apply_seated_camera() -> void:
+	if _cockpit_preferred and is_instance_valid(_cockpit_camera):
+		_cockpit_camera.make_current()
+	else:
+		_camera.make_current()
 
 
 func _setup_headlight() -> void:
@@ -103,7 +139,7 @@ func _setup_headlight() -> void:
 
 
 func adjust_drive_zoom(direction: int) -> void:
-	if is_instance_valid(driver):
+	if is_instance_valid(driver) and not is_cockpit_view():
 		_camera_zoom_target = clampf(_camera_zoom_target + direction*PlayerCameraRig.CAMERA_ZOOM_STEP,
 			DRIVE_CAMERA_MIN, DRIVE_CAMERA_MAX)
 
@@ -129,7 +165,7 @@ func try_enter(player: CharacterBody3D) -> bool:
 	player.collision_layer = 0
 	player.collision_mask = 0
 	player.hide()
-	_camera.make_current()
+	_apply_seated_camera()
 	_headlight.show()
 	set_process_unhandled_input(true)
 	set_physics_process(true)
@@ -201,7 +237,16 @@ func _dev_controls_ready() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(driver) or not _dev_controls_ready() or not event.is_action_pressed("build_fly_toggle"):
+	if not is_instance_valid(driver):
+		return
+	if event.is_action_pressed("toggle_camera_mode") and is_instance_valid(_cockpit_camera):
+		if not _suspended_input and get_viewport().gui_get_focus_owner() == null \
+				and (not _dev_mode_active() or _dev_controls_ready()):
+			_cockpit_preferred = not _cockpit_preferred
+			_apply_seated_camera()
+			get_viewport().set_input_as_handled()
+		return
+	if not _dev_controls_ready() or not event.is_action_pressed("build_fly_toggle"):
 		return
 	if _dev_flying:
 		_begin_dev_landing()
@@ -378,14 +423,82 @@ func _make_chassis() -> void:
 		_piece(_chassis, Vector3(0.25,0.14,0.08), Vector3(0,0.39,-0.86), Color(0.9,0.94,1.0), true)
 		_piece(_chassis, Vector3(0.20,0.09,0.09), Vector3(0,0.37,0.88), Color(1.0,0.12,0.1), true)
 	else:
-		_piece(_chassis, Vector3(1.78,0.55,4.18), Vector3(0,0.24,0), paint)
-		_piece(_chassis, Vector3(1.49,0.48,1.86), Vector3(0,0.74,0.15), silver)
-		_piece(_chassis, Vector3(1.54,0.08,1.71), Vector3(0,1.00,0.20), paint)
-		for side: float in [-1.0,1.0]:
-			for z: float in [-1.30,1.33]:
-				_wheel(Vector3(side * 0.84,-0.10,z),0.37,0.24,rubber)
-			_piece(_chassis, Vector3(0.33,0.15,0.08), Vector3(side*0.56,0.29,-2.10), Color(0.93,0.94,1.0), true)
-			_piece(_chassis, Vector3(0.33,0.15,0.08), Vector3(side*0.56,0.31,2.10), Color(0.93,0.10,0.16), true)
+		if not _mount_optional_sedan_asset():
+			_make_sedan_fallback(paint,rubber)
+
+
+func _mount_optional_sedan_asset() -> bool:
+	if not ResourceLoader.exists(SEDAN_VISUAL_PATH,"PackedScene"):
+		return false
+	var packed := load(SEDAN_VISUAL_PATH) as PackedScene
+	if packed == null:
+		return false
+	var visual := packed.instantiate() as Node3D
+	if visual == null:
+		return false
+	var anchor := visual.find_child("CockpitEye",true,false) as Marker3D
+	if anchor == null:
+		visual.free()
+		push_warning("Rochester sedan visual is missing CockpitEye; using the drivable cockpit fallback.")
+		return false
+	_chassis.add_child(visual)
+	_cockpit_eye = anchor
+	_sedan_asset_loaded = true
+	return true
+
+
+func _make_sedan_fallback(paint: Color, rubber: Color) -> void:
+	# Smaller authored cabin parts replace the old solid opaque glass box.
+	# The driver sees a dashboard, steering wheel and the street through an
+	# open windshield. All these visuals stay independent of the same hull.
+	var trim := Color(0.085,0.10,0.13)
+	var cloth := Color(0.16,0.17,0.22)
+	_piece(_chassis,Vector3(1.78,0.55,4.18),Vector3(0,0.24,0),paint)
+	_piece(_chassis,Vector3(1.74,0.15,1.36),Vector3(0,0.55,-1.35),paint)
+	_piece(_chassis,Vector3(1.57,0.105,1.15),Vector3(0,0.59,1.40),paint)
+	# Keep the front roof edge over, not substantially ahead of, the eye.
+	_piece(_chassis,Vector3(1.48,0.075,0.98),Vector3(0,1.28,0.46),paint)
+	_piece(_chassis,Vector3(1.48,0.14,0.42),Vector3(0,0.67,-0.58),trim)
+	for side: float in [-1.0,1.0]:
+		_piece(_chassis,Vector3(0.10,0.20,1.68),Vector3(side*0.80,0.57,0.09),paint)
+		_pillar(Vector3(side*0.76,0.63,-0.83),Vector3(side*0.70,1.25,-0.02),paint)
+		_pillar(Vector3(side*0.75,0.59,1.04),Vector3(side*0.70,1.25,0.84),paint)
+		_piece(_chassis,Vector3(0.42,0.37,0.15),Vector3(side*0.39,0.74,0.65),cloth)
+		for z: float in [-1.30,1.33]:
+			_wheel(Vector3(side*0.84,-0.10,z),0.37,0.24,rubber)
+		_piece(_chassis,Vector3(0.33,0.15,0.08),Vector3(side*0.56,0.29,-2.10),Color(0.93,0.94,1.0),true)
+		_piece(_chassis,Vector3(0.33,0.15,0.08),Vector3(side*0.56,0.31,2.10),Color(0.93,0.10,0.16),true)
+
+	var steering := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.125
+	ring.outer_radius = 0.164
+	ring.rings = 20
+	ring.ring_segments = 8
+	steering.mesh = ring
+	steering.position = Vector3(-0.38,0.78,-0.28)
+	steering.rotation.x = 1.38
+	steering.material_override = _make_material(rubber,false)
+	_chassis.add_child(steering)
+	_piece(_chassis,Vector3(0.30,0.034,0.046),steering.position,trim)
+	_piece(_chassis,Vector3(0.063,0.10,0.042),steering.position,trim)
+	_cockpit_eye = Marker3D.new()
+	_cockpit_eye.name = "CockpitEye"
+	_cockpit_eye.position = Vector3(-0.38,1.135,0.27)
+	_cockpit_eye.rotation.x = -0.065
+	_chassis.add_child(_cockpit_eye)
+
+
+func _pillar(start: Vector3, end: Vector3, tint: Color) -> void:
+	var pillar := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	var delta := end-start
+	box.size = Vector3(0.075,delta.length(),0.09)
+	pillar.mesh = box
+	pillar.position = (start+end)*0.5
+	pillar.basis = Basis(Quaternion(Vector3.UP,delta.normalized()))
+	pillar.material_override = _make_material(tint,false)
+	_chassis.add_child(pillar)
 
 
 func _wheel(at: Vector3, radius: float, thick: float, color: Color) -> void:

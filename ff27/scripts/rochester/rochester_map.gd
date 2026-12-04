@@ -479,7 +479,7 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_readout.visible = not (is_instance_valid(_navigation) and _navigation.is_map_open())
 		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),
 			bool(road.get("on_road",false)),int(road.get("posted_mph",0)))
-		_drive_readout.set_developer_controls(can_dev_fast_travel())
+		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
 	else:
 		_drive_readout.hide()
 		var ride := _nearest_vehicle(player.global_position)
