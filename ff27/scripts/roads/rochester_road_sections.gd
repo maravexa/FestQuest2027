@@ -55,8 +55,10 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var city := FinishKit.city_marking_clearance(row)
 	var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
 	var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
-	var buffer_a := _paint_buffer(pilot_a, city, net_cuts.has(true), ends[0], w)
-	var buffer_b := _paint_buffer(pilot_b, city, net_cuts.has(false), ends[1], w)
+	var buffer_a := maxf(_paint_buffer(pilot_a, city, net_cuts.has(true), ends[0], w),
+		float(entry.get("active_transportation_paint_buffer_m",0.0)))
+	var buffer_b := maxf(_paint_buffer(pilot_b, city, net_cuts.has(false), ends[1], w),
+		float(exit.get("active_transportation_paint_buffer_m",0.0)))
 	for k in range(sample_stations.size()):
 		var t := sample_stations[k]
 		if k>0 and absf(t-sample_stations[k-1])<0.000005:

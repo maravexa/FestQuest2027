@@ -4,6 +4,7 @@ extends "res://tools/verify_festquest_rochester.gd"
 const Civic:=preload("res://ff27/scripts/roads/rochester_civic_roadside_data.gd")
 const Catalog:=preload("res://ff27/scripts/roads/rochester_signal_catalog.gd")
 const Network:=preload("res://ff27/scripts/roads/rochester_signal_network.gd")
+const Pedestrian:=preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
 
 
 func _exercise()->void:
@@ -87,7 +88,7 @@ func _exercise()->void:
 		net.refresh(center)
 		var now:Dictionary=net.controllers.get(control_id,{})
 		_check("per-junction offset and elapsed time persist even after geometry is evicted",
-			now.has("control") and is_equal_approx(now.control._clock,fposmod(old+3.0,55.0)))
+			now.has("control") and is_equal_approx(now.control._clock,fposmod(old+3.0,now.control._cycle_duration)))
 		if OS.get_environment("FQ_CIVIC_CAPTURE")=="1":
 			await _capture(shell,map,net,control_id,poles)
 	if not tee_id.is_empty():
@@ -131,14 +132,18 @@ func _exercise_tee(shell:Node,map:Node3D,net:Node,county_id:String,poles:Node3D)
 	_check("T forbids straight-ahead movement into the missing leg; both real stem turns remain legal",
 		bad.permission=="unknown" and not bad.may_enter and stem.legal.size()==2
 		and main.legal.size()==2 and main.legal.has(&"through"))
-	ctrl.advance(fposmod(55.0-ctrl._clock,55.0)+float(ctrl._phase_plan[0].duration)+3.12)
+	ctrl.advance(fposmod(ctrl._cycle_duration-ctrl._clock,ctrl._cycle_duration)+float(ctrl._phase_plan[0].duration)+float(ctrl._phase_plan[1].duration)+0.12)
 	_check("T all-red holds both approaches between green phases",
 		ctrl.movement_at(StringName(main.id),&"through").permission=="stop"
 		and ctrl.movement_at(StringName(stem.id),&"left").permission=="stop")
 	ctrl.advance(2.0)
-	_check("T longer green serves the paired main carriageway",
+	var required_stem:=15.0
+	for crossing:Dictionary in ctrl._pedestrians.crossings.values():
+		if int(crossing.axis)==int(stem.axis):
+			required_stem=maxf(required_stem,Pedestrian.WALK_S+float(crossing.clearance_s)+Pedestrian.LAST_BUFFER_S)
+	_check("T longer green serves the paired road; the short side has exactly enough for fitted walking clearance",
 		is_equal_approx(float(ctrl._phase_plan[int(main.axis)*3].duration),31.0)
-		and is_equal_approx(float(ctrl._phase_plan[int(stem.axis)*3].duration),15.0))
+		and is_equal_approx(float(ctrl._phase_plan[int(stem.axis)*3].duration),required_stem))
 	if OS.get_environment("FQ_CIVIC_CAPTURE")=="1":
 		await _capture(shell,map,net,county_id,poles,stem)
 

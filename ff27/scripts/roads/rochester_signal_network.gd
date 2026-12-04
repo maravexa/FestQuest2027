@@ -3,6 +3,10 @@
 ## topology is inferred; pass/fail is relative to the final production roads.
 extends Node
 
+const CivicRecords:=preload("res://ff27/data/rochester/rochester_active_transportation_records.gd")
+const Bicycle:=preload("res://ff27/scripts/roads/rochester_bicycle_markings.gd")
+const Pedestrian := preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
+const Sidewalks := preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const SignalController := preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
 const Catalog := preload("res://ff27/scripts/roads/rochester_signal_catalog.gd")
 const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
@@ -21,10 +25,11 @@ var _elapsed := 0.0
 var _refresh_time := STEP_S
 var _paint: ShaderMaterial
 var valid_catalog := false
+var bicycle:=Bicycle.new()
 
 
 func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
-		yield_for_boot: Callable = Callable()) -> void:
+		yield_for_boot: Callable = Callable(), roads_by_tile:Dictionary={},custom_patch:Dictionary={}) -> void:
 	sites_by_tile.clear()
 	sites.clear()
 	valid_catalog=FileAccess.get_sha256(GIS)==Catalog.PACK_SHA256
@@ -60,6 +65,19 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 			var list: Array=sites_by_tile.get_or_add(key,[])
 			list.append(id)
 			sites[id]=result
+			# Paint stops before a compiled zebra. Store the setback on the
+			# exact production port; no global suppression or geometry change.
+			for crossing:Dictionary in result.plan.crossings:
+				for i:int in result.cuts.cuts:
+					var cut:Dictionary=result.cuts.cuts[i]
+					if cut.source_id!=crossing.source_id:
+						continue
+					var ends:Dictionary=net.endpoints.get(result.rows[i],{})
+					var port:Dictionary=ends.get(bool(cut.from_center),{})
+					if not port.is_empty():
+						port.active_transportation_paint_buffer_m=float(crossing.far_station_m)+0.36
+					break
+	await bicycle.prepare(roads_by_tile,sample_sections,yield_for_boot,custom_patch)
 
 
 func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sections: Callable)->Dictionary:
@@ -68,6 +86,11 @@ func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sect
 	var cuts: Dictionary={}
 	var draw:=PackedVector3Array()
 	var stops: Dictionary={}
+	var crossings: Array[Dictionary]=[]
+	var matched_walks: Array[bool]=[]
+	for arc: Dictionary in corners:
+		matched_walks.append(Layout.eligible_walk(arc.start_row) and Layout.eligible_walk(arc.end_row) \
+			and not Sidewalks.sections(arc).is_empty())
 	for i in corners.size():
 		var after: Dictionary=corners[i]
 		var before: Dictionary=corners[posmod(i-1,corners.size())]
@@ -108,6 +131,13 @@ func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sect
 			Markings._point_at(arm,Vector2(hi_lane.y,STOP_M))]
 		cuts[i]={"source_id":str(row[9]),"from_center":at_a,"point":Vector2(middle.x,middle.z),"left":left,"right":right}
 		rows.append(row)
+		if matched_walks[i] and matched_walks[posmod(i-1,corners.size())]:
+			var evidence:Array=CivicRecords.CROSSWALKS.get("%s@%s"%[record.county_id,row[9]],[])
+			var crossing:=Pedestrian.stamp(draw,arm,str(row[9]),"city_existing_crosswalk_location" if not evidence.is_empty() else Pedestrian.PROVENANCE)
+			if not crossing.is_empty() and not evidence.is_empty():
+				crossing.city_fid=int(evidence[0])
+			if not crossing.is_empty():
+				crossings.append(crossing)
 	var phases: Array=SignalController.PHASES.duplicate(true)
 	if cuts.size()==3:
 		var counts:=[0,0]
@@ -115,10 +145,16 @@ func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sect
 			counts[axis]+=1
 		for axis in 2:
 			phases[axis*3].duration=31.0 if counts[axis]==2 else 15.0
+	for crossing: Dictionary in crossings:
+		var serving_axis:=1-int(record.axes[crossing.source_id])
+		for phase: Dictionary in phases:
+			if phase.lamp=="green" and phase.axis==serving_axis:
+				var needed:float=Pedestrian.WALK_S+ceilf(float(crossing.distance_m)/Pedestrian.CLEAR_SPEED)+Pedestrian.LAST_BUFFER_S
+				phase.duration=maxf(float(phase.duration),needed)
 	# Stagger neighboring signals deterministically; phase durations are authored,
 	# not inferred from any agency system configuration.
 	var plan:={"id":"mc_%s"%record.county_id,"center":center,"stop_bar_m":STOP_M,
-		"visual_name":"TrafficSignal_%s"%record.county_id,"approach_axes":record.axes,"phases":phases}
+		"visual_name":"TrafficSignal_%s"%record.county_id,"approach_axes":record.axes,"phases":phases,"crossings":crossings}
 	return {"rows":rows,"cuts":{"cuts":cuts},"plan":plan,"faces":draw,"stops":stops,
 		"phase_offset":fposmod(float(int(record.county_id)*13),SignalController.CYCLE_S),
 		"streets":record.streets}
@@ -127,14 +163,21 @@ func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sect
 func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void:
 	var key:="%d,%d"%[tile.x,tile.y]
 	var in_tile: Array=sites_by_tile.get(key,[])
+	if _paint==null:
+		_paint=ShaderMaterial.new()
+		_paint.shader=Markings.Finish
+		_paint.set_shader_parameter("aggregate",Layout.Aggregate)
+	bicycle.mount(root,key,origin,_paint)
 	if in_tile.is_empty():
 		return
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var shift:=Vector3(origin.x,0.0,origin.y)
+	var crossings:=0
 	for id: String in in_tile:
 		var entry: Dictionary=sites[id]
 		var faces: PackedVector3Array=entry.faces
+		crossings+=entry.plan.crossings.size()
 		for i in range(0,faces.size(),3):
 			var normal:=-(faces[i+1]-faces[i]).cross(faces[i+2]-faces[i]).normalized()
 			for point: Vector3 in [faces[i],faces[i+1],faces[i+2]]:
@@ -144,10 +187,6 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		# shore sampler. Keep it alive exactly as long as its loaded tile.
 		loaded[id]={"root":weakref(root),"origin":origin,"sample":sampler,
 			"sampler_owner":sampler.get_object()}
-	if _paint==null:
-		_paint=ShaderMaterial.new()
-		_paint.shader=Markings.Finish
-		_paint.set_shader_parameter("aggregate",Layout.Aggregate)
 	st.index()
 	var strips:=MeshInstance3D.new()
 	strips.name="RochesterVerifiedSignalBars"
@@ -155,6 +194,7 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 	strips.material_override=_paint
 	strips.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	strips.set_meta("count",in_tile.size())
+	strips.set_meta("crossings",crossings)
 	root.add_child(strips)
 	_refresh_time=STEP_S
 
@@ -229,6 +269,12 @@ func movement_at(county_id:String,source_approach_id:StringName,turn:StringName=
 	if not is_instance_valid(item.control):
 		return {"permission":"unknown","may_enter":false}
 	return item.control.movement_at(source_approach_id,turn)
+
+
+func pedestrian_at(county_id:String,crossed_source_id:StringName)->Dictionary:
+	if not controllers.has(county_id) or not is_instance_valid(controllers[county_id].control):
+		return {"indication":"unknown","may_enter":false,"may_clear":false}
+	return controllers[county_id].control.pedestrian_at(crossed_source_id)
 
 
 func _point_id(p:Vector2)->Vector2i:

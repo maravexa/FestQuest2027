@@ -4,6 +4,7 @@
 extends Node
 
 const Junction := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const Pedestrian := preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
 const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const STOP_BAR_M := Markings.WEST_MAIN_BAR_M # One source with the rendered stop-bar paint.
 const PHASES := [
@@ -27,6 +28,7 @@ var _clock := 0.0
 var _phase_plan: Array = []
 var _cycle_duration := 0.0
 var _layout: Dictionary = {}
+var _pedestrians:=Pedestrian.new()
 var _index := 0
 var _elapsed_in_phase := 0.0
 var _lenses: Array = []
@@ -101,6 +103,7 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 			return
 		item["opposite"]=best.get("id","")
 		item["legal"]=legal if is_tee else [&"through",&"left",&"right"]
+	_pedestrians.configure(_layout.get("crossings",[]),approaches)
 	_phase_plan=_layout.phases
 	_cycle_duration=0.0
 	for part: Dictionary in _phase_plan:
@@ -108,6 +111,7 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 	_clock=0.0
 	_index=0
 	_elapsed_in_phase=0.0
+	_refresh_pedestrians()
 	if prepare_lenses:
 		_prepare_materials()
 		_refresh_lenses()
@@ -165,6 +169,7 @@ static func _valid_duration(value: Variant, minimum: float, maximum: float) -> b
 func _invalidate() -> void:
 	set_process(false)
 	approaches.clear()
+	_pedestrians.configure([],approaches)
 	_layout={}
 	_phase_plan=[]
 	_cycle_duration=0.0
@@ -189,6 +194,28 @@ func advance(seconds: float)->void:
 	if next!=_index:
 		_index=next
 		_refresh_lenses()
+	_refresh_pedestrians()
+
+
+func pedestrian_at(crossed_source_id:StringName)->Dictionary:
+	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() else {}
+	return _pedestrians.state(str(crossed_source_id),phase,_elapsed_in_phase)
+
+
+func _refresh_pedestrians()->void:
+	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() else {}
+	_pedestrians.refresh(phase,_elapsed_in_phase)
+
+
+func _turn_crossing(arm:Dictionary,turn:StringName)->bool:
+	if turn==&"through" or _pedestrians.crossings.is_empty():
+		return false
+	var requested:=1.0 if turn==&"right" else -1.0
+	for path:Dictionary in approaches.values():
+		if path.axis!=arm.axis and (arm.right as Vector2).dot(path.direction)*requested>0.35:
+			if pedestrian_at(StringName(path.id)).may_clear:
+				return true
+	return false
 
 
 func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:
@@ -200,7 +227,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 	var lamp: String=phase.lamp if same else "red"
 	var permission: String="stop"
 	if lamp=="green":
-		permission="yield" if turn==&"left" and not str(arm.opposite).is_empty() else "proceed"
+		permission="yield" if (turn==&"left" and not str(arm.opposite).is_empty()) or _turn_crossing(arm,turn) else "proceed"
 	elif lamp=="yellow":
 		permission="clear"
 	return {"junction":_layout.id,"approach_id":approach_id,"lamp":lamp,"permission":permission,
@@ -272,6 +299,7 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
 		for i in 3:
 			_batch(visual,_lenses[axis][i].mesh,lenses[axis][i],"Lens_%d_%d"%[axis,i])
 	visual.set_meta("heads",heads)
+	_pedestrians.mount(visual,local_origin)
 
 
 func _prepare_materials()->void:
