@@ -2,6 +2,8 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const Falls = preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
+const LegacyLook = preload("res://tools/rochester_high_falls_legacy_look.gdshader")
+const OldGrain = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
 const LANDMARK_TILES := [Vector2i(-2,-4),Vector2i(-1,-4),Vector2i(-1,-5),Vector2i(0,-4)]
 
 
@@ -38,11 +40,15 @@ func _exercise()->void:
 		tree.quit(1)
 		return
 	_validate_visual_and_fx(map)
+	await _validate_shading_quality(map)
 	_validate_source(map)
 	_verify_flow_in_front(map)
 	_validate_deck(map,avatar)
 	if native:
-		await _captures(current,map,avatar)
+		if OS.get_environment("FQ_HIGH_FALLS_AB")=="1":
+			await _material_proof(current,map,avatar)
+		else:
+			await _captures(current,map,avatar)
 	else:
 		await _walk(map,avatar)
 	tree.quit(0 if _fail==0 else 1)
@@ -88,6 +94,32 @@ func _validate_visual_and_fx(map:Node3D)->void:
 	_check("curtain covers both tiles, with shared water underneath and a bounded cascade height",curtains==2 and shared_water==2 and absf(Falls.UPPER-Falls.LOWER-28.70)<0.01)
 	_check("uses the existing Vampirates foam sprite on four emitters (152 maximum particles)",spray_count==4 and particles==152)
 	_check("six-span truss across all three deck tiles",spans==3)
+
+
+func _validate_shading_quality(map:Node3D)->void:
+	var prior:=VideoSettings.water_quality()
+	var tile:Node3D=map._loaded[Vector2i(-1,-4)]
+	var sheet:=tile.get_node("RochesterHighFallsCurtain") as MeshInstance3D
+	var rock:=tile.get_node("RochesterHighFallsBedrock") as MeshInstance3D
+	var body:=tile.get_node("RochesterHighFallsWaterBody") as MeshInstance3D
+	var slate:ShaderMaterial=rock.material_override
+	var flow:ShaderMaterial=sheet.material_override
+	_check("both 1K cliff colors and tangent normal are actual imported PBR assets",
+		slate.get_shader_parameter("slate_scan").resource_path==Falls.SHALE_SCAN
+		and slate.get_shader_parameter("mineral_scan").resource_path==Falls.MINERAL_SCAN
+		and slate.get_shader_parameter("slate_normal").resource_path==Falls.SHALE_NORMAL)
+	var tiers:=0
+	for quality in 3:
+		VideoSettings.set_value(&"water_quality",quality)
+		var timeout_at:=Time.get_ticks_msec()+3500
+		while Time.get_ticks_msec()<timeout_at:
+			await get_tree().process_frame
+			if flow.get_shader_parameter("detail_tier")==quality and slate.get_shader_parameter("detail_tier")==quality and body.visible==(quality>0):
+				tiers+=1
+				break
+	VideoSettings.set_value(&"water_quality",prior)
+	map._high_falls.refresh_quality()
+	_check("all three existing Water Quality settings select real material branches; Low drops the underlay (%d/3)"%tiers,tiers==3)
 
 
 func _validate_source(map:Node3D)->void:
@@ -249,3 +281,134 @@ func _captures(current:Node,map:Node3D,avatar:CharacterBody3D)->void:
 	var result:=FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
 	result.store_string(JSON.stringify({"images":images,"failures":_fail,"resolution":str(get_viewport().get_visible_rect().size)},"  "))
 	result.close()
+
+
+func _material_proof(current:Node,map:Node3D,avatar:CharacterBody3D)->void:
+	var scratch:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	var clock:=current.get_node("DayNightCycle") as DayNightCycle
+	clock.set_time_paused(true)
+	clock.skip_to_phase(&"noon")
+	clock.set_fog_enabled(false)
+	avatar.hide()
+	avatar.set_physics_process(false)
+	var camera:=Camera3D.new()
+	camera.fov=58
+	map.add_child(camera)
+	camera.global_position=Vector3(-18,133,-995)
+	camera.look_at(Vector3(-10,136,-922))
+	camera.make_current()
+	var sites:Array[Dictionary]=[]
+	for id:Vector2i in [Vector2i(-1,-4),Vector2i(0,-4)]:
+		var node:Node3D=map._loaded[id]
+		var body:=node.get_node("RochesterHighFallsWaterBody") as MeshInstance3D
+		var curtain:=node.get_node("RochesterHighFallsCurtain") as MeshInstance3D
+		var rock:=node.get_node("RochesterHighFallsBedrock") as MeshInstance3D
+		sites.append({"water":curtain,"body":body,"rock":rock,"water_material":curtain.material_override,
+			"body_material":body.material_override,"rock_material":rock.material_override})
+	var old_water:=ShaderMaterial.new()
+	old_water.shader=LegacyLook
+	var old_body:=ShaderMaterial.new()
+	old_body.shader=LegacyLook
+	old_body.set_shader_parameter("body",true)
+	var old_rock:=StandardMaterial3D.new()
+	old_rock.vertex_color_use_as_albedo=true
+	old_rock.albedo_texture=OldGrain
+	old_rock.uv1_triplanar=true
+	old_rock.uv1_world_triplanar=true
+	old_rock.uv1_scale=Vector3(0.36,0.36,0.36)
+	old_rock.roughness=0.95
+	var images:Array[String]=[]
+	var profiles:Array[Dictionary]=[]
+	var labels:Array[String]=["legacy","low","mid","high"]
+	for mode in 4:
+		var selected_tier:=maxi(0,mode-1) if mode>0 else 1
+		VideoSettings.set_value(&"water_quality",selected_tier)
+		map._high_falls.refresh_quality()
+		for site:Dictionary in sites:
+			site.water.material_override=old_water if mode==0 else site.water_material
+			site.body.material_override=old_body if mode==0 else site.body_material
+			site.rock.material_override=old_rock if mode==0 else site.rock_material
+			site.water_material.set_shader_parameter("proof_time",14.75)
+		for warm in 32:
+			await RenderingServer.frame_post_draw
+		var intervals:Array[float]=[]
+		var before:=Time.get_ticks_usec()
+		for frame in 65:
+			await RenderingServer.frame_post_draw
+			var now:=Time.get_ticks_usec()
+			intervals.append((now-before)*0.001)
+			before=now
+		intervals.sort()
+		var frame:=get_viewport().get_texture().get_image()
+		var path:=scratch+"/high-falls-material-"+labels[mode]+".png"
+		var saved:=frame.save_png(path)==OK
+		_check("matched High Falls material "+labels[mode],saved)
+		if saved:
+			images.append(path)
+		var levels:=_sample_falls_luma(frame,camera)
+		profiles.append({"name":labels[mode],"whole_frame_present_p50_ms":intervals[32],
+			"whole_frame_present_p95_ms":intervals[61],"image_probes":levels})
+		if mode==3:
+			for site:Dictionary in sites:
+				site.water_material.set_shader_parameter("proof_time",15.30)
+			for settle in 8:
+				await RenderingServer.frame_post_draw
+			var motion:=_projected_fall_motion(frame,get_viewport().get_texture().get_image(),camera)
+			profiles[-1]["motion_fraction_over_4_of_255"]=motion
+			_check("flow advects through the same fixed water geometry (%.1f%% of probes changed)"%(motion*100.0),motion>=0.05)
+	# Photograph independent final overlook with actual High water quality.
+	for site:Dictionary in sites:
+		site.water_material.set_shader_parameter("proof_time",-1.0)
+	camera.global_position=Falls.bridge_at(0.45)+Vector3.UP*2.45
+	camera.look_at(Vector3(-38,137,-927))
+	camera.make_current()
+	for i in 36:
+		await RenderingServer.frame_post_draw
+	var look:=scratch+"/high-falls-material-lookout.png"
+	var look_ok:=get_viewport().get_texture().get_image().save_png(look)==OK
+	if look_ok:
+		images.append(look)
+	_check("upgraded waterfall still reads from Pont de Rennes",look_ok)
+	var result:=FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
+	result.store_string(JSON.stringify({"images":images,"failures":_fail,
+		"resolution":str(get_viewport().get_visible_rect().size),"profiles":profiles},"  "))
+	result.close()
+
+
+func _sample_falls_luma(frame:Image,camera:Camera3D)->Dictionary:
+	var levels:Array[float]=[]
+	for x in range(-43,33,2):
+		for step in range(2,19):
+			var pos:=Falls._water_point(x,step/20.0,0.11)
+			if camera.is_position_behind(pos):
+				continue
+			var pixel:=Vector2i(camera.unproject_position(pos))
+			if pixel.x<0 or pixel.x>=frame.get_width() or pixel.y<0 or pixel.y>=frame.get_height():
+				continue
+			levels.append(frame.get_pixel(pixel.x,pixel.y).get_luminance())
+	if levels.is_empty():
+		return {}
+	levels.sort()
+	var bright:=0
+	for l in levels:
+		bright+=int(l>0.80)
+	return {"samples":levels.size(),"p10":levels[floori(levels.size()*0.10)],"median":levels[levels.size()/2],
+		"p90":levels[floori(levels.size()*0.90)],"fraction_over_80pct":float(bright)/levels.size()}
+
+
+func _projected_fall_motion(a:Image,b:Image,camera:Camera3D)->float:
+	var valid:=0
+	var changed:=0
+	for x in range(-39,30,2):
+		for y in range(4,16):
+			var pos:=Falls._water_point(x,y/20.0,0.11)
+			if camera.is_position_behind(pos):
+				continue
+			var pixel:=Vector2i(camera.unproject_position(pos))
+			if pixel.x<0 or pixel.x>=a.get_width() or pixel.y<0 or pixel.y>=a.get_height():
+				continue
+			valid+=1
+			var before:=a.get_pixel(pixel.x,pixel.y).get_luminance()
+			var after:=b.get_pixel(pixel.x,pixel.y).get_luminance()
+			changed+=int(absf(before-after)>4.0/255.0)
+	return float(changed)/maxf(1,valid)

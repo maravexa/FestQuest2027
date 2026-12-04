@@ -2,7 +2,13 @@
 ## to the shared Genesee component. Coordinates are Rochester UTM18N offsets.
 extends RefCounted
 
-const ROCK_GRAIN = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
+const SHALE_SHADER = preload("res://ff27/scripts/rochester/rochester_falls_shale.gdshader")
+const SHALE_SCAN = "res://ff27/assets/rochester_surfaces/falls_shale_color.webp"
+const SHALE_NORMAL = "res://ff27/assets/rochester_surfaces/falls_shale_normal.webp"
+const MINERAL_SCAN = "res://ff27/assets/rochester_surfaces/falls_siltstone_color.webp"
+const COMPAT_GRAIN = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
+const ROCK_ROWS := 7
+const WATER_ROWS := 9
 const FALL_SHADER = preload("res://ff27/scripts/rochester/rochester_high_falls.gdshader")
 const UPPER := 148.05
 const LOWER := 119.35
@@ -31,7 +37,8 @@ const STEEL := Color(0.22,0.31,0.34)
 const WALK := Color(0.56,0.50,0.43)
 const SHEET := Color(0.44,0.67,0.70,0.84)
 var _steel_material: StandardMaterial3D
-var _rock_material: StandardMaterial3D
+var _rock_material: ShaderMaterial
+var _shading_quality: int = -1
 var _mist_material: StandardMaterial3D
 var _gorge := PackedVector2Array([
 	Vector2(-318,-955),Vector2(-234,-913),Vector2(-114,-888),Vector2(42,-891),
@@ -170,22 +177,21 @@ func _mount_falls(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
 	stone.begin(Mesh.PRIMITIVE_TRIANGLES)
 	water.begin(Mesh.PRIMITIVE_TRIANGLES)
 	sublayer.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rock_rows: Array[Dictionary]=[]
+	for x:float in cuts:
+		rock_rows.append(_rock_column(x,terrain_at))
 	for i in range(cuts.size()-1):
 		var x0:float=cuts[i]
 		var x1:float=cuts[i+1]
-		for j in 5:
-			var t0:=float(j)/5.0
-			var t1:=float(j+1)/5.0
-			var tint:=Color(0.37,0.35,0.315).lerp(Color(0.58,0.54,0.47),0.55+0.16*sin(j*2.1)+0.09*sin((x0+x1)*0.047))
-			_emit_quad(stone,_rock(x0,t0,terrain_at)-shift,_rock(x1,t0,terrain_at)-shift,
-				_rock(x1,t1,terrain_at)-shift,_rock(x0,t1,terrain_at)-shift,Vector3.FORWARD,tint)
+		for j in ROCK_ROWS:
+			_emit_rock(stone,rock_rows[i],rock_rows[i+1],j,shift)
 		if maxf(_wet(x0),_wet(x1))<0.04:
 			continue
-		for j in 6:
-			var t0:=float(j)/6.0
-			var t1:=float(j+1)/6.0
+		for j in WATER_ROWS:
+			var t0:=float(j)/WATER_ROWS
+			var t1:=float(j+1)/WATER_ROWS
 			_emit_water(water,x0,x1,t0,t1,shift,0.11,1.0)
-			_emit_water(sublayer,x0,x1,t0,t1,shift,0.0,0.55)
+			_emit_water(sublayer,x0,x1,t0,t1,shift,0.0,0.17)
 	var cliff:=_surface(parent,stone,"RochesterHighFallsBedrock",_cliff_material())
 	cliff.set_meta("source","USGS_3DEP_Local_Game_Fit")
 	if _fall_material==null:
@@ -198,60 +204,120 @@ func _mount_falls(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
 	var sheet:=_surface(parent,water,"RochesterHighFallsCurtain",_fall_material)
 	sheet.visibility_range_end=700.0
 	sheet.set_meta("water_span_m",Vector2(LOWER,UPPER))
-	_mount_mist(parent,tile,terrain_at)
+	refresh_quality()
+	_mount_mist(parent,tile,terrain_at,body)
 
 
-func _cliff_material()->StandardMaterial3D:
+func _cliff_material()->ShaderMaterial:
 	if _rock_material==null:
-		_rock_material=StandardMaterial3D.new()
-		_rock_material.vertex_color_use_as_albedo=true
-		_rock_material.albedo_texture=ROCK_GRAIN
-		_rock_material.uv1_triplanar=true
-		_rock_material.uv1_world_triplanar=true
-		_rock_material.uv1_scale=Vector3(0.36,0.36,0.36)
-		_rock_material.roughness=0.95
+		_rock_material=ShaderMaterial.new()
+		_rock_material.shader=SHALE_SHADER
+		var slate:=load(SHALE_SCAN) as Texture2D if ResourceLoader.exists(SHALE_SCAN) else COMPAT_GRAIN
+		var mineral:=load(MINERAL_SCAN) as Texture2D if ResourceLoader.exists(MINERAL_SCAN) else COMPAT_GRAIN
+		var normal:=load(SHALE_NORMAL) as Texture2D if ResourceLoader.exists(SHALE_NORMAL) else null
+		_rock_material.set_shader_parameter("slate_scan",slate)
+		_rock_material.set_shader_parameter("slate_normal",normal)
+		_rock_material.set_shader_parameter("mineral_scan",mineral)
 	return _rock_material
 
 
-func _rock(x:float,t:float,terrain_at:Callable)->Vector3:
+func refresh_quality()->void:
+	var quality:=VideoSettings.water_quality()
+	if quality==_shading_quality:
+		return
+	_shading_quality=quality
+	if _fall_material!=null:
+		_fall_material.set_shader_parameter("detail_tier",quality)
+	if _rock_material!=null:
+		_rock_material.set_shader_parameter("detail_tier",quality)
+
+
+func _rock_limits(x:float,terrain_at:Callable)->Vector3:
 	var z:=lip_z_at(x)
-	var foot_terrain:=float(terrain_at.call(Vector2(x,z-12.0)))
-	var base:=clampf(foot_terrain-0.75,LOWER-0.5,UPPER-5.0)
-	var upper:=minf(UPPER-0.12,float(terrain_at.call(Vector2(x,z+13.0)))+0.1)
-	var y:=lerpf(upper,base,t)
+	var foot:=clampf(float(terrain_at.call(Vector2(x,z-12.0)))-0.75,LOWER-0.5,UPPER-5.0)
+	var top:=minf(UPPER-0.12,float(terrain_at.call(Vector2(x,z+13.0)))+0.1)
+	return Vector3(z,top,foot)
+
+
+func _rock(x:float,t:float,limits:Vector3)->Vector3:
+	var y:=lerpf(limits.y,limits.z,t)
 	var drop:=clampf(inverse_lerp(UPPER,LOWER,y),0.0,1.0)
 	var ripple:=(sin(x*0.48+t*16.0)*0.33+sin(x*0.17)*0.36)*sin(PI*drop)
-	# Use absolute water-fall fraction, not the local rock strip fraction:
-	# a higher dry shelf must not push its shorter rock strip in front of
-	# the water sheet at the same world height.
-	return Vector3(x,y,z+1.17-5.25*drop*drop+ripple)
+	# Preserve the water/rock clearance using absolute water height, not
+	# the local strip fraction on a short, disconnected dry-bank shelf.
+	return Vector3(x,y,limits.x+1.17-5.25*drop*drop+ripple)
+
+
+func _rock_column(x:float,terrain_at:Callable)->Dictionary:
+	var p:=PackedVector3Array()
+	var n:=PackedVector3Array()
+	var center:=_rock_limits(x,terrain_at)
+	var west:=_rock_limits(x-0.65,terrain_at)
+	var east:=_rock_limits(x+0.65,terrain_at)
+	for i in range(ROCK_ROWS+1):
+		var t:=float(i)/ROCK_ROWS
+		p.append(_rock(x,t,center))
+		var across:=_rock(x+0.65,t,east)-_rock(x-0.65,t,west)
+		var downward:=_rock(x,minf(1.0,t+0.025),center)-_rock(x,maxf(0.0,t-0.025),center)
+		var normal:=across.cross(downward).normalized()
+		if normal.z>0.0:
+			normal=-normal
+		n.append(normal)
+	return {"positions":p,"normals":n}
+
+
+func _emit_rock(tool:SurfaceTool,a:Dictionary,b:Dictionary,j:int,shift:Vector3)->void:
+	var ap:PackedVector3Array=a.positions
+	var bp:PackedVector3Array=b.positions
+	var an:PackedVector3Array=a.normals
+	var bn:PackedVector3Array=b.normals
+	var points:=[ap[j],bp[j],bp[j+1],ap[j+1]]
+	var normals:=[an[j],bn[j],bn[j+1],an[j+1]]
+	for i:int in [0,2,1,0,3,2]:
+		var p:Vector3=points[i]
+		var n:Vector3=normals[i]
+		var wet:=0.86*_wet(p.x)+0.46*(1.0-smoothstep(LOWER+0.6,LOWER+4.4,p.y))
+		var tangent:Vector3=Vector3.RIGHT.slide(n).normalized()
+		tool.set_normal(n)
+		tool.set_tangent(Plane(tangent,1.0))
+		tool.set_color(Color(0.49+0.12*sin(p.y*0.49+p.x*0.075),0.51,0.48,clampf(wet,0.0,1.0)))
+		tool.add_vertex(p-shift)
 
 
 static func _wet(x:float)->float:
 	var channel:=smoothstep(WET_WEST,WET_WEST+6.0,x)*(1.0-smoothstep(WET_EAST-5.0,WET_EAST,x))
-	var rock_windows:=0.15+0.36*pow(absf(sin(x*0.116)),4.0)
+	var rock_windows:=0.05+0.18*pow(absf(sin(x*0.116)),4.0)
 	return clampf(channel*(1.0-rock_windows),0.0,1.0)
+
+
+static func _water_point(x:float,t:float,offset:float)->Vector3:
+	var y:=lerpf(UPPER,LOWER-0.12,t)
+	var meters:=0.054*sin(x*0.61+t*3.2)+0.13*sin(x*0.23-t*2.4)
+	var z:=lip_z_at(x)-0.68*t-t*t*(7.25+0.28*sin(x*0.34))-offset+meters*sin(PI*t)
+	return Vector3(x,y,z)
 
 
 func _emit_water(tool:SurfaceTool,x0:float,x1:float,t0:float,t1:float,shift:Vector3,
 		offset:float,opacity:float)->void:
 	for st:Vector2 in [Vector2(x0,t0),Vector2(x1,t1),Vector2(x1,t0),
 			Vector2(x0,t0),Vector2(x0,t1),Vector2(x1,t1)]:
-		var y:=lerpf(UPPER,LOWER-0.12,st.y)
-		var z:=lip_z_at(st.x)-0.68*st.y-st.y*st.y*(7.25+0.28*sin(st.x*0.34))-offset
-		var p:=Vector3(st.x,y,z)-shift
+		var p:=_water_point(st.x,st.y,offset)
+		var tangent:=_water_point(st.x+0.10,st.y,offset)-_water_point(st.x-0.10,st.y,offset)
+		var down:=_water_point(st.x,st.y+0.004,offset)-_water_point(st.x,st.y-0.004,offset)
 		var tint:=SHEET
-		tint.a=_wet(st.x)*opacity*(0.73+0.27*smoothstep(0.08,0.65,st.y))
-		tool.set_normal(Vector3.FORWARD)
+		tint.a=_wet(st.x)*opacity*(0.78+0.22*smoothstep(0.04,0.65,st.y))
+		tool.set_normal(tangent.cross(down).normalized())
+		tool.set_tangent(Plane(tangent.normalized(),1.0))
 		tool.set_color(tint)
-		tool.set_uv(Vector2(st.x,(UPPER-y)))
-		tool.add_vertex(p)
+		tool.set_uv(Vector2(st.x,(UPPER-p.y)))
+		tool.add_vertex(p-shift)
 
 
-func _mount_mist(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
+func _mount_mist(parent:Node3D,tile:Vector2i,terrain_at:Callable,body:MeshInstance3D)->void:
 	var group:=Node3D.new()
 	group.name="RochesterGeneseeVampiratesFoam"
 	parent.add_child(group)
+	body.visible=_shading_quality>0
 	var emitters:Array[CPUParticles3D]=[]
 	var shift:=_origin(tile)
 	var spots:=PackedFloat32Array([-36.0,-11.0]) if tile.x==-1 else PackedFloat32Array([12.0,24.0])
@@ -285,7 +351,9 @@ func _mount_mist(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
 	group.add_child(timer)
 	timer.timeout.connect(func() -> void:
 		var who:Node3D=MapContext.instance.player if MapContext.instance else null
+		refresh_quality()
 		var quality:=VideoSettings.water_quality()
+		body.visible=quality>0
 		for i in emitters.size():
 			var emitter:=emitters[i]
 			emitter.emitting=who!=null and quality>i and emitter.global_position.distance_squared_to(who.global_position)<245.0*245.0)
