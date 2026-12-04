@@ -859,6 +859,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		var sections := _sample_production_sections(row,cut)
 		if sections.size()<2:
 			continue
+		TurnMarkings.limit_stripes(row,sections,_road_topology)
 		var paint := RoadSurfaceKit.paint_code(row)
 		var previous_fill: Array=[]
 		for k in range(1,sections.size()):
