@@ -39,7 +39,8 @@ func _run() -> void:
 	VideoSettings.set_value(&"object_shadows", true)
 	VideoSettings.apply_object_shadows_to_tree(tree)
 	clock.skip_to_phase(&"noon")
-	clock.set_fog_enabled(false)
+	if OS.get_environment("FQ_AUDIT_KEEP_FOG")!="1":
+		clock.set_fog_enabled(false)
 
 	player.set_physics_process(false)
 	# The test avatar anchors tile streaming at the camera. It must not

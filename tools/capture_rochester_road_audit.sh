@@ -23,6 +23,12 @@ for tool in dbus-run-session kwin_wayland timeout; do command -v "$tool" > /dev/
 p=$(mktemp -d "${TMPDIR:-/tmp}/fq-road-audit.XXXXXX")
 mkdir -m 700 "$p"/{runtime,config,cache,data,compositor}
 echo "Audit screenshots and counters: $p"
+# Optional video preferences only; the private capture never reads player saves.
+if [[ -n "${FQ_AUDIT_VIDEO_FILE:-}" ]]; then
+  test -f "$FQ_AUDIT_VIDEO_FILE"
+  mkdir -p "$p/data/godot/app_userdata/FestQuest 2027/settings"
+  cp -- "$FQ_AUDIT_VIDEO_FILE" "$p/data/godot/app_userdata/FestQuest 2027/settings/video.json"
+fi
 cp "$repo/$capture" "$p/capture.gd"
 cat > "$p/bootstrap.gd" <<'GD'
 extends SceneTree
