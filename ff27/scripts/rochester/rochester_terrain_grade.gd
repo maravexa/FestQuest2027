@@ -107,6 +107,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			if a.distance_squared_to(b) < 0.01:
 				continue
 			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5])
+			var ordinary: bool = alignment!=null and alignment.ordinary.matches_segment(a,b,route,row[4],row[5])
 			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
 				continue
 			var marker := a.lerp(b,0.5)
@@ -122,7 +123,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			# exactly DEM + .25 - cut, except I-490's separately modeled bridge.
 			# Resolve route identity once when reading the GIS, not per projection.
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
-				not _protected_route(route),route=="I-490" or fitted,
+				not _protected_route(route),route=="I-490" or fitted or ordinary,
 				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)

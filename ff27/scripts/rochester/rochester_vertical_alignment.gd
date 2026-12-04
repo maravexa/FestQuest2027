@@ -3,6 +3,7 @@
 ## Bounded profiles: I-490/590 east interchange and East Main across the Genesee.
 extends RefCounted
 
+const OrdinaryAlignment = preload("res://ff27/scripts/rochester/rochester_ordinary_alignment.gd")
 const DeckRepairs = preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const CorridorPilot = preload("res://ff27/scripts/rochester/rochester_south_broad_pilot.gd")
 const CITY_MAIN := "East Main Street"
@@ -40,9 +41,15 @@ var _city: Array = []
 var _city_ties := Vector2.ZERO
 var corridor := CorridorPilot.new()
 var repairs := DeckRepairs.new()
+var ordinary := OrdinaryAlignment.new()
 
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
+	_prepare_existing(roads,imported)
+	ordinary.prepare(roads,imported,intersects_segment)
+
+
+func _prepare_existing(roads: Dictionary, imported: Callable) -> void:
 	_prepare_city(roads,imported)
 	corridor.prepare(imported)
 	repairs.prepare(roads,imported)
@@ -121,7 +128,10 @@ func height(p: Vector2, route: String, original: float, level:float=0.0) -> floa
 		return pilot_height
 	if not covers(p,route):
 		var corrected := repairs.height_at(p,route,level)
-		return corrected if is_finite(corrected) else original
+		if is_finite(corrected):
+			return corrected
+		var conditioned := ordinary.height_at(p,route,level)
+		return conditioned if is_finite(conditioned) else original
 	match route:
 		CITY_MAIN:
 			return _curve(_city,p.x,_city_ties.x,_city_ties.y)

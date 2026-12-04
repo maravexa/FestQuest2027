@@ -38,15 +38,25 @@ SPECS = [
         ((515.18,397.19,0),153.30),((536.61,412.09,0),153.16),((559.74,422.14,0),153.29),
         ((661.06,433.42,0),None)]),
     ("490_east", FREEWAY, [
-        ((142.63,191.04,1),None),((211.53,200.08,1),160.17),
-        ((279.21,206.75,1),159.92),((360.46,213.84,1),None),
+        ((-36.55,145.21,0),None),((0.0,156.51,0),157.38),((20.20,162.76,0),158.28),
+        ((99.26,182.91,0.65),160.87),((142.63,191.04,1),161.94),((156.73,193.15,1),162.20),
+        ((211.53,200.08,1),162.80),((243.74,203.53,1),162.76),((279.21,206.75,1),162.48),
+        # The shared frontage port already agrees within ~0.4 m; it stays tied.
+        ((360.46,213.84,1),None),
         ((384.15,216.36,1),160.23),((427.73,223.05,1),159.31),
         ((453.75,231.86,1),158.75),((478.14,243.18,0),158.15),
         ((498.77,256.00,0),157.64),((521.65,270.22,0),157.22),((532.62,278.67,0),None)]),
     ("490_west_structure", FREEWAY, [
-        ((417.03,206.04,1),None),((427.01,206.91,1),159.35),((446.00,208.61,1),158.69),
+        ((8.19,140.71,0),None),((40.94,153.07,0.25),158.56),((90.58,166.18,0.61),160.08),
+        ((100.38,167.93,0.68),160.36),((144.50,175.53,1),161.52),((190.27,182.41,1),162.26),
+        ((203.81,184.05,1),162.39),((245.42,188.91,1),162.58),((280.13,192.88,1),162.40),
+        ((315.74,196.55,1),161.90),((359.33,200.57,1),160.91),((398.93,204.36,1),160.12),
+        ((417.03,206.04,1),159.69),((427.01,206.91,1),159.35),((446.00,208.61,1),158.69),
         ((454.85,209.55,0),158.38),
         ((476.14,213.33,0),None)]),
+    ("490_west_monroe_join", "Monroe Avenue to Interstate 490 Westbound", [
+        ((315.74,196.55,1),161.90),((346.96,195.08,1),161.17),((359.84,194.48,1),160.79),
+        ((400.68,195.30,1),160.05),((427.65,196.81,1),None)]),
 ]
 STRUCTURES = [
     {"id":"erie_aqueduct", "kind":"masonry_arch", "bin":"2256078",
@@ -154,14 +164,22 @@ def compile_asset(gis):
 def validate_profiles(profiles):
     """Reject topology/station errors and courtyard grade mixups before publishing."""
     ids=set()
+    peers=collections.defaultdict(list)
+    for fit in profiles:
+        for knot in fit['knots']:
+            peers[tuple(knot[1:4])].append((fit['id'],knot[4]))
     for path in profiles:
         if path['id'] in ids:
             raise ValueError(f"duplicate profile {path['id']}")
         ids.add(path['id'])
         seg=path['segments']
         knots=path['knots']
-        if not seg or len(knots)<2 or knots[0][4] is not None or knots[-1][4] is not None:
+        if not seg or len(knots)<2:
             raise ValueError(f"{path['id']} has an unbound entry or exit")
+        for port in (knots[0],knots[-1]):
+            matches=[y for name,y in peers[tuple(port[1:4])] if name!=path['id']]
+            if port[4] is not None and (not matches or any(y!=port[4] for y in matches)):
+                raise ValueError(f"{path['id']} has an unattached fixed endpoint {port[1:4]}")
         if knots[0][0]!=0.0 or knots[-1][0]!=seg[-1][9]:
             raise ValueError(f"{path['id']} controls don't span its full path")
         node_station={(r[0],r[1],r[4]):r[8] for r in seg}

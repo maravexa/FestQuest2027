@@ -11,18 +11,21 @@ changes are part of this patch.
 | NY 104 Veterans Memorial Genesee crossing, both carriageways and St. Paul tie | 704.8 m | 92.34% → 1.09% |
 | I‑490 over NY 31F at Fairport Road, both carriageways and exit tie | 591.3 m | 95.51% → 2.05% |
 | Lake Avenue over the Boxart-area CSX corridor | 73.0 m | 31.59% → 9.72% |
-| **Total separate road centerlines** | **1,369.1 m** | **561.6 m above 12% → 0.0 m** |
+| I‑490 Brown Street, both carriageways | 511.2 m | 25.28% → 4.42% |
+| **Total separate road centerlines** | **1,880.2 m** | **612.5 m above 12% → 0.0 m** |
 
 Grades are finite differences at approximately two-metre intervals in the
 production deck callbacks. The 9.72% Lake approach is a short tie to a
 retained adjacent road junction, not a surveyed posted grade. Sources are
-the [2018 USGS Central NY 3DEP cloud](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json)
+the [USGS Central NY 3DEP cloud](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json)
 (classes 2 and 17 as applicable), NYS Streets source IDs, and the
 [FHWA/NTAD bridge inventory](https://services.arcgis.com/xOi1kZaI0eWDREZv/ArcGIS/rest/services/NTAD_National_Bridge_Inventory/FeatureServer/0).
-Review checked 64 short station windows across three corridors; encoded
-controls select pavement returns, interpolate intermediate stations and
-hold unchanged approaches. 2018 LiDAR is sufficient for this game-grade
-surface approximation; it is not a certification of current geometry.
+Initial review checked 64 stations across three corridors; the Brown Street
+roadway controls are documented in [ordinary-road curvature](rochester-ordinary-road-curvature.md).
+Encoded controls select pavement returns, interpolate intermediate stations
+and hold unchanged approaches. The 2019 flight data is sufficient for
+this game-grade surface approximation; it is not a certification of
+current geometry.
 
 - **1014830**: 296.3-m Veterans structure, 32.4-m inventoried width, seven
   openings, 91.4-m central span and 45.7-m reported navigation clearance.

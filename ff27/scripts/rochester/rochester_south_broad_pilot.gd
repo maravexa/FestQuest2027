@@ -11,7 +11,8 @@ const BROAD := "S-31"
 const SOUTH := "South Avenue"
 const FREEWAY := "I-490"
 const ONRAMP := "South Avenue to Interstate 490 Eastbound"
-const NAMES := [BROAD,SOUTH,FREEWAY,ONRAMP]
+const MONROE_RAMP := "Monroe Avenue to Interstate 490 Westbound"
+const NAMES := [BROAD,SOUTH,FREEWAY,ONRAMP,MONROE_RAMP]
 const XY_MATCH_M := 1.1
 const GRADE_TOLERANCE := 0.11
 const ARCH_STEPS := 12
@@ -501,7 +502,7 @@ static func _cell(p:Vector2)->Vector2i:
 
 
 static func _within(p:Vector2)->bool:
-	return p.x>97.0 and p.x<675.0 and p.y> -210.0 and p.y<489.0
+	return p.x>-44.0 and p.x<675.0 and p.y> -210.0 and p.y<489.0
 
 
 static func _span_key(a:Vector2,b:Vector2,ga:float,gb:float,route:String)->String:
