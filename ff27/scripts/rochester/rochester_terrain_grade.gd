@@ -106,7 +106,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			var b := Vector2(float(row[2]),float(row[3]))
 			if a.distance_squared_to(b) < 0.01:
 				continue
-			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route)
+			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5])
 			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
 				continue
 			var marker := a.lerp(b,0.5)

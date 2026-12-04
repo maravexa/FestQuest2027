@@ -3,6 +3,7 @@
 ## Bounded profiles: I-490/590 east interchange and East Main across the Genesee.
 extends RefCounted
 
+const CorridorPilot = preload("res://ff27/scripts/rochester/rochester_south_broad_pilot.gd")
 const CITY_MAIN := "East Main Street"
 const CITY_WEST := Vector2(154.96,-351.47)
 const CITY_EAST := Vector2(339.19,-409.36)
@@ -36,10 +37,12 @@ var enabled := false
 var city_enabled := false
 var _city: Array = []
 var _city_ties := Vector2.ZERO
+var corridor := CorridorPilot.new()
 
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
 	_prepare_city(roads,imported)
+	corridor.prepare(imported)
 	# Fail closed on a rebuilt/mismatched pack: the chosen ramp seams must
 	# still be exact same-tag connections. Never substitute a nearby crossing.
 	var needed := [[NORTH_JOIN,NORTH_RAMP],[SOUTH_JOIN,SOUTH_RAMP],[WEST_JOIN,WINTON]]
@@ -94,7 +97,13 @@ func covers(p: Vector2, route: String) -> bool:
 	return false
 
 
-func intersects_segment(a: Vector2,b: Vector2,route: String) -> bool:
+func pilot_manifest() -> Dictionary:
+	return corridor.manifest
+
+
+func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:float=INF) -> bool:
+	if corridor.matches_segment(a,b,route,ga,gb):
+		return true
 	if route==CITY_MAIN:
 		return city_enabled and maxf(a.x,b.x)>CITY_WEST.x and minf(a.x,b.x)<CITY_EAST.x \
 			and maxf(a.y,b.y)>CITY_EAST.y-10.0 and minf(a.y,b.y)<CITY_WEST.y+10.0
@@ -103,7 +112,10 @@ func intersects_segment(a: Vector2,b: Vector2,route: String) -> bool:
 		and maxf(a.y,b.y)>980.0 and minf(a.y,b.y)<1510.0
 
 
-func height(p: Vector2, route: String, original: float) -> float:
+func height(p: Vector2, route: String, original: float, level:float=0.0) -> float:
+	var pilot_height:=corridor.height_at(p,level,route)
+	if is_finite(pilot_height):
+		return pilot_height
 	if not covers(p,route):
 		return original
 	match route:
