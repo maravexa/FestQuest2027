@@ -2,6 +2,7 @@
 ## footprints. A junction either owns its whole patch or leaves every arm intact.
 extends RefCounted
 
+const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const MAX_CHAIN_M := 110.0
 const MIN_CENTRELINE_DOT := 0.76
 const MAX_TRIM_M := 42.0
@@ -120,12 +121,18 @@ func _bake(center: Vector2, level: float, legs: Array) -> void:
 		faces.append(b)
 	var tile_patches: Array = by_tile.get_or_add(owner,[])
 	tile_patches.append({"faces":faces, "fascia":fascia_lines, "center":middle, "ports":ports.size(),"corners":corners})
-	for port: Dictionary in ports:
+	for i in ports.size():
+		var port: Dictionary=ports[i]
 		if port.cuts.size()>1:
 			stats.multirow_arms+=1
 		for cut: Array in port.cuts:
 			var changes: Dictionary = endpoints.get_or_add(cut[0],{})
 			changes[cut[1]] = {"t":cut[2]}
+		var last: Array = port.cuts[-1]
+		var with_next := SurfaceKit.eligible_walk(port.row) and SurfaceKit.eligible_walk(ports[(i+1)%ports.size()].row)
+		var with_previous := SurfaceKit.eligible_walk(port.row) and SurfaceKit.eligible_walk(ports[posmod(i-1,ports.size())].row)
+		var signs := {1:with_next,-1:with_previous} if last[1] else {-1:with_next,1:with_previous}
+		endpoints[last[0]][last[1]].corners = signs
 	stats.created+=1
 
 func _walk_to_mouth(first: Dictionary, distance: float) -> Dictionary:

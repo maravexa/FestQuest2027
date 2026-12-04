@@ -124,15 +124,25 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			tool.set_uv2(Vector2(float(section.width),code))
 			tool.set_normal(normal)
 			tool.add_vertex(b[side_i] if at_b else a[side_i])
+	var shoes_a := PackedVector3Array()
+	var shoes_b := PackedVector3Array()
 	for e in [0,2]:
-		var direction:Vector3=a[e]-a[1]
-		direction.y=0.0
-		direction=direction.normalized()
-		var base:=direction*(0.14 if thick>0.45 else 0.45)-Vector3.UP*thick
-		_wall(fascia,a[e],b[e],a[e]+base,b[e]+base,direction)
+		var na:Vector3=a[e]-a[1]
+		var nb:Vector3=b[e]-b[1]
+		na.y=0.0
+		nb.y=0.0
+		na=na.normalized()
+		nb=nb.normalized()
+		var bevel:=0.14 if thick>0.45 else 0.45
+		var shoe_a:Vector3=a[e]+na*bevel-Vector3.UP*thick
+		var shoe_b:Vector3=b[e]+nb*bevel-Vector3.UP*thick
+		shoes_a.append(shoe_a)
+		shoes_b.append(shoe_b)
+		_wall(fascia,a[e],b[e],shoe_a,shoe_b,(na+nb).normalized())
 	if thick>0.45:
-		var down:=Vector3.DOWN*thick
-		_wall(fascia,a[2]+down,b[2]+down,a[0]+down,b[0]+down,Vector3.DOWN)
+		# Share the beveled shoes, not the vertical projection of the top edges;
+		# the latter leaves a daylight slit between the wall and bridge soffit.
+		_wall(fascia,shoes_a[1],shoes_b[1],shoes_a[0],shoes_b[0],Vector3.DOWN)
 
 static func _wall(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3)->void:
 	# Culling and illumination both follow the true outward face; the untouched
