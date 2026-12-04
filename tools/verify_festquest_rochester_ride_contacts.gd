@@ -39,18 +39,22 @@ func _exercise() -> void:
 	for i in 2:
 		var ride := sedan if i == 0 else bike
 		var at := p+Vector3(55+i*24,0,0)
-		await _drive_case(map,ride,player,at,CREST,6.5,false,"slow roll over the same crest")
-		var medium := await _drive_case(map,ride,player,at,CREST,17.5,true,"medium approach to the same crest")
-		var fast := await _drive_case(map,ride,player,at,CREST,25.0,true,"fast approach to the same crest")
+		await _drive_case(map,ride,player,at,CREST,6.5,false,"slow roll over the same authored jump",&"rochester_jump_surface")
+		var medium := await _drive_case(map,ride,player,at,CREST,17.5,true,"medium authored jump",&"rochester_jump_surface")
+		var fast := await _drive_case(map,ride,player,at,CREST,25.0,true,"fast authored jump",&"rochester_jump_surface")
 		_check("%s faster approach increases airtime and launch speed (%d→%d ticks, %.1f→%.1f MPH)" %
 			[ride.name,medium.get("ticks",0),fast.get("ticks",0),medium.get("speed",0.0),fast.get("speed",0.0)],
 			fast.get("ticks",0) > medium.get("ticks",0)+3 and fast.get("speed",0.0) > medium.get("speed",0.0)+6.0)
 		await _drive_case(map,ride,player,at,FLAT,24.0,false,"flat control")
 		await _drive_case(map,ride,player,at,DOWNHILL,24.0,false,"flat-to-downhill control")
+		await _drive_case(map,ride,player,at,CREST,25.0,true,"natural off-road crest",&"rochester_ground_surface")
+		await _drive_pavement_at_top_speed(map,ride,player,at)
+		await _leave_real_gap(map,ride,player,at)
 	tree.quit(0 if _fail==0 else 1)
 
 
-func _make_surface(map: Node3D, center: Vector3, profile: Array) -> StaticBody3D:
+func _make_surface(map: Node3D, center: Vector3, profile: Array,
+		surface_kind: StringName = &"rochester_road_surface") -> StaticBody3D:
 	var shape := ConcavePolygonShape3D.new()
 	var faces := PackedVector3Array()
 	for i in range(profile.size()-1):
@@ -65,7 +69,9 @@ func _make_surface(map: Node3D, center: Vector3, profile: Array) -> StaticBody3D
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	var body := StaticBody3D.new()
-	body.add_to_group("rochester_road_surface")
+	body.add_to_group(surface_kind)
+	if surface_kind == &"rochester_jump_surface":
+		body.add_to_group(&"rochester_road_surface")
 	body.add_child(collider)
 	map.add_child(body)
 	body.global_position = center
@@ -125,8 +131,9 @@ func _tire_errors(vehicle: CharacterBody3D) -> Array[float]:
 
 
 func _drive_case(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, p: Vector3,
-		shape: Array, limit_mps: float, should_jump: bool, title: String) -> Dictionary:
-	var road := _make_surface(map,p,shape)
+		shape: Array, limit_mps: float, should_jump: bool, title: String,
+		surface_kind: StringName = &"rochester_road_surface") -> Dictionary:
+	var road := _make_surface(map,p,shape,surface_kind)
 	# Start medium and fast trials farther up the very same flat approach
 	# so normal gradual acceleration can reach their requested speeds.
 	var run_up := 68.0 if should_jump else 0.0
@@ -220,3 +227,86 @@ func _drive_case(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, p:
 	road.queue_free()
 	await get_tree().physics_frame
 	return {"ticks":timed_air,"speed":launch_speed}
+
+func _drive_pavement_at_top_speed(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, at: Vector3) -> void:
+	var floor := _make_surface(map,at,CREST)
+	await _stage(ride,player,at+Vector3(0,0.20,22))
+	if not ride.try_enter(player):
+		_check(str(ride.name)+" mounts on ordinary high-speed asphalt",false)
+		floor.queue_free()
+		return
+	map._occupied = ride
+	# Seed only horizontal rolling speed to represent already arriving at
+	# highway speed. All vertical motion below belongs to production physics.
+	var top: float = ride.top_speed
+	ride._forward_speed = top
+	ride._motion = Vector3.FORWARD*top
+	ride.velocity = ride._motion
+	Input.action_press("move_forward")
+	var saw_release := false
+	var current_air := 0
+	var longest_air := 0
+	var total_air := 0
+	var peak := 0.0
+	var tested := 0
+	var travel := 0.0
+	for tick in 110:
+		await get_tree().physics_frame
+		travel = at.z-ride.global_position.z
+		if travel>70.0:
+			break
+		if travel<14.0:
+			continue
+		tested+=1
+		var v := ride.get_real_velocity()
+		peak = maxf(peak,Vector2(v.x,v.z).length()*ride.MPH_PER_MPS)
+		saw_release = saw_release or ride._crest_airborne or ride._crest_release_remaining > 0.0
+		current_air = 0 if ride.is_on_floor() else current_air+1
+		total_air += int(not ride.is_on_floor())
+		longest_air = maxi(longest_air,current_air)
+	Input.action_release("move_forward")
+	_check("%s ordinary 20%% asphalt crest at highway speed (%.1f MPH, %d/%d airborne ticks, longest %d, %.1fm)" %
+		[ride.name,peak,total_air,tested,longest_air,travel],
+		travel>69.0 and tested>35 and peak>top*ride.MPH_PER_MPS*0.93
+		and not saw_release and longest_air<=1 and total_air<=2)
+	ride.release_driver(false)
+	map._occupied = null
+	floor.queue_free()
+	await get_tree().physics_frame
+
+
+func _leave_real_gap(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, at: Vector3) -> void:
+	var shelf := _make_surface(map,at,[Vector2(-15.0,0),Vector2(12.0,0)])
+	await _stage(ride,player,at+Vector3.UP*0.20)
+	if not ride.try_enter(player):
+		_check(str(ride.name)+" mounts on the incomplete pavement fixture",false)
+		shelf.queue_free()
+		return
+	map._occupied = ride
+	Input.action_press("move_forward")
+	var gravity_total := 0.0
+	var previous_vy := 0.0
+	var count := 0
+	var drop := 0.0
+	var saw_release := false
+	for tick in 195:
+		await get_tree().physics_frame
+		var travel := at.z-ride.global_position.z
+		if travel < 15.5 or ride.is_on_floor():
+			continue
+		if count>0:
+			gravity_total+=(previous_vy-ride.velocity.y)*Engine.physics_ticks_per_second
+		previous_vy = ride.velocity.y
+		count += 1
+		drop = maxf(drop,at.y+0.18-ride.global_position.y)
+		saw_release = saw_release or ride._crest_airborne or ride._crest_release_remaining > 0.0
+		if count>=16:
+			break
+	Input.action_release("move_forward")
+	var measured := gravity_total/maxi(1,count-1)
+	_check("%s missing pavement is a real fall, not a road snap (%.2f m, %.2f m/s²)" %
+		[ride.name,drop,measured],count>=15 and drop>0.20 and absf(measured-9.80665)<0.20 and not saw_release)
+	ride.release_driver(false)
+	map._occupied = null
+	shelf.queue_free()
+	await get_tree().physics_frame

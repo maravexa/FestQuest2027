@@ -30,6 +30,9 @@ var _bike_visual_pitch := 0.0
 var _bike_visual_heave := 0.0
 var _crest_airborne := false
 var _crest_release_remaining := 0.0
+var _last_dry_pose := Transform3D.IDENTITY
+var _has_last_dry_pose := false
+var _submerged_for := 0.0
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -70,6 +73,11 @@ const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester
 const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/rochester_motorcycle.tscn"
 const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
+const PAVED_RESEAT_GAP_M := 0.48
+const WATER_BRAKE_LOOKAHEAD_S := 0.25
+const WATER_COAST_BRAKE_MPS2 := 10.0
+const WATER_RECOVERY_DELAY_S := 0.75
+const WATER_RECOVERY_RANGE_M := 85.0
 # Normal road handling in m/s². These are playtest targets for the two
 # archetypes, not specifications of the visual car or motorcycle model.
 const SEDAN_LOW_SPEED_ACCEL := 5.55
@@ -299,13 +307,68 @@ func try_enter(player: CharacterBody3D) -> bool:
 
 
 func try_exit() -> bool:
-	if driver == null or _dev_flying or _dev_landing or _crest_airborne or absf(_forward_speed) > 2.5:
+	if driver == null or _dev_flying or _dev_landing:
 		return false
-	release_driver(true)
-	return true
+	if can_recover_from_water():
+		_winch_to_last_dry_pose()
+	if _crest_airborne or absf(_forward_speed) > 2.5:
+		return false
+	return release_driver(true)
 
 
-func release_driver(reseat: bool) -> void:
+func _has_vehicle_water_policy() -> bool:
+	return is_instance_valid(world_map) and world_map.has_method(&"vehicle_path_dry")
+
+
+## Explicit E interaction only: don't interrupt an airborne bridge crossing
+## or teleport on the first wet frame. Retreat under normal control can win.
+func can_recover_from_water() -> bool:
+	if driver == null or _dev_flying or _dev_landing or not _has_last_dry_pose \
+			or _submerged_for < WATER_RECOVERY_DELAY_S or absf(velocity.y)>0.85 \
+			or _motion.length_squared()>4.0 or not _has_vehicle_water_policy():
+		return false
+	var safe := _last_dry_pose.origin
+	var horizontal := Vector2(safe.x-global_position.x,safe.z-global_position.z)
+	return horizontal.length_squared() <= WATER_RECOVERY_RANGE_M*WATER_RECOVERY_RANGE_M \
+		and world_map.ready_for_motion(safe) and world_map.vehicle_path_dry(safe,safe)
+
+
+func _winch_to_last_dry_pose() -> void:
+	var safe := _last_dry_pose
+	var floor := RideSurface.below(self,safe.origin,0.2,0.90)
+	if floor.is_empty() or test_move(safe,Vector3.UP*0.10):
+		return
+	global_transform = safe
+	reset_developer_motion()
+	reset_physics_interpolation()
+	driver.global_position = global_position+Vector3.UP*1.65
+	driver.reset_physics_interpolation()
+
+
+func _dry_dismount_position() -> Vector3:
+	var normal_exit := global_position+global_basis.x*2.8
+	if not _has_vehicle_water_policy():
+		normal_exit.y = maxf(float(world_map.elevation_at(normal_exit.x,normal_exit.z)),global_position.y)+1.5
+		return normal_exit
+	# Check the actual support under the player rather than the transient
+	# raised spawn transform, which can be above open water.
+	for axis: Vector3 in [global_basis.x,-global_basis.x,global_basis.z,-global_basis.z]:
+		var at := global_position+axis*2.8
+		var floor := RideSurface.below(self,at,1.0,2.2)
+		if floor.is_empty():
+			continue
+		var support: Vector3 = floor.position
+		var body_center := support+Vector3.UP*0.18
+		if not world_map.vehicle_path_dry(body_center,body_center):
+			continue
+		return Vector3(at.x,maxf(support.y,global_position.y)+1.5,at.z)
+	return Vector3.INF
+
+
+func release_driver(reseat: bool) -> bool:
+	var exit_at := _dry_dismount_position() if reseat and is_instance_valid(driver) else Vector3.ZERO
+	if not exit_at.is_finite():
+		return false
 	_cruise_requested = false
 	_cruise_limit_mph = 0
 	_restore_rider()
@@ -315,11 +378,9 @@ func release_driver(reseat: bool) -> void:
 		reset_developer_motion()
 		set_process_unhandled_input(false)
 		set_physics_process(false)
-		return
-	var p: Vector3 = global_position + global_basis.x * 2.8
+		return true
 	if reseat:
-		p.y = maxf(float(world_map.elevation_at(p.x,p.z)), global_position.y) + 1.5
-		driver.global_position = p
+		driver.global_position = exit_at
 	driver.collision_layer = _player_layer
 	driver.collision_mask = _player_mask
 	driver.show()
@@ -337,6 +398,7 @@ func release_driver(reseat: bool) -> void:
 		_align_parked_bike.call_deferred()
 	set_process_unhandled_input(false)
 	set_physics_process(false)
+	return true
 
 
 # Safe reset for vehicle removal / explicit relocation by the map. Toggling B or
@@ -347,6 +409,8 @@ func reset_developer_motion() -> void:
 	_dev_lift_armed = false
 	_crest_airborne = false
 	_crest_release_remaining = 0.0
+	_submerged_for = 0.0
+	_has_last_dry_pose = false
 	floor_snap_length = ROAD_SNAP_LENGTH
 	_actual_speed = 0.0
 	_motion = Vector3.ZERO
@@ -605,8 +669,30 @@ func _physics_process(dt: float) -> void:
 	if not next_ready:
 		_motion = Vector3.ZERO
 		_forward_speed = 0.0
+	var sweep_start := global_position
+	var water_guard := not _dev_flying and _has_vehicle_water_policy()
+	var started_dry := true
+	if water_guard:
+		started_dry = world_map.vehicle_path_dry(sweep_start,sweep_start)
+		var move_step := _motion*dt
+		var dry_step: bool = world_map.vehicle_path_dry(sweep_start,sweep_start+move_step)
+		# At rest a real 60 Hz reverse step can be smaller than the bank
+		# sampler's depth epsilon. Confirm its direction over only 18 cm, never
+		# advance that extra distance or allow a deeper continuing path.
+		if not dry_step and not started_dry and not aerial_motion and move_step.length_squared()>0.0000000001 \
+				and move_step.length_squared()<0.0324:
+			dry_step = world_map.vehicle_path_dry(sweep_start,sweep_start+move_step.normalized()*0.18)
+		if not dry_step:
+			_motion = Vector3.ZERO
+			_forward_speed = 0.0
+			next_ready = false
+		elif started_dry and is_on_floor() and not aerial_motion and _motion.length_squared()>0.25:
+			if not world_map.vehicle_path_dry(sweep_start,sweep_start+_motion*WATER_BRAKE_LOOKAHEAD_S):
+				_forward_speed = move_toward(_forward_speed,0.0,WATER_COAST_BRAKE_MPS2*dt)
+				_motion = _motion.move_toward(Vector3.ZERO,WATER_COAST_BRAKE_MPS2*dt)
+	var ordinary_floor := not aerial_motion and RideSurface.has_ordinary_road_contact(self)
 	var takeoff := 0.0
-	if next_ready and not aerial_motion and _crest_release_remaining <= 0.0 and not handbrake and not opposing and is_on_floor():
+	if next_ready and not aerial_motion and not ordinary_floor and _crest_release_remaining <= 0.0 and not handbrake and not opposing and is_on_floor():
 		# Another ready check for the exact measured path we would carry through the air.
 		if world_map.ready_for_motion(global_position+ballistic_planar*horizon):
 			var lead := BIKE_CREST_LEAD_M if motorcycle else SEDAN_CREST_LEAD_M
@@ -629,8 +715,35 @@ func _physics_process(dt: float) -> void:
 	else:
 		var descent_cap := DEV_LANDING_MAX_SPEED if _dev_landing else 45.0
 		var gravity := DEV_LANDING_GRAVITY if _dev_landing else ROAD_GRAVITY
-		velocity.y = maxf(-descent_cap,velocity.y-gravity*dt)
+		# Road contact can project planar motion up real gradients without
+		# carrying a separately accumulated upward impulse from a pavement seam.
+		var normal_vertical := minf(velocity.y,0.0) if ordinary_floor else velocity.y
+		velocity.y = maxf(-descent_cap,normal_vertical-gravity*dt)
 	move_and_slide()
+	if ordinary_floor and not is_on_floor() and next_ready and _crest_release_remaining <= 0.0:
+		if RideSurface.can_reseat_ordinary_road(self,sweep_start,PAVED_RESEAT_GAP_M):
+			var previous_snap := floor_snap_length
+			floor_snap_length = minf(previous_snap,PAVED_RESEAT_GAP_M)
+			apply_floor_snap()
+			floor_snap_length = previous_snap
+	if water_guard:
+		var ended_dry: bool = world_map.vehicle_path_dry(global_position,global_position)
+		if ended_dry:
+			_submerged_for = 0.0
+			if is_on_floor() and not _dev_landing and not _crest_airborne:
+				_last_dry_pose = global_transform
+				_has_last_dry_pose = true
+		else:
+			_submerged_for += dt
+			if started_dry:
+				# Track genuine vertical water entry too, not just the sweep.
+				# Clear propulsion once; later permitted retreat is retained.
+				_forward_speed = 0.0
+				_motion = Vector3.ZERO
+				velocity.x = 0.0
+				velocity.z = 0.0
+	else:
+		_submerged_for = 0.0
 	if _crest_release_remaining > 0.0:
 		if not is_on_floor():
 			# The capsule truly left the ground. Capture this frame's resolved
@@ -793,6 +906,8 @@ func _cross_road_join(dt: float) -> bool:
 		return false
 	var lift := Vector3.UP * 0.33
 	var step := _motion.limit_length(25.0) * dt
+	if _has_vehicle_water_policy() and not world_map.vehicle_path_dry(global_position,global_position+step):
+		return false
 	var raised := global_transform
 	raised.origin += lift
 	if test_move(global_transform, lift) or test_move(raised, step):

@@ -75,14 +75,20 @@ While mounted in Dev Mode, **Space** toggles flight, **R/F** changes altitude,
 and **Shift** boosts. Turn off flight to land, or leave Dev Mode to return to
 ordinary driving. In normal play **Space** remains the handbrake.
 
-Both ground vehicles can launch from a crest when speed and actual tire
-support allow it. They keep planar momentum and fall at 9.81 m/s² until
-recontact; no normal-play jump key or midair forward thrust. For the shipped
-test, start near **State Street × Allen Street**, take the southwest-bound Allen
-carriageway along the south side of I-490 toward the west connection, and keep
-cruise off in-game. Both vehicles stayed grounded at about 25 MPH. In the
-validated faster runs the sedan left the pavement around 62 MPH and the bike
-around 72 MPH; those are observations on that crest, not universal thresholds.
+Ordinary paved roads keep the sedan and motorcycle on the road, including
+crests on Allen Street and I-490. A real gap still lets the vehicle fall; the
+controller does not invent a deck or pull the vehicle onto another level.
+Natural off-road crests and intentionally authored jumps can launch a vehicle
+when speed and real contact allow it. Give a paved jump its own collision body
+in the `rochester_jump_surface` group; never mark a whole ordinary road or tile.
+Launches keep their horizontal momentum and fall at 9.81 m/s². There is no
+normal-play jump button or midair forward thrust.
+
+Deep water stops propulsion. Back toward the shallower bank if possible.
+If you're stopped in deep water, **E** can return you and the vehicle to a
+recent, nearby dry position if one is available, then dismount where there is
+dry ground. This recovery is explicit and does not interrupt a bridge crossing
+or a live jump.
 
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL

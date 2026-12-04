@@ -1,4 +1,4 @@
-## No authored test track: drives the existing scene's Allen Street deck on ordinary input.
+## No authored test track: traverses actual Allen Street and legacy I-490 collision.
 extends "res://tools/verify_festquest_rochester.gd"
 
 # Packed NYS Streets road source 437630243, northeast to southwest within one named city corridor.
@@ -6,7 +6,6 @@ extends "res://tools/verify_festquest_rochester.gd"
 const APPROACH := Vector2(-223.25,-670.59)
 const END := Vector2(-377.14,-550.89)
 const Surface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
-const REAL_DECK_APPROACH_CREST := Vector2(-310.1,-601.4)
 const MP_CONVERSION := 3600.0/1609.344
 
 func _exercise() -> void:
@@ -32,93 +31,118 @@ func _exercise() -> void:
 	var player := MapContext.instance.player
 	for ride_name: String in ["Sedan","Motorcycle"]:
 		var ride := map.get_node(ride_name) as CharacterBody3D
-		await _run_allen(map,player,ride,11.0,false)
-		await _run_allen(map,player,ride,35.0,true)
+		await _run_allen(map,player,ride,11.0)
+		await _run_allen(map,player,ride,35.0)
+		await _run_i490_spike(map,player,ride)
 	tree.quit(0 if _fail==0 else 1)
 
 
-func _run_allen(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
-		target_mps: float, expect_air: bool) -> void:
-	var bearing := APPROACH.direction_to(END)
-	var from := APPROACH+bearing*13.0
-	var height: float = map._deck_height(from,0.0,"Allen Street")
+func _stage_on_road(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
+		start: Vector2, bearing: Vector2, route: String, grade: float) -> bool:
+	var height: float = map._deck_height(start,grade,route)
 	ride.release_driver(false)
-	ride.global_position = Vector3(from.x,height+0.23,from.y)
+	ride.global_position = Vector3(start.x,height+0.23,start.y)
 	ride.rotation.y = atan2(-bearing.x,-bearing.y)
 	player.global_position = ride.global_position+ride.global_basis.x*1.7+Vector3.UP*0.9
 	for i in 64:
 		await get_tree().physics_frame
 	player.global_position = ride.global_position+ride.global_basis.x*1.7+Vector3.UP*0.9
 	var named: String = map.route_at(ride.global_position)
-	if named!="Allen Street" or not ride.try_enter(player):
-		_check("%s stages on the real Allen Street road (matched %s)" % [ride.name,named],false)
-		return
+	if named!=route or not ride.try_enter(player):
+		_check("%s stages on real %s pavement (matched %s)" % [ride.name,route,named],false)
+		return false
 	map._occupied = ride
+	return true
+
+
+func _run_allen(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D, target_mps: float) -> void:
+	var parked := ride.global_transform
+	var bearing := APPROACH.direction_to(END)
+	var from := APPROACH+bearing*13.0
+	if not await _stage_on_road(map,player,ride,from,bearing,"Allen Street",0.0):
+		ride.global_transform = parked
+		return
 	Input.action_press("move_forward",target_mps/float(ride.top_speed))
-	var airborne := 0
-	var grounded_near := 0
-	var position_first := Vector2.ZERO
-	var air_before := false
-	var launches := 0
-	var max_gap := 0.0
-	var last_floor_grade := 0.0
-	var launch_grade := 0.0
-	var mapped_crest_launch_mph := 0.0
-	var mapped_crest_uphill_pct := 0.0
-	var mapped_crest_vy := 0.0
-	var launch_speed := 0.0
-	var launch_vy := 0.0
-	var fastest := 0.0
-	var landing_seen := false
-	var distance := 0.0
-	var last_site := Vector2.ZERO
-	for i in 1100:
-		await get_tree().physics_frame
-		var here := Vector2(ride.global_position.x,ride.global_position.z)
-		distance = (here-from).dot(bearing)
-		last_site = here
-		var v := ride.get_real_velocity()
-		fastest = maxf(fastest,Vector2(v.x,v.z).length()*MP_CONVERSION)
-		if here.distance_to(REAL_DECK_APPROACH_CREST)<14.0 and ride.is_on_floor():
-			grounded_near+=1
-		if ride.is_on_floor():
-			var normal := ride.get_floor_normal()
-			last_floor_grade = -normal.dot(Vector3(bearing.x,0,bearing.y))/maxf(normal.y,0.66)
-		var air_now: bool = ride._crest_airborne and not ride.is_on_floor()
-		if air_now:
-			airborne+=1
-			var hit := Surface.below(ride,ride.global_position-Vector3.UP*0.18,0.25,5.0)
-			if not hit.is_empty() and hit.collider.is_in_group("rochester_road_surface"):
-				max_gap = maxf(max_gap,ride.global_position.y-0.18-float(hit.position.y))
-			if not air_before:
-				launches+=1
-				if launches == 1:
-					position_first = here
-					launch_speed = Vector2(v.x,v.z).length()*MP_CONVERSION
-					launch_vy = ride.velocity.y
-					launch_grade = last_floor_grade
-				if here.distance_to(REAL_DECK_APPROACH_CREST)<11.0:
-					var at_crest := Vector2(v.x,v.z).length()*MP_CONVERSION
-					if at_crest>mapped_crest_launch_mph:
-						mapped_crest_launch_mph=at_crest
-						mapped_crest_uphill_pct=last_floor_grade*100.0
-						mapped_crest_vy=ride.velocity.y
-		if airborne>0 and ride.is_on_floor() and not ride._crest_airborne and air_before:
-			landing_seen = true
-		air_before = air_now
-		if distance>=170.0:
-			break
+	var result := await _sample_travel(ride,from,bearing,167.0,1100)
 	Input.action_release("move_forward")
-	var description := "%s real Allen Street %.0f MPH trial (%.1f m to %s, peak %.1f MPH, %d launches/%d air ticks, first %s / %.1f MPH / %.2f m/s up from %.1f%% grade, %.2f m gap, %d grounded near crest)" % [
-		ride.name,target_mps*MP_CONVERSION,distance,last_site,fastest,launches,airborne,position_first,launch_speed,
-		launch_vy,launch_grade*100.0,max_gap,grounded_near]
-	if expect_air:
-		description += " measured crest: %.1f MPH / %.2f m/s up / %.1f%% actual grade" % [
-			mapped_crest_launch_mph,mapped_crest_vy,mapped_crest_uphill_pct]
-		_check(description,airborne>=5 and landing_seen and distance>162.0
-			and mapped_crest_launch_mph>45.0 and mapped_crest_vy>0.55
-			and mapped_crest_uphill_pct>2.0 and max_gap>0.16)
-	else:
-		_check(description,distance>160.0 and grounded_near>=10 and airborne==0)
+	var title := "%s real Allen Street %.0f MPH trial (%.1fm; peak %.1f MPH; %d unsupported ticks, longest %d; %.2fm sampled gap)" % [
+		ride.name,target_mps*MP_CONVERSION,result.length,result.peak,result.air,result.longest,result.gap]
+	_check(title,result.length>162.0 and result.peak >= (47.0 if target_mps>20.0 else 22.0)
+		and not result.launch and result.longest<=3 and result.gap<0.48)
 	ride.release_driver(false)
 	map._occupied = null
+	# The next trial is not a standing traffic collision test.
+	ride.global_transform = parked
+
+
+func _run_i490_spike(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D) -> void:
+	var parked := ride.global_transform
+	# NYS Streets ID 442396633 contains a previously abrupt vertical change
+	# near (78,177). Travel west on this existing deck before the adjacent seam.
+	var a := Vector2(99.26,182.91)
+	var b := Vector2(20.20,162.76)
+	var bearing := a.direction_to(b)
+	var from := a+3.0*bearing
+	if not await _stage_on_road(map,player,ride,from,bearing,"I-490",0.626):
+		ride.global_transform = parked
+		return
+	# Initial horizontal energy is seeded to represent a long run-up. There
+	# is no upward seed, automation flight or altered road surface.
+	var heading := Vector3(bearing.x,0,bearing.y)
+	var speed: float = ride.top_speed
+	var v := heading*speed
+	ride._forward_speed = speed
+	ride._motion = v
+	ride.velocity = v
+	Input.action_press("move_forward")
+	# This benchmark brackets the suspected crest, not the unrelated narrow
+	# neighboring junction; the broad suite exercises the full ramp route.
+	var crest_station := (Vector2(78.0,177.5)-from).dot(bearing)
+	var result := await _sample_travel(ride,from,bearing,57.0,160,crest_station)
+	Input.action_release("move_forward")
+	var title := "%s real I-490 source 442396633 at speed (%.1fm; %.1f MPH minimum at the crest, peak %.1f MPH; %d unsupported ticks, longest %d; %.2fm sampled gap)" % [
+		ride.name,result.length,result.focus_min,result.peak,result.air,result.longest,result.gap]
+	_check(title,result.length>55.0 and result.focus_samples>3 and result.focus_min>speed*MP_CONVERSION*0.91
+		and not result.launch and result.longest<=3 and result.gap<0.48)
+	ride.release_driver(false)
+	map._occupied = null
+	ride.global_transform = parked
+
+
+func _sample_travel(ride: CharacterBody3D, origin: Vector2, bearing: Vector2, quota: float,
+		budget: int, focus_station: float = INF) -> Dictionary:
+	var air := 0
+	var current_air := 0
+	var longest := 0
+	var peak := 0.0
+	var focus_min := INF
+	var focus_samples := 0
+	var gap := 0.0
+	var travel := 0.0
+	var launch := false
+	for tick in budget:
+		await get_tree().physics_frame
+		var here := Vector2(ride.global_position.x,ride.global_position.z)
+		travel = (here-origin).dot(bearing)
+		if travel>=quota:
+			break
+		if travel<5.0:
+			continue
+		var v := ride.get_real_velocity()
+		var mph := Vector2(v.x,v.z).length()*MP_CONVERSION
+		peak = maxf(peak,mph)
+		if absf(travel-focus_station)<5.0:
+			focus_samples+=1
+			focus_min=minf(focus_min,mph)
+		launch = launch or ride._crest_airborne or ride._crest_release_remaining>0.0
+		if ride.is_on_floor():
+			current_air=0
+		else:
+			air+=1
+			current_air+=1
+			longest=maxi(longest,current_air)
+			var hit := Surface.below(ride,ride.global_position-Vector3.UP*0.18,0.15,1.0)
+			if not hit.is_empty() and Surface.is_ordinary_road(hit.collider as Node):
+				gap=maxf(gap,ride.global_position.y-0.18-float(hit.position.y))
+	return {"length":travel,"peak":peak,"gap":gap,"air":air,"longest":longest,"launch":launch,
+		"focus_min":focus_min,"focus_samples":focus_samples}
