@@ -60,6 +60,9 @@ const SHADOW_LABELS: Array[String] = ["Off", "Low", "High"]
 ## shipped default; Conservative is the low-end fallback, High the smoothest.
 const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High"]
 
+## Pavement lighting range and optional Rochester-only post effects.
+const ROCHESTER_RENDER_LABELS: Array[String] = ["Performance", "Balanced", "High"]
+
 ## Ocean water quality tiers (index into these labels). Low = the tuned 1-draw-call plane + cheap shader
 ## FX only (foam churn, depth murk, sun sparkle). Mid adds a planar reflection + finer ripple detail.
 ## High adds a denser plane + foam-spray particles. Consumed by OceanRenderer / the ocean shader.
@@ -90,6 +93,7 @@ const QUALITY_PRESET_LABELS: Array[String] = ["Low", "Medium", "High"]
 const PRESETS: Array[Dictionary] = [
 	{  # 0 = Low
 		&"water_quality": 0,
+		&"rochester_rendering": 0,
 		&"clouds": true,
 		&"volumetric_clouds": false,
 		&"weather": false,
@@ -103,6 +107,7 @@ const PRESETS: Array[Dictionary] = [
 	},
 	{  # 1 = Medium
 		&"water_quality": 1,
+		&"rochester_rendering": 1,
 		&"clouds": true,
 		&"volumetric_clouds": false,
 		&"weather": true,
@@ -116,6 +121,7 @@ const PRESETS: Array[Dictionary] = [
 	},
 	{  # 2 = High
 		&"water_quality": 2,
+		&"rochester_rendering": 2,
 		&"clouds": true,
 		&"volumetric_clouds": true,
 		&"weather": true,
@@ -148,6 +154,7 @@ const DEFAULTS: Dictionary = {
 	"object_shadows": false,
 	"terrain_density": 1,    # Balanced
 	"water_quality": 1,      # Mid
+	"rochester_rendering": 1, # scoped Rochester post and lighting tier
 	"glow": true,            # bloom/glow pass (Low preset drops it for the cheapest fill-rate)
 	"felling_fidelity": 1,   # High — keep the curved trunks (the shipped look), better colliders
 	"worker_threads": 0,     # Auto — scale the JobSystem pool with the CPU
@@ -158,7 +165,7 @@ const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"ui_scale", &"render_distance", &"preload_radius",
 	&"worker_threads",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
-	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
+	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality", &"rochester_rendering",
 	&"glow", &"felling_fidelity",
 ]
 
@@ -177,6 +184,7 @@ const LABELS: Dictionary = {
 	&"object_shadows": "Object Shadows",
 	&"terrain_density": "Terrain Density",
 	&"water_quality": "Water Quality",
+	&"rochester_rendering": "Rochester Rendering",
 	&"glow": "Glow / Bloom",
 	&"felling_fidelity": "Tree Felling Physics",
 	&"worker_threads": "Worker Threads",
@@ -301,6 +309,9 @@ func terrain_density() -> int:
 func water_quality() -> int:
 	return clampi(int(get_value(&"water_quality")), 0, WATER_QUALITY_LABELS.size() - 1)
 
+func rochester_rendering() -> int:
+	return clampi(int(get_value(&"rochester_rendering")),0,ROCHESTER_RENDER_LABELS.size()-1)
+
 ## Tree-felling physics fidelity tier (0 = Low, 1 = High). See FELLING_LABELS.
 func felling_fidelity() -> int:
 	return clampi(int(get_value(&"felling_fidelity")), 0, FELLING_LABELS.size() - 1)
@@ -367,6 +378,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
 		&"water_quality":
 			set_value(key, (int(get_value(key)) + 1) % WATER_QUALITY_LABELS.size())
+		&"rochester_rendering":
+			set_value(key,(rochester_rendering()+1)%ROCHESTER_RENDER_LABELS.size())
 		&"felling_fidelity":
 			set_value(key, (int(get_value(key)) + 1) % FELLING_LABELS.size())
 		&"worker_threads":
@@ -442,6 +455,8 @@ func display_value(key: StringName) -> String:
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
 		&"water_quality":
 			return WATER_QUALITY_LABELS[water_quality()]
+		&"rochester_rendering":
+			return ROCHESTER_RENDER_LABELS[rochester_rendering()]
 		&"felling_fidelity":
 			return FELLING_LABELS[felling_fidelity()]
 		&"worker_threads":

@@ -27,6 +27,17 @@ func _run() -> void:
 		profile.apply(2)
 		profile.restore()
 		_check(viewport.msaa_3d==Viewport.MSAA_DISABLED and not env.ssao_enabled and not env.ssil_enabled,renderer+" restoration on map exit")
+	var scratch:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	if scratch.is_empty() or not OS.get_user_data_dir().begins_with(scratch+"/"):
+		_check(false,"preset test requires isolated FQ_CONTRACT_USER_ROOT and XDG directories")
+	else:
+		var video:=root.get_node("VideoSettings")
+		for tier:int in range(3):
+			video.apply_preset(tier)
+			_check(video.rochester_rendering()==tier,"master preset sets Rochester tier %d"%tier)
+		video.cycle(&"rochester_rendering")
+		_check(video.rochester_rendering()==0 and video.display_value(&"rochester_rendering")=="Performance",
+			"Rochester setting wraps and provides a readable label")
 	quit(1 if _failures else 0)
 
 

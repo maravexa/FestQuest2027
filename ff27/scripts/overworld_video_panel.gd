@@ -165,6 +165,10 @@ func _build_row(key: StringName) -> HBoxContainer:
 
 	var value_button := Button.new()
 	value_button.text = VideoSettings.display_value(key)
+	if key==&"rochester_rendering":
+		value_button.tooltip_text="Rochester only. High adds smoother geometry edges and contact shading. Forward+ at launch adds indirect light and filmic grading."
+	elif key==&"terrain_density":
+		value_button.tooltip_text="Rochester uses this setting when you re-enter the map. Driving surfaces use the same settings-independent road heights."
 	value_button.clip_text = true
 	MenuStyle.style_menu_button(value_button, 15, 190, 38)
 	value_button.size_flags_horizontal = Control.SIZE_SHRINK_END
