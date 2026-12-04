@@ -43,6 +43,13 @@ by JaronKBragg7337, released under [CC0 1.0 Universal](https://creativecommons.o
 The project ships an [adapted GLB and source record](ff27/assets/vehicles/rochester_sedan/SOURCE.md),
 not a Dodge Challenger asset.
 
+### Rochester ground and sidewalk surfaces
+
+[Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02),
+[Leafy Grass](https://polyhaven.com/a/leafy_grass), and [Dirt](https://polyhaven.com/a/dirt)
+by Charlotte Baglioni / Poly Haven, [CC0 1.0](https://polyhaven.com/license).
+See the [surface source record](ff27/assets/rochester_surfaces/SOURCES.md) for the shipped adaptations.
+
 ---
 
 ## Audio — all CC0 1.0, by policy

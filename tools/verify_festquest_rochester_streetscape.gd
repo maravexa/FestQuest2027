@@ -34,6 +34,21 @@ func _exercise() -> void:
 	var curb: MeshInstance3D = cell.get_node("RochesterCurbs")
 	_check("curbs have physical-looking vertical depth but no blocking wall collider",
 		curb.mesh.get_aabb().size.y > 0.26 and curb.get_child_count() == 0)
+	var sidewalk_mat: StandardMaterial3D = cell.get_node("RochesterSidewalk").material_override
+	var shoulder: StandardMaterial3D = cell.get_node("RochesterSidewalkShoulder").material_override
+	var terrain: ShaderMaterial = cell.get_node("RochesterGround").material_override
+	var grass: Texture2D = terrain.get_shader_parameter("grass_color")
+	var soil: Texture2D = terrain.get_shader_parameter("dirt_color")
+	var concrete := sidewalk_mat.albedo_texture
+	_check("walks and curbs use one world-aligned concrete scan; graded shoulders use the terrain soil scan",
+		sidewalk_mat.uv1_world_triplanar and shoulder.uv1_world_triplanar
+		and curb.material_override.albedo_texture == concrete and shoulder.albedo_texture == soil)
+	_check("resident ground and skirt share the grass/soil material; far terrain stays untextured",
+		terrain == cell.get_node("RochesterTerrainSkirt").material_override
+		and map.get_node("RochesterDistantTerrain").get_child(0).material_override != terrain)
+	for texture: Texture2D in [concrete, grass, soil]:
+		_check("1024-square texture has GPU mipmaps: " + texture.resource_path.get_file(),
+			texture.get_size() == Vector2(1024,1024) and texture.get_image().has_mipmaps())
 	var walk: StaticBody3D = cell.get_node("RochesterSidewalkCollider")
 	var top: ConcavePolygonShape3D = walk.get_child(0).shape
 	var contact_count: int = baked.walks.size()+baked.shoulders.size()

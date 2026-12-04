@@ -333,6 +333,9 @@ func _build_licenses_panel() -> Control:
 			"USGS 3DEP elevation data (public domain) and NYS ITS Streets centerlines (CC0 1.0). " +
 			"The game resamples the terrain and interprets the roads with estimated bridge decks. " +
 			"Buildings and district boundaries are authored approximations."})
+		notices.append({"title": "Rochester surfaces — full FestQuest only", "body":
+			"Concrete Pavement 02, Leafy Grass and Dirt by Charlotte Baglioni / Poly Haven (CC0 1.0). " +
+			"Source: https://polyhaven.com/license"})
 	for notice: Dictionary in notices:
 		var box: VBoxContainer = VBoxContainer.new()
 		box.add_theme_constant_override("separation", 4)

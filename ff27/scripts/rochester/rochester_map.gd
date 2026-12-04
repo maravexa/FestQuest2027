@@ -10,6 +10,10 @@ const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junc
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
+const NearTerrain = preload("res://ff27/scripts/rochester/rochester_ground.gdshader")
+const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.webp")
+const DirtColor = preload("res://ff27/assets/rochester_surfaces/dirt.webp")
+const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/concrete_pavement_02.webp")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
@@ -63,7 +67,10 @@ var _queue: Array[Vector2i] = []
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
 var _travel_pending := false
-var _ground_material: StandardMaterial3D
+var _ground_material: ShaderMaterial
+var _sidewalk_material: StandardMaterial3D
+var _curb_material: StandardMaterial3D
+var _soil_shoulder_material: StandardMaterial3D
 var _grade: RefCounted
 var _ground_cover: Image
 var _ground_cover_texture: ImageTexture
@@ -98,7 +105,13 @@ func _ready() -> void:
 		return
 	_roads = data.roads
 	_posted_limits.load_for_pack(packed)
-	_ground_material = _material(Color(0.25, 0.32, 0.22), true)
+	_ground_material = ShaderMaterial.new()
+	_ground_material.shader = NearTerrain
+	_ground_material.set_shader_parameter("grass_color", GrassColor)
+	_ground_material.set_shader_parameter("dirt_color", DirtColor)
+	_sidewalk_material = _projected_surface(ConcreteColor, 1.8, Color(0.88, 0.90, 0.93))
+	_curb_material = _projected_surface(ConcreteColor, 1.8, Color(0.72, 0.74, 0.76))
+	_soil_shoulder_material = _projected_surface(DirtColor, 2.0, Color(0.90, 0.91, 0.86))
 	_road_material = _material(Color(0.19, 0.21, 0.23))
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
 	_mark_material = _material(Color(0.88, 0.83, 0.57))
@@ -774,11 +787,11 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 	var shift := Vector3(origin.x,0,origin.y)
 	var contacts := PackedVector3Array()
 	for part in [
-		["walks","RochesterSidewalk",Color(0.48,0.51,0.53),true],
-		["curbs","RochesterCurbs",Color(0.71,0.73,0.73),false],
-		["shoulders","RochesterSidewalkShoulder",Color(0.32,0.36,0.33),true],
-		["scoring","RochesterSidewalkJoints",Color(0.38,0.41,0.42),false],
-		["crossings","RochesterCrosswalks",Color(0.88,0.87,0.77),false]
+		["walks","RochesterSidewalk",_sidewalk_material,true],
+		["curbs","RochesterCurbs",_curb_material,false],
+		["shoulders","RochesterSidewalkShoulder",_soil_shoulder_material,true],
+		["scoring","RochesterSidewalkJoints",_material(Color(0.41,0.40,0.37)),false],
+		["crossings","RochesterCrosswalks",_material(Color(0.88,0.87,0.77)),false]
 	]:
 		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
 		if faces.is_empty():
@@ -791,7 +804,7 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 				contacts.append(vertex-shift)
 		tool.generate_normals()
 		tool.index()
-		_add_mesh(root,tool.commit(),_material(part[2]),false).name = part[1]
+		_add_mesh(root,tool.commit(),part[2],false).name = part[1]
 	if not contacts.is_empty():
 		var body := StaticBody3D.new()
 		body.name = "RochesterSidewalkCollider"
@@ -973,6 +986,16 @@ func _material(color: Color, vertex_color: bool = false) -> StandardMaterial3D:
 	mat.vertex_color_use_as_albedo = vertex_color
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
+	return mat
+
+
+func _projected_surface(texture: Texture2D, repeat_m: float, tint: Color) -> StandardMaterial3D:
+	var mat := _material(tint)
+	mat.albedo_texture = texture
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE / repeat_m
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 
 

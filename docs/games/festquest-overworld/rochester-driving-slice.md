@@ -10,22 +10,26 @@ Walk beside either vehicle and press **E**. Use **W/A/S/D** for throttle, steeri
 handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
 named eastbound ramp, or explore the cross-town road geometry. These are prototype vehicles,
 not simulations of suspension, transmissions, or motorcycle balance. Scroll the wheel
-to ease the occupied chase camera in and out. The HUD uses measured planar travel for its prominent **MPH** readout and a modest
-speed-sensitive field of view without changing vehicle performance. The separate
+to ease the occupied chase camera in and out. The **bottom-right** card shows measured
+planar speed in **MPH**; chase view also uses a modest speed-sensitive field of view
+without changing vehicle performance. The separate
 **Map Limit** field is informational game data: it shows a posted value only for a
 matched segment from the map snapshot, **Unknown** on unreviewed or ambiguous mapped
 roads, and **Off road** where no mapped road surface matches. It does not enforce
 limits, add fines, or represent live or legal navigation guidance.
-Each occupied vehicle casts one forward light on the road.
+The occupied sedan casts two forward beams; the motorcycle casts one. Both have a
+dim red rear light that brightens while braking and dims again when the brake releases.
 
 In the starter car, press **V** (the remappable **Cycle Camera View** action) to
 switch between chase and the left-seat cockpit view. Scroll in chase view to zoom;
-switching back restores your previous chase zoom. Both cameras use the same driving
-physics and speedometer. The starter car uses the [CC0 Spectral GT RS](https://github.com/JaronKBragg7337/spectral-gt-rs),
+switching back restores your previous chase zoom. Move the mouse in either view:
+chase orbits the vehicle, and cockpit look turns your head while leaving the seat in place.
+Looking around does not steer. Both cameras use the same driving physics and speedometer. The starter car uses the [CC0 Spectral GT RS](https://github.com/JaronKBragg7337/spectral-gt-rs),
 with a working windshield view; it is a fictional sports car, not a Challenger.
 The motorcycle retains its chase camera.
 
-The top-left district strip and minimap sit below the full vitals stack and update in play. Use **M** for the larger **Rochester World Map**,
+The minimap sits at **top right**; the district stays below the top-left vitals.
+Use **M** for the larger **Rochester World Map**,
 then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** closes it.
 Gameplay pauses only while this map is open. The nearby street remains a separate
 top-of-screen label and distinguishes stacked road decks by elevation.
@@ -53,9 +57,11 @@ mini-game launcher. The apartment remains usable from the dedicated FestQuest ti
 The default West Main/Fitzhugh playtest is one bounded, four-approach streetscape:
 smooth approaches, tapered edges, raised walkable sidewalks, painted crossings,
 a street-name sign, and three night streetlights. The existing overpass pilot
-reuses those same three light nodes when you're near it. Asphalt and sidewalks
-use separate collision; the general highway and city-road mesh still uses the
-older geometry outside the pilot.
+reuses those same three light nodes when you're near it. Their stronger light
+pools visibly reach pavement and sidewalks rather than merely glowing at the fixture.
+Sidewalks and curbs use CC0 concrete, and the resident terrain blends real grass
+and dirt scans. Texture detail fades with distance without changing collisions.
+The general highway and city-road mesh still uses the older geometry outside the pilot.
 
 Known zones inform the template palette, not exact reconstructions:
 [official zoning](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/zoning-map)
@@ -70,7 +76,9 @@ street-facing entries use an adapted [CC0 Poly Haven model](https://polyhaven.co
 Each pilot lot is validated by its entire transformed footprint against roads,
 sidewalk allowance, neighboring tiles, and reserved landmarks. The tile owns the
 batched visuals and the matching solid shell collision. Structural shadow
-casting follows video settings. Outside those pilots, generic city blocks use
+casting follows video settings. Detailed windows get steady warm-white, cool-white
+and occasional RGB panes at dusk and night without one light per window. Outside
+those pilots, generic city blocks use
 the same whole-footprint street clearance and solid shells, but remain simple
 non-shadowing stand-ins. The separately authored Times Square Building
 uses its Art Deco setbacks and four-fin skyline silhouette as landmarks, based on
@@ -105,8 +113,9 @@ defines its separate `SPEED` field as average travel speed; the game does not tr
 The projected extent is 18.432 × 12.288 km in NAD83 / UTM 18N (EPSG:26918), centered
 on easting 287550 and northing 4781100. The runtime subtracts the origin and uses
 X east, Y elevation in meters, and −Z north. Placeholder blocks and simplified landmark
-masses are generated in code; real building footprints, textures, and precise dimensions
-were not imported. Game district regions are approximations and do not claim official
+masses are generated in code; real building footprints and precise dimensions
+were not imported. The ground scans are listed in the
+[surface source record](../../../ff27/assets/rochester_surfaces/SOURCES.md). Game district regions are approximations and do not claim official
 boundaries or cover all municipal neighborhoods. The main Genesee bridge and ramps need
 an exterior/visual pass: road z-level tags describe topology, not measured deck elevations.
 No runtime network request is involved.
