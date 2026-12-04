@@ -77,6 +77,13 @@ func _exercise() -> void:
 		Marks._outline("left").has(Vector2(-0.53,0.24)) and Marks._outline("through_right").size()>7
 		and _has_right_tip(Marks._outline("through_right")))
 	var row: Array = map._roads["1,-1"].filter(func(r: Array): return Profiles.south_lanes(r))[0]
+	var sections: Array = map._sample_production_sections(row)
+	var first_width: float = sections.front().width
+	Marks.limit_stripes(row,sections,map._road_topology)
+	_check("existing dashed lane divider is clipped at the authored stop line without changing the road profile",
+		is_equal_approx(sections.front().width,first_width) and sections.front().paint_clearance>0.60
+		and sections.back().paint_clearance<0.45625)
+
 	var width := Layout.inbound_lane_spans(row,false,4.2)[0]
 	var copy := row.duplicate(true)
 	copy[5]=1.0

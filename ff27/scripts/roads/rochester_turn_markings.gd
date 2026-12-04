@@ -44,6 +44,18 @@ static func mount(root: Node3D, rows: Array, cuts: Dictionary, sample_sections: 
 	root.add_child(node)
 
 
+## Preserve the ordinary pavement material and clip its dash mask at the
+## authored stop line. The shader's current physical fade crosses 0.4625.
+## There is no extra draw/shader variant across the rest of the city.
+static func limit_stripes(row: Array, sections: Array, topology: RefCounted) -> void:
+	if sections.size()<2 or not Profiles.south_junction(row,topology):
+		return
+	var approach := _approach(sections,false)
+	for entry: Dictionary in approach.elements:
+		var gate := clampf(0.4625+(float(entry.s)-SOUTH_BAR_M-0.04)/32.0,0.0,1.0)
+		entry.section.paint_clearance = minf(gate,float(entry.section.get("paint_clearance",1.0)))
+
+
 static func plan(rows: Array, cuts: Dictionary, sample_sections: Callable, topology: RefCounted) -> Dictionary:
 	var output := {"faces":PackedVector3Array(),"approaches":[]}
 	for i in rows.size():
