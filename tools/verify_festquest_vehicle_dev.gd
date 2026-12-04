@@ -157,6 +157,8 @@ func _dev_controls(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, 
 	await _frames(10)
 
 	await _key(KEY_SPACE)
+	# The physics_frame signal is emitted before vehicle physics for that tick.
+	await _frames(2)
 	_check(str(ride.name)+" second Space starts a bounded landing",not ride._dev_flying and ride._dev_landing
 		and ride.floor_snap_length > 0.0 and not ride.try_exit())
 	await _frames(180)
@@ -165,11 +167,22 @@ func _dev_controls(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, 
 		await _test_dev_bounds(map,ride,player)
 	else:
 		await _key(KEY_SPACE)
+		# Hover explicitly requires a neutral physics tick before accepting lift.
+		await _frames(2)
+		var lift_origin := ride.global_position.y
 		_send_key(KEY_R,true)
 		await _frames(38)
+		var lift_height := ride.global_position.y-lift_origin
+		_check("Motorcycle is climbing before testing Dev exit (rise=%.3f vy=%.3f armed=%s)" %
+			[lift_height,ride.velocity.y,str(ride._dev_lift_armed)],
+			ride._dev_flying and lift_height > 2.0 and ride.velocity.y > 0.0)
 		await _key(KEY_B)
-		_check("B exits Dev Mode and starts landing despite held lift",
-			not ride._dev_flying and ride._dev_landing and ride.velocity.y <= 0.0 and not build.active)
+		# An input/process frame is not proof the vehicle ran another physics step.
+		await _frames(2)
+		var lift_held := Input.is_action_pressed("fly_up")
+		_check("B exits Dev Mode and starts landing despite held lift (active=%s flying=%s landing=%s vy=%.3f R=%s)" %
+			[str(build.active),str(ride._dev_flying),str(ride._dev_landing),ride.velocity.y,str(lift_held)],
+			not ride._dev_flying and ride._dev_landing and ride.velocity.y <= 0.0 and not build.active and lift_held)
 		_send_key(KEY_R,false)
 		await _frames(150)
 	await _key(KEY_E)
@@ -179,15 +192,18 @@ func _dev_controls(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, 
 
 func _test_dev_bounds(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D) -> void:
 	await _key(KEY_SPACE)
+	await _frames(2)
 	var sd := ride.global_position
 	var surface: float = map.elevation_at(sd.x,sd.z)
 	var ceiling := minf(ride.DEV_FLIGHT_WORLD_CEILING,surface+ride.DEV_FLIGHT_GROUND_CLEARANCE)
 	ride.global_position.y = ceiling-0.22
 	_send_key(KEY_R,true)
 	await _frames(36)
+	var lift_held := Input.is_action_pressed("fly_up")
+	_check("held ascent stops at the real above-terrain ceiling (y=%.4f cap=%.4f vy=%.4f flying=%s armed=%s R=%s)" %
+		[ride.global_position.y,ceiling,ride.velocity.y,str(ride._dev_flying),str(ride._dev_lift_armed),str(lift_held)],
+		ride.global_position.y <= ceiling+0.01 and ride.global_position.y > ceiling-0.19 and ride._dev_flying and lift_held)
 	_send_key(KEY_R,false)
-	_check("held ascent stops at the real above-terrain ceiling",ride.global_position.y <= ceiling+0.01
-		and ride.global_position.y > ceiling-0.19 and ride._dev_flying)
 	# Restage on the real eastern map boundary. From there a boost and
 	# simulated steering input must still honor the loaded bounds gate.
 	var edge := Vector2(9214,2200)
