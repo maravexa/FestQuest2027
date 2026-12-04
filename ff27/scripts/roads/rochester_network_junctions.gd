@@ -84,6 +84,9 @@ func _bake(center: Vector2, level: float, legs: Array) -> void:
 		var hi: Vector3 = one.hi
 		var next: Vector3 = two.lo
 		ring.append(lo)
+		# The approaching deck has two crown bands. Matching both of its port
+		# edges avoids a raster T-junction along an otherwise straight mouth.
+		ring.append((lo+hi)*0.5)
 		ring.append(hi)
 		var a := Vector2(hi.x,hi.z)
 		var b := Vector2(next.x,next.z)
@@ -132,7 +135,10 @@ func _bake(center: Vector2, level: float, legs: Array) -> void:
 		var with_next := SurfaceKit.eligible_walk(port.row) and SurfaceKit.eligible_walk(ports[(i+1)%ports.size()].row)
 		var with_previous := SurfaceKit.eligible_walk(port.row) and SurfaceKit.eligible_walk(ports[posmod(i-1,ports.size())].row)
 		var signs := {1:with_next,-1:with_previous} if last[1] else {-1:with_next,1:with_previous}
-		endpoints[last[0]][last[1]].corners = signs
+		var cut_at_mouth: Dictionary = endpoints[last[0]][last[1]]
+		cut_at_mouth.corners = signs
+		cut_at_mouth.mouth_left = port.hi if last[1] else port.lo
+		cut_at_mouth.mouth_right = port.lo if last[1] else port.hi
 	stats.created+=1
 
 func _walk_to_mouth(first: Dictionary, distance: float) -> Dictionary:

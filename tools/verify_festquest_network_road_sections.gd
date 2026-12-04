@@ -30,6 +30,23 @@ func _initialize()->void:
 			if Vector2(p.center.x,p.center.z).distance_to(Vector2(2150.62,392.96))<1.0:
 				park=true
 	check(park,"Park × Oxford is a real unified intersection")
+	var joined := 0
+	var drifting := 0
+	for row: Array in j.endpoints.keys():
+		var markers: Dictionary = j.endpoints[row]
+		for start: bool in markers:
+			var mark: Dictionary = markers[start]
+			if not mark.has("mouth_left"):
+				continue
+			var span := S.sample(row,net,j,h,Vector2(0,50),{})
+			if span.is_empty():
+				continue
+			var edge: Dictionary = span[0] if start else span[-1]
+			var expected: Vector3 = (mark.mouth_left+mark.mouth_right)*0.5
+			drifting += int(edge.left != mark.mouth_left or edge.right != mark.mouth_right or edge.mid != expected)
+			joined += 1
+	check(joined > 2900 and drifting == 0,
+		"both halves share exact original vertices on %d generic mouths (%d mismatches)" %[joined,drifting])
 	var sk:=0
 	var seen:=0
 	for tile:String in rows:

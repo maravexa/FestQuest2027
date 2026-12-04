@@ -17,8 +17,10 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var dir := a.direction_to(b)
 	var normal := Vector2(-dir.y,dir.x)
 	var net_cuts: Dictionary = network.endpoints.get(row,{})
-	var first := float(net_cuts.get(true,{}).get("t",0.0))
-	var last := float(net_cuts.get(false,{}).get("t",1.0))
+	var entry: Dictionary = net_cuts.get(true,{})
+	var exit: Dictionary = net_cuts.get(false,{})
+	var first := float(entry.get("t",0.0))
+	var last := float(exit.get("t",1.0))
 	if not pilot.is_empty():
 		var t := clampf((pilot.point-a).dot(dir)/length,0.0,1.0)
 		if pilot.from_center:
@@ -86,6 +88,11 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		if (pilot_a and k==0) or (pilot_b and k==n):
 			left=pilot.right if pilot_a else pilot.left
 			right=pilot.left if pilot_a else pilot.right
+			center=(left+right)*0.5
+		elif (k==0 and entry.has("mouth_left")) or (k==n and exit.has("mouth_left")):
+			var exact := entry if k==0 else exit
+			left=exact.mouth_left
+			right=exact.mouth_right
 			center=(left+right)*0.5
 		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,
 			"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
