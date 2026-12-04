@@ -9,17 +9,28 @@ const STEEL := Color(0.62,0.64,0.64)
 const GALVANIZED_TRACK := Color(0.52,0.56,0.58)
 const END_REFLECTOR := Color(0.89,0.67,0.17)
 const STEEL_POST_STEP := 3.81
-# Type 4 has no source material/shape. Use a slim modeled silhouette
-# that leaves a genuine shoulder even at the Exchange beam pinch.
+# Model-scale reference: NYSDOT sheet 606-14 standard (not wide) single slope:
+# 42 in exposed, 24 in base and an 8 in nominal top. The local model starts
+# below the pavement; add the toe seating offset to the exposed height.
+const DECK_SEAT := 0.16
+const CONCRETE_ABOVE_DECK := 42.0 * 0.0254
+const CONCRETE_TOP := DECK_SEAT + CONCRETE_ABOVE_DECK
+const RIGID_HALF_M := 12.0 * 0.0254
+const GENERIC_HALF_M := 9.0 * 0.0254
+const GENERIC_NARROW_HALF_M := 0.15
+# The generic RIS class does not establish device hardware. Use a narrow
+# modeled single slope at the same full visible height where shoulders pinch.
 const SOLID_GENERIC := [
-	Vector2(-0.15,0.00),Vector2(-0.14,0.33),Vector2(-0.09,0.83),
-	Vector2(-0.056,0.96),Vector2(0.056,0.96),Vector2(0.09,0.83),
-	Vector2(0.14,0.33),Vector2(0.15,0.00),
+	Vector2(-GENERIC_HALF_M,0.00),Vector2(-GENERIC_HALF_M,DECK_SEAT),
+	Vector2(-0.1016,CONCRETE_TOP-0.0254),Vector2(-0.0762,CONCRETE_TOP),
+	Vector2(0.0762,CONCRETE_TOP),Vector2(0.1016,CONCRETE_TOP-0.0254),
+	Vector2(GENERIC_HALF_M,DECK_SEAT),Vector2(GENERIC_HALF_M,0.00),
 ]
 const SOLID_RIGID := [
-	Vector2(-0.24,0.00),Vector2(-0.24,0.21),Vector2(-0.15,0.41),
-	Vector2(-0.11,1.02),Vector2(0.11,1.02),Vector2(0.15,0.41),
-	Vector2(0.24,0.21),Vector2(0.24,0.00),
+	Vector2(-RIGID_HALF_M,0.00),Vector2(-RIGID_HALF_M,DECK_SEAT),
+	Vector2(-0.1016,CONCRETE_TOP-0.0254),Vector2(-0.0762,CONCRETE_TOP),
+	Vector2(0.0762,CONCRETE_TOP),Vector2(0.1016,CONCRETE_TOP-0.0254),
+	Vector2(RIGID_HALF_M,DECK_SEAT),Vector2(RIGID_HALF_M,0.00),
 ]
 # Continuous pressed W profile on the lane side, with a closed rear face.
 # Posts and terminal collars use this same mesh/collision instead of one body each.
@@ -31,7 +42,7 @@ const STEEL_BEAM := [
 
 
 static func half_width(kind:int)->float:
-	return 0.12 if kind==6 else 0.15 if kind==4 else 0.24
+	return 0.12 if kind==6 else GENERIC_HALF_M if kind==4 else RIGID_HALF_M
 
 
 static func material()->ShaderMaterial:
@@ -104,8 +115,11 @@ static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color
 	for j in profile.size():
 		var q:Vector2=profile[j]
 		var r:Vector2=profile[(j+1)%profile.size()]
-		var along:Vector3=Vector3(b.p)-Vector3(a.p)
-		var across:Vector3=Vector3(a.n)*(r.x-q.x)+Vector3.UP*(r.y-q.y)
+		var qa:=_point_scale(a,q)
+		var ra:=_point_scale(a,r)
+		var qb:=_point_scale(b,q)
+		var along:Vector3=Vector3(b.p)+Vector3(b.n)*qb.x-Vector3(a.p)-Vector3(a.n)*qa.x
+		var across:Vector3=Vector3(a.n)*(ra.x-qa.x)+Vector3.UP*(ra.y-qa.y)
 		var normal:=along.cross(across).normalized()
 		var expected:Vector3=Vector3(a.n)*(q.y-r.y)+Vector3.UP*(r.x-q.x)
 		if normal.dot(expected)<0.0:
@@ -113,8 +127,6 @@ static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color
 		var tint:=color
 		if color==STEEL and j in [2,4,7]:
 			tint=GALVANIZED_TRACK
-		if color==CONCRETE and j in [0,6]:
-			tint=color.darkened(0.12)
 		var next:=contour+q.distance_to(r)
 		var uv:=PackedVector2Array([Vector2(a.station,contour),Vector2(b.station,contour),
 			Vector2(b.station,next),Vector2(a.station,next)])
@@ -162,7 +174,7 @@ static func _endhead(st:SurfaceTool,f:Dictionary,tangent:Vector3,kind:int,offset
 		# A modeled square rail nose at an inventory transition. It does
 		# not imply NYSDOT recorded this hardware model or end offset.
 		_box(st,p+Vector3.UP*0.56+tangent*0.018,n,tangent,Vector3(0.27,0.34,0.13),STEEL)
-	var elevation:=0.69 if kind==6 else 0.56
+	var elevation:=0.69 if kind==6 else CONCRETE_TOP*0.57
 	var w:=0.084 if kind==6 else 0.075
 	var h:=0.066
 	var base:=p+Vector3.UP*elevation+tangent*(0.084 if kind==6 else 0.002)
@@ -182,8 +194,13 @@ static func _box(st:SurfaceTool,p:Vector3,n:Vector3,d:Vector3,dims:Vector3,tint:
 	_quad(st,v[4],v[5],v[6],v[7],Vector3.UP,tint)
 
 
+static func _point_scale(frame:Dictionary,p:Vector2)->Vector2:
+	return Vector2(p.x*float(frame.get("profile_scale",1.0)),p.y)
+
+
 static func _at(frame:Dictionary,p:Vector2,origin:Vector3)->Vector3:
-	return Vector3(frame.p)+Vector3(frame.n)*p.x+Vector3.UP*p.y-origin
+	var q:=_point_scale(frame,p)
+	return Vector3(frame.p)+Vector3(frame.n)*q.x+Vector3.UP*q.y-origin
 
 
 static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3,tint:Color,

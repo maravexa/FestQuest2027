@@ -65,7 +65,8 @@ func _ready()->void:
 						bad_bands+=1
 				var edge:=Dividers._frame(active[row],row,t)
 				if not edge.is_empty():
-					if Shape.half_width(kind)>float(edge.shoulder)-0.085:
+					var fitted_half:=Shape.half_width(kind)*lerpf(float(a.get("profile_scale",1.0)),float(b.get("profile_scale",1.0)),.5)
+					if fitted_half>float(edge.shoulder)-0.085:
 						bad_shoulders+=1
 					if absf(float(nominal.y)-float(edge.inside.y)+Dividers.BASE_BELOW_DECK)>0.50:
 						bad_grade+=1
@@ -127,6 +128,10 @@ func _ready()->void:
 	check(termini>0,"square endcaps at known positive-to-unprotected inventory transitions")
 	check(exchange_placed.size()==exchange_knots.size(),
 		"narrow generic divider fits the measured Exchange pinch without fake ends (%d/%d)"%[exchange_placed.size(),exchange_knots.size()])
+	check(is_equal_approx(Shape.SOLID_RIGID[2].x*2.0,-0.2032) and
+		is_equal_approx(Shape.half_width(7)*2.0,0.6096) and
+		is_equal_approx(Shape.CONCRETE_TOP-Dividers.BASE_BELOW_DECK,1.0668),
+		"42-inch exposed concrete, 24-inch rigid toe, 8-inch nominal top")
 	var finish:=Shape.material()
 	check(finish.get_shader_parameter("clean_scan") != finish.get_shader_parameter("worn_scan") and
 		float(finish.get_shader_parameter("wear_override"))<0.0,"two shared scans and automatic wear by default")
@@ -155,7 +160,7 @@ func _ready()->void:
 				max_station=maxf(max_station,absf(uvs[i].x))
 			else:
 				steel_vertices+=1
-	check(concrete_vertices>0 and steel_vertices>0 and is_equal_approx(max_texture_height,1.02)
+	check(concrete_vertices>0 and steel_vertices>0 and is_equal_approx(max_texture_height,Shape.CONCRETE_TOP)
 		and max_station>20.0,"only concrete receives metric grain and face-height coordinates")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -167,6 +172,13 @@ func _ready()->void:
 		var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p-n*.5,p+n*.5))
 		check(not hit.is_empty() and hit.collider.is_in_group("rochester_highway_divider") and
 			not hit.collider.is_in_group("rochester_road_surface"),"type %d has a live non-pavement collision: %s"%[kind,sample[kind][3]])
+		if kind!=6:
+			var base:=Vector3(a.p).lerp(b.p,.5)
+			var top_probe:=PhysicsRayQueryParameters3D.create(base+Vector3.UP*2.0,base+Vector3.UP*.95)
+			var top_hit:=get_world_3d().direct_space_state.intersect_ray(top_probe)
+			check(not top_hit.is_empty() and top_hit.collider.is_in_group("rochester_highway_divider") and
+				absf(top_hit.position.y-base.y-Shape.CONCRETE_TOP)<.02,
+				"live concrete collision reaches the full modeled barrier height (kind %d)"%kind)
 		print("DIVIDER_CAPTURE_CANDIDATE kind=",kind," subject=",p," normal=",n," row=",sample[kind][3])
 	get_tree().quit(1 if _failures else 0)
 

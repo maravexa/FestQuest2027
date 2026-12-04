@@ -68,3 +68,12 @@ was reduced to a mipmapped 768 px WebP. World position selects clean, worn and
 heavy-wear appearances; longitudinal grain, vertical runoff and lower road
 spray remain coherent across streamed sections. Steel and reflectors do not
 sample the scans. A shared tile material preserves geometry and collision.
+
+Concrete median dimensions use [NYSDOT sheet 606-14](https://www.dot.ny.gov/main/business-center/engineering/cadd-info/drawings/standard-sheets-us-repository/606-14_01012022.pdf)
+as a game-scale reference: the modeled rigid profile exposes 42 in above the
+adjacent pavement, with a 24 in toe and an 8 in nominal crown (before chamfer).
+RIS generic barriers do not identify physical hardware; they keep the same
+visible height and use a narrower fitted footprint to preserve the shoulder.
+Steel stays on its existing profile. The larger concrete shape drives both
+rendering and collision and is withheld where its protected fit fails; this
+is not a field claim about the barrier installed on any given road.

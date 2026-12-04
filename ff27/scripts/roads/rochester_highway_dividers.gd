@@ -11,7 +11,7 @@ const CELL := 32.0
 const MAX_PAIR := 48.0
 const EPS := 0.000016
 const JOIN_CLEARANCE := 7.5
-const BASE_BELOW_DECK := 0.16
+const BASE_BELOW_DECK := Geometry.DECK_SEAT
 const TYPES := {2:"unprotected",4:"positive_type_unspecified",6:"semi_rigid",7:"rigid"}
 
 var _finish: ShaderMaterial
@@ -268,8 +268,14 @@ static func _fit(row:Array,t:float,fact:Array,direction:Vector2,active:Array,can
 	var axis:=p+outward*side_offset
 	# The inner shoulder also protects the yellow edge stripe from the
 	# wider base; do not use another lane's reported width to "make room".
-	var half:=Geometry.half_width(int(fact[2]))
-	if float(f.shoulder)<half+0.12:
+	var kind:=int(fact[2])
+	var half:=Geometry.half_width(kind)
+	var profile_scale:=1.0
+	if kind==4:
+		var fit_half:=clampf(float(f.shoulder)-0.12,Geometry.GENERIC_NARROW_HALF_M,half)
+		profile_scale=fit_half/half
+		half=fit_half
+	if float(f.shoulder)<half+0.12-0.00001:
 		return {}
 	var grade:=lerpf(row[4],row[5],t)
 	var potential: Array=candidates.get(_cell(p),[])
@@ -343,7 +349,7 @@ static func _fit(row:Array,t:float,fact:Array,direction:Vector2,active:Array,can
 		if axis.distance_to(footprint)<half+0.8:
 			return {}
 	return {"p":Vector3(axis.x,inside.y-BASE_BELOW_DECK,axis.y),"n":Vector3(outward.x,0,outward.y),
-		"station":float(f.station),"t":t}
+		"station":float(f.station),"t":t,"profile_scale":profile_scale}
 
 
 static func _samples(row:Array,cache:Dictionary,callback:Callable)->Array:
