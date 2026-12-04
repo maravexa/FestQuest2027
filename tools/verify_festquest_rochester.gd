@@ -78,10 +78,29 @@ func _exercise() -> void:
 		_check("actual E mounts " + str(ride.name), ride.driver == player and map._occupied == ride and not player.visible)
 		if ride.driver != player:
 			continue
-		_check(str(ride.name) + " has one occupied-only world spotlight",
-			ride.find_children("*","SpotLight3D",true,false).size() == 1 and ride._headlight.visible
-			and ride._headlight.rotation.x < 0 and ride._headlight.spot_range > 25
-			and not ride._headlight.shadow_enabled)
+		var headlights: Array[SpotLight3D] = ride._headlights
+		var expected := 1 if ride.motorcycle else 2
+		var forward_lanes := headlights.all(func(light: SpotLight3D) -> bool:
+			return light.visible and light.position.z < 0.0 and light.rotation.x < 0.0 \
+				and light.spot_range > 45.0 and not light.shadow_enabled)
+		if not ride.motorcycle and headlights.size() == 2:
+			forward_lanes = forward_lanes and headlights[0].position.x < -0.3 and headlights[1].position.x > 0.3
+		_check(str(ride.name)+" has the occupied-only forward headlight layout",
+			headlights.size() == expected and forward_lanes)
+		var tail: SpotLight3D = ride._tail_light
+		var running_energy := tail.light_energy
+		var running_lens: float = ride._tail_lenses[0].emission_energy_multiplier if not ride._tail_lenses.is_empty() else -1.0
+		_check(str(ride.name)+" projects a dim red pool onto the road behind it",
+			tail.visible and tail.position.z > 0.80 and tail.spot_range >= 10.0
+			and (-tail.basis.z).dot(Vector3.BACK) > 0.95 and (-tail.basis.z).y < -0.12
+			and tail.light_color.r > 0.85 and tail.light_color.g < 0.15
+			and running_energy > 0.0 and running_lens > 0.0)
+		Input.action_press("move_backward")
+		for frame in range(6):
+			await tree.physics_frame
+		Input.action_release("move_backward")
+		_check(str(ride.name)+" reverse from rest does not light the brakes",
+			ride._forward_speed < -0.2 and is_equal_approx(tail.light_energy,running_energy))
 		await _test_camera(ride,nav)
 		var from := ride.global_position
 		Input.action_press("move_forward")
@@ -101,15 +120,31 @@ func _exercise() -> void:
 			and ride.road_speed_mph() == mph and readout.actual.text == "%d MPH" % mph
 			and readout.actual.get_theme_font_size("font_size") > readout.limit_value.get_theme_font_size("font_size"))
 		await _test_driving_layout(readout,ride)
+		var speed_before_brake: float = ride._forward_speed
+		Input.action_press("move_backward")
+		for frame in range(3):
+			await tree.physics_frame
+		Input.action_release("move_backward")
+		_check(str(ride.name)+" counter-throttle brake brightens while still rolling forward",
+			ride._forward_speed > 0.0 and ride._forward_speed < speed_before_brake
+			and tail.light_energy > running_energy*2.0)
 		Input.action_press("jump")
 		for i in range(90):
 			await tree.physics_frame
 		Input.action_release("jump")
 		_check("Space handbrake reduces speed", ride.speed_kmh() < peak_speed)
+		_check(str(ride.name)+" handbrake brightens both rear lens and road throw",
+			tail.light_energy > running_energy*2.0 and not ride._tail_lenses.is_empty()
+			and ride._tail_lenses[0].emission_energy_multiplier > running_lens*2.0)
+		for frame in range(2):
+			await tree.physics_frame
+		_check(str(ride.name)+" releasing the brake returns to dim running light",
+			is_equal_approx(tail.light_energy,running_energy))
 		await _action("interact")
 		await tree.process_frame
 		_check("E dismount restores avatar, camera and collision", ride.driver == null and player.visible and player.collision_mask != 0 and player.is_input_enabled())
-		_check("dismount turns off the vehicle light", not ride._headlight.visible)
+		_check("dismount turns off front and rear world lights", not tail.visible
+			and headlights.all(func(light: SpotLight3D) -> bool: return not light.visible))
 		map._update_drive_hud(player)
 		_check("dismount hides the driving readout", not map._drive_readout.visible)
 		if ride.driver == player:
