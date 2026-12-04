@@ -145,6 +145,8 @@ func _resolve_environment() -> void:
 	sun_light = (map_sun if map_sun else _find_child_of_type(get_tree().current_scene, "DirectionalLight3D")) as DirectionalLight3D
 	world_env = (map_env if map_env else _find_child_of_type(get_tree().current_scene, "WorldEnvironment")) as WorldEnvironment
 	_celestials.bind(bool(map.get_meta(&"realistic_celestials", false)) if map else false, sun_light, world_env)
+	if _celestials.active:
+		time_of_day = _celestials.progression_fraction()
 
 	# Sun shadows are off by default (performance budget) but can be enabled for experimentation
 	# from the Video panel's Shadow Quality setting; see _apply_shadow_settings.
@@ -181,6 +183,7 @@ func _on_video_setting_changed(key: StringName) -> void:
 	# where the sky/fog are the interior look).
 	if key == &"volumetric_fog" or key == &"volumetric_clouds" or key == &"clouds" or key == &"glow" or key == &"":
 		if not _interior:
+			_update_sun()
 			_update_environment()
 
 
@@ -264,7 +267,9 @@ func _physics_process(delta: float) -> void:
 	if paused or _interior:
 		return   # interior (dungeon) mode freezes the cycle; torches do the lighting.
 
-	time_of_day = fposmod(time_of_day + delta * time_scale / cycle_duration, 1.0)
+	var days := delta * time_scale / cycle_duration
+	_celestials.advance(days * 86400.0)
+	time_of_day = _celestials.progression_fraction() if _celestials.active else fposmod(time_of_day + days, 1.0)
 
 	_update_sun()
 	_update_environment()
@@ -306,7 +311,11 @@ func toggle_time_paused() -> void:
 func skip_hours(hours: float) -> void:
 	if hours <= 0.0:
 		return
-	_jump_to(time_of_day + hours / HOURS_PER_CYCLE)
+	if _celestials.active:
+		_celestials.advance(hours * 3600.0)
+		_refresh_clock()
+	else:
+		_jump_to(time_of_day + hours / HOURS_PER_CYCLE)
 
 
 ## Jumps forward to a named time of day: &"morning" (the sunrise), &"noon" (mid-day),
@@ -316,7 +325,11 @@ func skip_to_phase(phase: StringName) -> void:
 	if not SKIP_TARGETS.has(phase):
 		push_warning("DayNightCycle: unknown skip target '%s'" % String(phase))
 		return
-	_jump_to(SKIP_TARGETS[phase])
+	if _celestials.active:
+		if _celestials.set_local_fraction(SKIP_TARGETS[phase], true):
+			_refresh_clock()
+	else:
+		_jump_to(SKIP_TARGETS[phase])
 
 
 ## Forces the depth fog on or off (the `clearsky` cheat). Mirrors the KEY_G debug toggle: _update_environment
@@ -334,7 +347,64 @@ func set_fog_enabled(on: bool) -> void:
 ## time_changed is emitted with the new time, so listeners that integrate elapsed time
 ## (vegetation growth) see the skipped span as having passed rather than missing it.
 func _jump_to(target: float) -> void:
-	time_of_day = fposmod(target, 1.0)
+	if _celestials.active:
+		if not _celestials.set_local_fraction(target):
+			return
+	else:
+		time_of_day = fposmod(target, 1.0)
+	_refresh_clock()
+
+
+## Developer/test entry and persisted property; UTC is the gameplay timeline.
+func set_rochester_utc(utc: float) -> bool:
+	if not _celestials.set_utc(utc):
+		return false
+	_refresh_clock()
+	return true
+
+
+func set_rochester_local_datetime(value: String) -> bool:
+	if not _celestials.active or not _celestials.set_local_datetime(value):
+		return false
+	_refresh_clock()
+	return true
+
+
+func rochester_local_datetime() -> Dictionary:
+	return _celestials.local_datetime() if _celestials.has_calendar else {}
+
+
+## Geometric solar elevation in degrees for Rochester fixtures; legacy maps report NAN.
+func rochester_solar_elevation() -> float:
+	if not _celestials.active or _celestials.sample.is_empty():
+		return NAN
+	return rad_to_deg(asin(_celestials.sun_direction.y))
+
+
+func day_night_save_state() -> Dictionary:
+	var state := {"time_of_day": time_of_day, "paused": paused}
+	if _celestials.has_calendar:
+		state["rochester_utc"] = _celestials.utc_seconds
+	return state
+
+
+func restore_day_night_save_state(data: Dictionary, new_game: bool = false) -> void:
+	time_of_day = fposmod(float(data.get("time_of_day",time_of_day)),1.0)
+	paused = bool(data.get("paused",paused))
+	if new_game:
+		_celestials.reset_calendar()
+	else:
+		var saved_utc: Variant = data.get("rochester_utc")
+		if not (saved_utc is float or saved_utc is int) or not _celestials.set_utc(float(saved_utc)):
+			_celestials.restore_legacy_fraction(time_of_day)
+	_refresh_clock()
+
+
+func _refresh_clock() -> void:
+	if _celestials.active:
+		time_of_day = _celestials.progression_fraction()
+	if _interior:
+		return
 	_update_sun()
 	_update_environment()
 	_emit_phase_if_changed()
@@ -372,8 +442,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _update_sun() -> void:
 	_lighting.sun_light = sun_light
-	_lighting.update_sun(time_of_day)
-	_celestials.apply_sun(time_of_day, VideoSettings.shadow_quality())
+	if _celestials.active:
+		_celestials.update_sample()
+		var props: Dictionary = _lighting.profile.sample(_celestials.profile_time())
+		_celestials.apply_sun(props, VideoSettings.shadow_quality(), _volumetric_clouds_active(), _volumetric_fog_active())
+	else:
+		_lighting.update_sun(time_of_day)
 
 func _exit_tree() -> void:
 	_celestials.bind(false, null, null)
@@ -386,12 +460,13 @@ func _apply_static_environment() -> void:
 func _update_environment() -> void:
 	_lighting.sun_light = sun_light
 	_lighting.world_env = world_env
-	_lighting.update_environment(time_of_day, {
+	_lighting.update_environment(_celestials.profile_time() if _celestials.active else time_of_day, {
 		"fog": _fog_enabled, "fog_tint": _zone_fog_tint,
 		"fog_density_scale": _zone_fog_density_scale, "sky_fog_affect": _sky_fog_affect,
 		"haze": _volumetric_fog_active(), "clouds": _volumetric_clouds_active(),
 		"glow": VideoSettings.glow_enabled(),
 	})
+	_celestials.apply_sky()
 
 
 ## Whether the "Volumetric Clouds" look is active: the master Clouds toggle on AND the volumetric
@@ -417,6 +492,8 @@ func _circular_distance(a: float, b: float) -> float:
 
 
 func _get_phase_name() -> String:
+	if _celestials.active:
+		return _celestials.phase_name()
 	var best_name: String = "night"
 	var best_dist: float = 1.0
 	for phase: Dictionary in PHASES:

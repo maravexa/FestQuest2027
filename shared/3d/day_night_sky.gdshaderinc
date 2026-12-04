@@ -32,7 +32,8 @@ uniform vec3 moon_color : source_color = vec3(0.90, 0.93, 1.0);
 uniform float moon_brightness = 1.0;
 uniform float moon_size = 0.03;
 #ifdef ROCHESTER_CELESTIALS
-uniform sampler2D lunar_disk : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D lunar_disk : source_color, filter_linear, repeat_disable;
+uniform float lunar_lit_fraction : hint_range(0.0, 1.0) = 1.0;
 #endif
 
 // ── Stars (night only; DayNightCycle fades star_intensity in as the sun drops) ──
@@ -125,18 +126,35 @@ void sky() {
 		vec3 solar_color = mix(vec3(1.0, 0.98, 0.92), vec3(1.0, 0.48, 0.15), warm);
 		float limb = sqrt(max(0.0, 1.0 - pow(solar_radius / sun_size, 2.0)));
 		col += solar_color * sun_disk * sky_mask * (1.25 + 0.50 * limb);
-		// One linear texture fetch, only around the actual near-side disk.
-		if (md > cos(moon_size * 1.12) && lunar.y > -0.022) {
+		// Actual lunar angular diameter from range. The near-side texture remains
+		// intact, but shade its spherical normals with the Sun-facing terminator.
+		if (md > cos(moon_size * 1.28) && lunar.y > -0.011) {
 			vec3 right = normalize(cross(lunar, vec3(0.0, 1.0, 0.0)));
 			vec3 vertical = cross(right, lunar);
 			vec2 offset = vec2(dot(dir, right), dot(dir, vertical)) / sin(moon_size);
 			float radial = length(offset);
 			vec2 uv = vec2(0.5) + offset * vec2(0.5, -0.5);
-			float edge = 1.0 - smoothstep(0.951, 1.007, radial);
-			float lunar_haze = smoothstep(-0.02, 0.09, lunar.y);
+			float edge = 1.0 - smoothstep(0.939, 1.045, radial);
+			float lunar_haze = smoothstep(-0.004, 0.08, lunar.y);
 			vec3 albedo = textureLod(lunar_disk, uv, 0.0).rgb;
-			vec3 near_side = albedo * vec3(0.94, 0.96, 1.0);
-			col = mix(col, near_side * (0.56 + 0.32 * moon_brightness), edge * sky_mask * lunar_haze);
+			// Horizons gives illuminated fraction. Its phase cosine sets the
+			// component toward the viewer; projected Sun gives the limb angle.
+			float facing = 2.0*lunar_lit_fraction - 1.0;
+			vec2 projected = vec2(dot(solar,right),dot(solar,vertical));
+			vec2 toward_sun = projected / max(0.00001,length(projected));
+			vec3 incident = vec3(toward_sun*sqrt(max(0.0,1.0-facing*facing)),facing);
+			vec3 surface = vec3(offset,sqrt(max(0.0,1.0-dot(offset,offset))));
+			float weighted = dot(incident,surface);
+			float lit_mask = smoothstep(-0.035,0.03,weighted);
+			float sunlit = pow(max(0.0,weighted),0.30);
+			float daylight = smoothstep(-0.075,0.15,solar.y);
+			vec3 near_side = albedo*mix(vec3(0.56,0.58,0.60),vec3(0.75,0.80,0.91),1.0-daylight);
+			float coverage = edge*sky_mask*lunar_haze*lit_mask;
+			// Air in front of the Moon remains luminous in daytime. Add the
+			// surface's reflected light through that column; don't subtract sky
+			// brightness and turn a daylight crescent into a gray silhouette.
+			col = mix(col,near_side*(0.58+0.42*sunlit),coverage*(1.0-daylight));
+			col += near_side*(0.24+0.26*sunlit)*coverage*daylight;
 		}
 	}
 #else

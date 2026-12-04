@@ -496,24 +496,14 @@ func _save_day_night() -> Dictionary:
 	var dn: Node = _find_day_night()
 	if dn == null:
 		return {}
-	return {
-		"time_of_day": dn.time_of_day,
-		"paused": dn.paused,
-	}
+	return dn.day_night_save_state()
 
 
-func _load_day_night(data: Dictionary) -> void:
+func _load_day_night(data: Dictionary, new_game: bool = false) -> void:
 	var dn: Node = _find_day_night()
 	if dn == null:
 		return
-	if "time_of_day" in data:
-		dn.time_of_day = data.time_of_day
-	if "paused" in data:
-		dn.paused = data.paused
-	if dn.has_method("_update_sun"):
-		dn._update_sun()
-	if dn.has_method("_update_environment"):
-		dn._update_environment()
+	dn.restore_day_night_save_state(data, new_game)
 
 
 func _save_world_objects() -> Dictionary:
@@ -706,7 +696,7 @@ func new_game() -> void:
 
 	var spawn_cell: int = ZoneData.spawn_cell()
 	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})
-	_load_day_night({"time_of_day": 0.3, "paused": false})
+	_load_day_night({"time_of_day": 0.3, "paused": false}, true)
 	_load_world_objects({})
 
 	var player: Node = _find_player()
