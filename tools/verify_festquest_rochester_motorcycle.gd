@@ -73,7 +73,7 @@ func _exercise() -> void:
 	Input.action_release("move_forward")
 	var travel := bike.global_position.distance_to(start)
 	var mph: int = bike.road_speed_mph()
-	_check("same acceleration and motion-driven wheel spin (%.1f m, %d MPH, %d/95 grounded)" % [travel, mph, grounded],
+	_check("gradual acceleration and motion-driven wheel spin (%.1f m, %d MPH, %d/95 grounded)" % [travel, mph, grounded],
 		travel > 8.0 and mph > 15 and grounded > 65 and not wheel.basis.is_equal_approx(before))
 	var running: float = bike._tail_light.light_energy
 	var lens: StandardMaterial3D = bike._tail_lenses[0]

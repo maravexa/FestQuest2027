@@ -106,7 +106,9 @@ func _exercise() -> void:
 		var from := ride.global_position
 		Input.action_press("move_forward")
 		var peak_speed := 0
-		for i in range(110):
+		# Let the slower sedan reach the same camera-cue speed; acceptance
+		# below still checks real travel, speed readout and unmodified top speed.
+		for i in range(146):
 			await tree.physics_frame
 			peak_speed = maxi(peak_speed, ride.speed_kmh())
 		var moved := ride.global_position.distance_to(from)
@@ -130,8 +132,10 @@ func _exercise() -> void:
 			ride._forward_speed > 0.0 and ride._forward_speed < speed_before_brake
 			and tail.light_energy > running_energy*2.0)
 		Input.action_press("jump")
-		for i in range(90):
+		for i in range(175):
 			await tree.physics_frame
+			if ride.speed_kmh() <= 3 and ride.road_speed_kmh() <= 5:
+				break
 		Input.action_release("jump")
 		_check("Space handbrake reduces speed", ride.speed_kmh() < peak_speed)
 		_check(str(ride.name)+" handbrake brightens both rear lens and road throw",
@@ -173,7 +177,7 @@ func _exercise() -> void:
 		await tree.process_frame
 		var from := sedan.global_position
 		Input.action_press("move_forward")
-		for i in range(180):
+		for i in range(235):
 			await tree.physics_frame
 		Input.action_release("move_forward")
 		var delta := sedan.global_position - from

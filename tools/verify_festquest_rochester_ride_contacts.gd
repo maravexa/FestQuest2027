@@ -5,7 +5,7 @@ extends "res://tools/verify_festquest_rochester.gd"
 const Surface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
 const RADIUS := 0.33
 ## The grade rises continuously and eases over the 20% crest. No discontinuous launch lip.
-const CREST := [Vector2(-8,0),Vector2(14,0),Vector2(19,0.50),Vector2(24,1.40),
+const CREST := [Vector2(-110,0),Vector2(14,0),Vector2(19,0.50),Vector2(24,1.40),
 	Vector2(30,2.60),Vector2(32,2.80),Vector2(35,2.71),Vector2(52,0.50),Vector2(105,0.50)]
 const FLAT := [Vector2(-8,0),Vector2(90,0)]
 const DOWNHILL := [Vector2(-8,0),Vector2(26,0),Vector2(44,-4),Vector2(90,-4)]
@@ -127,7 +127,10 @@ func _tire_errors(vehicle: CharacterBody3D) -> Array[float]:
 func _drive_case(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, p: Vector3,
 		shape: Array, limit_mps: float, should_jump: bool, title: String) -> Dictionary:
 	var road := _make_surface(map,p,shape)
-	await _stage(ride,player,p+Vector3.UP*0.20)
+	# Start medium and fast trials farther up the very same flat approach
+	# so normal gradual acceleration can reach their requested speeds.
+	var run_up := 68.0 if should_jump else 0.0
+	await _stage(ride,player,p+Vector3(0,0.20,run_up))
 	await _key(KEY_E)
 	if ride.driver != player:
 		_check("%s %s production E mount" % [ride.name,title],false)

@@ -2,7 +2,8 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 # Packed NYS Streets road source 437630243, northeast to southwest within one named city corridor.
-const APPROACH := Vector2(-273.46,-629.03)
+# Start just past State Street to give the slower normal engine a real run-up.
+const APPROACH := Vector2(-223.25,-670.59)
 const END := Vector2(-377.14,-550.89)
 const Surface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
 const REAL_DECK_APPROACH_CREST := Vector2(-310.1,-601.4)
@@ -39,7 +40,7 @@ func _exercise() -> void:
 func _run_allen(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
 		target_mps: float, expect_air: bool) -> void:
 	var bearing := APPROACH.direction_to(END)
-	var from := APPROACH+bearing*4.0
+	var from := APPROACH+bearing*13.0
 	var height: float = map._deck_height(from,0.0,"Allen Street")
 	ride.release_driver(false)
 	ride.global_position = Vector3(from.x,height+0.23,from.y)
@@ -62,14 +63,16 @@ func _run_allen(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
 	var max_gap := 0.0
 	var last_floor_grade := 0.0
 	var launch_grade := 0.0
-	var close_to_mapped_crest := false
+	var mapped_crest_launch_mph := 0.0
+	var mapped_crest_uphill_pct := 0.0
+	var mapped_crest_vy := 0.0
 	var launch_speed := 0.0
 	var launch_vy := 0.0
 	var fastest := 0.0
 	var landing_seen := false
 	var distance := 0.0
 	var last_site := Vector2.ZERO
-	for i in 750:
+	for i in 1100:
 		await get_tree().physics_frame
 		var here := Vector2(ride.global_position.x,ride.global_position.z)
 		distance = (here-from).dot(bearing)
@@ -94,20 +97,28 @@ func _run_allen(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
 					launch_speed = Vector2(v.x,v.z).length()*MP_CONVERSION
 					launch_vy = ride.velocity.y
 					launch_grade = last_floor_grade
-				close_to_mapped_crest = close_to_mapped_crest or here.distance_to(REAL_DECK_APPROACH_CREST)<11.0
+				if here.distance_to(REAL_DECK_APPROACH_CREST)<11.0:
+					var at_crest := Vector2(v.x,v.z).length()*MP_CONVERSION
+					if at_crest>mapped_crest_launch_mph:
+						mapped_crest_launch_mph=at_crest
+						mapped_crest_uphill_pct=last_floor_grade*100.0
+						mapped_crest_vy=ride.velocity.y
 		if airborne>0 and ride.is_on_floor() and not ride._crest_airborne and air_before:
 			landing_seen = true
 		air_before = air_now
-		if distance>=114.0:
+		if distance>=170.0:
 			break
 	Input.action_release("move_forward")
 	var description := "%s real Allen Street %.0f MPH trial (%.1f m to %s, peak %.1f MPH, %d launches/%d air ticks, first %s / %.1f MPH / %.2f m/s up from %.1f%% grade, %.2f m gap, %d grounded near crest)" % [
 		ride.name,target_mps*MP_CONVERSION,distance,last_site,fastest,launches,airborne,position_first,launch_speed,
 		launch_vy,launch_grade*100.0,max_gap,grounded_near]
 	if expect_air:
-		_check(description,airborne>=5 and landing_seen and close_to_mapped_crest and distance>108.0
-			and launch_speed>45.0 and launch_vy>0.55 and launch_grade>0.02 and max_gap>0.16)
+		description += " measured crest: %.1f MPH / %.2f m/s up / %.1f%% actual grade" % [
+			mapped_crest_launch_mph,mapped_crest_vy,mapped_crest_uphill_pct]
+		_check(description,airborne>=5 and landing_seen and distance>162.0
+			and mapped_crest_launch_mph>45.0 and mapped_crest_vy>0.55
+			and mapped_crest_uphill_pct>2.0 and max_gap>0.16)
 	else:
-		_check(description,distance>99.0 and grounded_near>=10 and airborne==0)
+		_check(description,distance>160.0 and grounded_near>=10 and airborne==0)
 	ride.release_driver(false)
 	map._occupied = null

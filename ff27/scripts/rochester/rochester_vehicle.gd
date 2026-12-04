@@ -70,6 +70,14 @@ const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester
 const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/rochester_motorcycle.tscn"
 const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
+# Normal road handling in m/s². These are playtest targets for the two
+# archetypes, not specifications of the visual car or motorcycle model.
+const SEDAN_LOW_SPEED_ACCEL := 5.55
+const BIKE_LOW_SPEED_ACCEL := 8.25
+const SEDAN_SERVICE_BRAKE := 7.60
+const BIKE_SERVICE_BRAKE := 8.10
+const SEDAN_HANDBRAKE := 6.20
+const BIKE_HANDBRAKE := 7.00
 const ROAD_GRAVITY := 9.80665
 const DEV_LANDING_GRAVITY := 17.0
 # Axle/body support lead for the physical longitudinal capsules.
@@ -501,6 +509,17 @@ func _cruise_active_mph() -> int:
 	return _cruise_limit_mph + CRUISE_OFFSET_MPH
 
 
+func _road_propulsion_rate(speed: float) -> float:
+	# Strong low-speed pull, then less acceleration as road speed rises.
+	var peak := BIKE_LOW_SPEED_ACCEL if motorcycle else SEDAN_LOW_SPEED_ACCEL
+	return peak*lerpf(1.0,0.43,smoothstep(4.0,34.0,speed))
+
+
+func _road_coast_rate(speed: float) -> float:
+	# Rolling plus quadratic drag. Releasing throttle does not apply brakes.
+	return (0.40+0.00175*speed*speed) if motorcycle else (0.36+0.00160*speed*speed)
+
+
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(driver):
 		_set_lights_power(false)
@@ -523,24 +542,37 @@ func _physics_process(dt: float) -> void:
 	var active_cap_mph := _cruise_active_mph()
 	# Dev flight suspends the cap explicitly. Ground boosts never bypass it.
 	var boost := active_cap_mph == 0 and dev_controls and Input.is_action_pressed("sprint")
-	var acceleration := 13.0 if motorcycle else 9.5
 	var grip := 7.0 if motorcycle else 5.0
 	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
 	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
 	var cruise_cap_mps := float(active_cap_mph)/MPH_PER_MPS
 	if active_cap_mph > 0 and throttle > 0.0:
 		target = minf(target,cruise_cap_mps)
-	var opposing := signf(target) != signf(_forward_speed) and throttle != 0.0
-	# Counter-throttle is a brake only while still moving in the opposite
-	# direction. Holding reverse from rest never keeps the brake lamp bright.
-	_set_brake_light(handbrake or (opposing and absf(_forward_speed) > BRAKE_LIGHT_SPEED_THRESHOLD))
-	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
+	var measured_before := get_real_velocity()
+	var actual_along := measured_before.dot(-global_basis.z)
+	# Don't start driving the other way while the body is still rolling.
+	# The signed command can reach zero ahead of physical velocity.
+	var opposing := target*_forward_speed < 0.0 or (absf(actual_along)>0.20 and target*actual_along<0.0)
+	var motion_for_lamps := maxf(absf(_forward_speed),absf(actual_along))
+	_set_brake_light(handbrake or (opposing and motion_for_lamps > BRAKE_LIGHT_SPEED_THRESHOLD))
+	var rate := _road_propulsion_rate(absf(_forward_speed))
+	if _dev_flying or _dev_landing or boost:
+		# Preserve the lift/translation response and explicit sandbox boost.
+		var dev_acceleration := 13.0 if motorcycle else 9.5
+		rate = 22.0 if opposing or handbrake else (dev_acceleration if throttle != 0.0 else 2.8)
+	elif handbrake:
+		# Brakes have authority over the power request, even if throttle is held.
+		target = 0.0
+		rate = BIKE_HANDBRAKE if motorcycle else SEDAN_HANDBRAKE
+	elif opposing:
+		target = 0.0
+		rate = BIKE_SERVICE_BRAKE if motorcycle else SEDAN_SERVICE_BRAKE
+	elif absf(target) < absf(_forward_speed):
+		rate = _road_coast_rate(absf(_forward_speed))
 	if active_cap_mph > 0 and _forward_speed > cruise_cap_mps and throttle > 0.0 and not handbrake:
 		# A lower route limit removes propulsion smoothly. Preserve momentum
 		# and braking control; this feature never presses the brakes or snaps speed.
 		rate = CRUISE_ROLL_OFF_MPS2
-	if handbrake:
-		target *= 0.46
 	# Real crest flight retains launch momentum until tires regain contact.
 	# The separate Dev flight controls still provide steerable powered flight.
 	if not _crest_airborne:
@@ -558,9 +590,8 @@ func _physics_process(dt: float) -> void:
 	if not _crest_airborne:
 		rotate_y(-steer * turn * steering_sign * steering_gain * dt)
 		var desired := -global_basis.z * _forward_speed
-		var friction := 1.55 if handbrake else grip
+		var friction := (4.0 if motorcycle else 1.55) if handbrake else grip
 		_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
-	var measured_before := get_real_velocity()
 	var ballistic_planar := Vector3(measured_before.x,0.0,measured_before.z)
 	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
 	# edge/late-stream guard rather than a substitute for a throughput budget.
@@ -631,10 +662,13 @@ func _physics_process(dt: float) -> void:
 	# Pitch visual chassis gently along the free trajectory, never the collider.
 	var air_pitch := clampf(atan2(velocity.y,maxf(1.0,_motion.length())),-0.28,0.31) if _crest_airborne else 0.0
 	if motorcycle:
-		var can_align := not _dev_flying and not _crest_airborne and (is_on_floor() or (
-			not _dev_landing and _forward_speed < 4.0 and velocity.y > -3.0
-		))
-		_align_bike_visual(dt,can_align,air_pitch)
+		var can_align := is_on_floor() and not _dev_flying and not _crest_airborne
+		# The capsule may briefly unseat at a small asphalt joint. If both
+		# tires are still close to a real deck, don't snap their visual mount
+		# toward a neutral airborne pose. True crest/Dev flight stays untouched.
+		var visual_join := not can_align and not _dev_flying and not _dev_landing \
+			and not _crest_airborne and _crest_release_remaining <= 0.0 and absf(velocity.y) < 2.5
+		_align_bike_visual(dt,can_align,air_pitch,visual_join)
 		_update_rider_transform()
 	else:
 		_chassis.rotation.x = lerpf(_chassis.rotation.x,air_pitch,1.0-exp(-9.0*dt))
@@ -689,34 +723,52 @@ func _align_parked_bike() -> void:
 		_align_bike_visual(0.0,true)
 
 
-func _align_bike_visual(delta: float, supported: bool, air_pitch: float = 0.0) -> void:
+func _align_bike_visual(delta: float, supported: bool, air_pitch: float = 0.0,
+		visual_join: bool = false) -> void:
 	if _bike_wheels.size() != 2:
 		return
 	var goal_pitch := air_pitch
 	var goal_heave := 0.0
-	if supported:
+	var following_surface := false
+	var abrupt_join := false
+	if supported or visual_join:
 		var front: Node3D = _bike_wheels[0]
 		var rear: Node3D = _bike_wheels[1]
 		var base_front := to_global(Vector3(0,-0.18,front.position.z))
 		var base_rear := to_global(Vector3(0,-0.18,rear.position.z))
-		var f := RideSurface.below(self,base_front,0.45,0.65)
-		var r := RideSurface.below(self,base_rear,0.45,0.65)
+		var f := RideSurface.below(self,base_front,0.60,0.85)
+		var r := RideSurface.below(self,base_rear,0.60,0.85)
 		if not f.is_empty() and not r.is_empty():
 			var span: float = rear.position.z-front.position.z
 			var height_delta: float = f.position.y-r.position.y
 			if absf(height_delta) < span*0.64:
-				goal_pitch = atan2(height_delta,span)
+				var slope_pitch := atan2(height_delta,span)
 				var ground: float = lerpf(f.position.y,r.position.y,-front.position.z/span)
 				var axle_y := maxf(0.12,front.position.y)
 				var lean_dot := maxf(0.76,cos(_chassis.rotation.z))
-				var pitch_dot := maxf(0.82,cos(goal_pitch))
+				var pitch_dot := maxf(0.82,cos(slope_pitch))
 				# Tire radius is normal to the supporting slope; express it
 				# vertically without making the rigid wheelbase stretch uphill.
 				var tire_to_road := BIKE_TIRE_RADIUS*lean_dot/pitch_dot
-				goal_heave = clampf(ground-global_position.y+tire_to_road-axle_y*pitch_dot*lean_dot,-0.48,0.30)
-	var response := 1.0 if delta <= 0.0 else 1.0-exp(-19.0*delta)
-	_bike_visual_pitch = lerpf(_bike_visual_pitch,goal_pitch,response)
-	_bike_visual_heave = lerpf(_bike_visual_heave,goal_heave,response)
+				var heave := ground-global_position.y+tire_to_road-axle_y*pitch_dot*lean_dot
+				if supported or (heave >= -0.23 and heave <= 0.09):
+					goal_pitch = slope_pitch
+					goal_heave = clampf(heave,-0.48,0.30)
+					following_surface = true
+					# Two nearly level decks meeting at different heights, rather
+					# than ordinary sloping asphalt, need a quicker visual settle.
+					var longitudinal := -global_basis.z
+					var front_grade: float = absf(Vector3(f.normal).dot(longitudinal))
+					var rear_grade: float = absf(Vector3(r.normal).dot(longitudinal))
+					abrupt_join = absf(height_delta)>0.090 and maxf(front_grade,rear_grade)<0.04
+	# Faster wheel-mesh correction after contact; physical hull, gravity and
+	# launch eligibility are not affected by this render-only spring.
+	var pitch_rate := 45.0 if abrupt_join else (27.0 if following_surface else 19.0)
+	var heave_rate := 46.0 if abrupt_join else (33.0 if following_surface else 19.0)
+	var pitch_response := 1.0 if delta <= 0.0 else 1.0-exp(-pitch_rate*delta)
+	var heave_response := 1.0 if delta <= 0.0 else 1.0-exp(-heave_rate*delta)
+	_bike_visual_pitch = lerpf(_bike_visual_pitch,goal_pitch,pitch_response)
+	_bike_visual_heave = lerpf(_bike_visual_heave,goal_heave,heave_response)
 	_chassis.rotation.x = _bike_visual_pitch
 	_chassis.position.y = _bike_visual_heave
 	if is_instance_valid(_headlight):

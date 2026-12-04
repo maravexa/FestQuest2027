@@ -82,11 +82,13 @@ func _exercise() -> void:
 		await _cruise_sample(ride,slow,145)
 		_check(kind+" speed settles at lower 45 mph cap",ride.road_speed_mph() in [44,45])
 		Input.action_release("move_forward")
+		var brake_start: float = ride._forward_speed
 		Input.action_press("move_backward")
-		await _cruise_sample(ride,slow,12)
+		await _cruise_sample(ride,slow,18)
 		Input.action_release("move_backward")
-		_check(kind+" brake is unchanged and slows real motion faster than cruise",
-			ride._brake_lights_active and ride._forward_speed < 17.0)
+		var coast_over_same_time: float = ride.CRUISE_ROLL_OFF_MPS2*18.0/Engine.physics_ticks_per_second
+		_check(kind+" ordinary braking overrides the cap and slows faster than its roll-off rate",
+			ride._brake_lights_active and brake_start-ride._forward_speed > coast_over_same_time+0.25)
 
 		await _key(KEY_B)
 		Input.action_press("move_forward")
