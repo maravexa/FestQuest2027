@@ -15,6 +15,8 @@ case "${1:-}" in
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
   *) echo "Usage: $0 [--movement-hud|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--window-city]" >&2; exit 2 ;;
 esac
+export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
+case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac
 godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
 test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
 for tool in dbus-run-session kwin_wayland timeout; do command -v "$tool" > /dev/null || exit 2; done
@@ -54,7 +56,7 @@ for ((i=0; i<70; i++)); do
 done
 test -S "$XDG_RUNTIME_DIR/wayland-fq-audit"
 WAYLAND_DISPLAY=wayland-fq-audit XDG_DATA_HOME="$p/data" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" \
- FQ_CONTRACT_USER_ROOT="$p" timeout 480s "$godot" --display-driver wayland --rendering-method gl_compatibility \
+ FQ_CONTRACT_USER_ROOT="$p" timeout 480s "$godot" --display-driver wayland --rendering-method "$FQ_AUDIT_RENDERER" \
  --audio-driver Dummy --path "$repo" --script "$p/bootstrap.gd" >"$p/run.log" 2>&1
 INNER
 test -s "$p/$required"

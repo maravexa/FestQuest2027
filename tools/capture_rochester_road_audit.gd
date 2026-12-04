@@ -10,6 +10,9 @@ func _run() -> void:
 	if scratch.is_empty() or not OS.get_user_data_dir().begins_with(scratch+"/"):
 		tree.quit(2)
 		return
+	var density := OS.get_environment("FQ_TERRAIN_TIER")
+	if density in ["0","1","2"]:
+		VideoSettings.set_value(&"terrain_density",int(density))
 	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
 	await tree.scene_changed
 	_press("Enter the Overworld")
@@ -23,6 +26,9 @@ func _run() -> void:
 	var map: Node3D = MapContext.instance.active_map
 	var player: CharacterBody3D = MapContext.instance.player
 
+	var profile := OS.get_environment("FQ_ROCHESTER_RENDER_TIER")
+	if profile in ["0","1","2"]:
+		VideoSettings.set_value(&"rochester_rendering",int(profile))
 	var clock := tree.current_scene.get_node("DayNightCycle") as DayNightCycle
 	clock.set_time_paused(true)
 	var configured_shadows := OS.get_environment("FQ_ART_SHADOWS")
@@ -56,6 +62,7 @@ func _run() -> void:
 		["11-oxford-paint",Vector2(2120,403),Vector2(2150,393),"Park Avenue",0,16.0,-13.0,"noon"],
 		["12-state-dashes",Vector2(-441,-914),Vector2(-389,-856),"State Street",0,6.0,-3.5,"noon"],
 		["05-ramp-merge", Vector2(-27,148), Vector2(31,166), "to Interstate 490 Eastbound",0,2.6,-1.2,"noon"],
+		["downtown-i490-lanes", Vector2(83,179), Vector2(185,193),"I-490",0,5.0,-4.4,"noon"],
 		["06-overpass-upper", Vector2(5296.48,1229.01), Vector2(5340,1244), "I-490",1,1.7,-0.7,"noon"],
 		["07-overpass-lower", Vector2(5292.57,1237.45), Vector2(5329,1229.7), "S-590",0,1.7,0.45,"noon"],
 		["08-highway-curve", Vector2(5430,1296), Vector2(5520,1337), "I-490",0,3,-1.9,"noon"],
@@ -98,6 +105,16 @@ func _run() -> void:
 			var lateral:=Vector2(approach.y,-approach.x)
 			var target:=Vector2(center.x,center.z)
 			shots.append(["verified-city-signal",target+approach*32.0+lateral*2.2,target,"",-1,2.2,-1.1,"midnight"])
+	if OS.get_environment("FQ_ROAD_AUDIT_TERRAIN")=="1":
+		for vista:Array in [
+			["lower-gorge-terrain",Vector2(-1040,-2850),Vector2(-1134,-3002),35.0,-27.0],
+			["cobbs-hill-terrain",Vector2(3370,1398),Vector2(3520,1509),22.0,3.0],
+			["high-falls-terrain",Vector2(-71,-869),Vector2(-49,-956),12.0,-9.0],
+			["canal-terrain",Vector2(-3338,4280),Vector2(-3160,4221),17.0,-3.0],
+		]:
+			var base_y:float=map.elevation_at(vista[1].x,vista[1].y)
+			var target_y:float=map.elevation_at(vista[2].x,vista[2].y)
+			shots.append([vista[0],vista[1],vista[2],"",-1,vista[3],target_y+vista[4]-base_y-vista[3],"noon"])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -111,12 +128,17 @@ func _run() -> void:
 		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
 		camera.look_at(Vector3(at.x,camera.global_position.y+float(shot[6]),at.y))
 		camera.make_current()
-		for i in range(1400):
+		var deadline:=Time.get_ticks_msec()+90000
+		var settled_frames:=0
+		var expected:Vector2i=map._tile_for(pt)
+		while Time.get_ticks_msec()<deadline and settled_frames<11:
 			await RenderingServer.frame_post_draw
-			if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(pt):
-				break
-		if not map._queue.is_empty() or map._center != map._tile_for(pt) or get_viewport().get_camera_3d() != camera:
-			print("FQ_CAMERA_FAIL ",shot[0]," ready=",map._queue.size()," camera=",get_viewport().get_camera_3d())
+			if _local_camera_tiles_ready(map,expected):
+				settled_frames+=1
+			else:
+				settled_frames=0
+		if settled_frames<11 or get_viewport().get_camera_3d() != camera:
+			print("FQ_CAMERA_FAIL ",shot[0]," loaded=",map._loaded.size()," waiting=",map._queue.size()," center=",map._center," expected=",expected," camera=",get_viewport().get_camera_3d())
 			tree.quit(1)
 			return
 		var us: Array[float] = []
@@ -131,7 +153,7 @@ func _run() -> void:
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
-		var row := {"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
+		var row := {"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"remaining_outer_tiles":map._queue.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
 		summary.append(row)
 		print("FQ_CAMERA ",JSON.stringify(row))
 	if summary.is_empty():
@@ -145,9 +167,22 @@ func _run() -> void:
 		tree.quit(1)
 		return
 	var report := FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
-	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(),"shadow_quality":VideoSettings.shadow_quality(),"msaa_3d":int(get_viewport().msaa_3d), "engine":Engine.get_version_info().string}, "  "))
+	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(),"rochester_rendering":VideoSettings.rochester_rendering(), "terrain_density":VideoSettings.terrain_density(), "shadow_quality":VideoSettings.shadow_quality(),"msaa_3d":int(get_viewport().msaa_3d), "engine":Engine.get_version_info().string}, "  "))
 	report.close()
 	tree.quit(0)
+# Fixed cameras require the complete local 3×3, not the entire outer scenery
+# queue; the distant terrain remains visible while the outer cells finish.
+func _local_camera_tiles_ready(map:Node3D,expected:Vector2i)->bool:
+	if map._center!=expected:
+		return false
+	for dx:int in range(-1,2):
+		for dz:int in range(-1,2):
+			var cell:=expected+Vector2i(dx,dz)
+			if map._in_bounds(cell) and not map._loaded.has(cell):
+				return false
+	return true
+
+
 # Scripted camera along the actual Plymouth ramp and I-490 centerline. The player
 # anchors production streaming; no steering, crash, collision, or input claim.
 func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, clock: DayNightCycle) -> Dictionary:
@@ -166,11 +201,11 @@ func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, cl
 		camera.global_position = Vector3(point.x,h+1.75,point.y)
 		camera.look_at(camera.global_position + Vector3(heading.x,-0.014,heading.y))
 	position_camera.call(route[0],route[0].direction_to(route[1]))
-	for i in range(1400):
+	var deadline:=Time.get_ticks_msec()+90000
+	var expected:Vector2i=map._tile_for(route[0])
+	while Time.get_ticks_msec()<deadline and (not _local_camera_tiles_ready(map,expected) or not map._queue.is_empty()):
 		await RenderingServer.frame_post_draw
-		if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(route[0]):
-			break
-	if not map._queue.is_empty() or map._center != map._tile_for(route[0]):
+	if not _local_camera_tiles_ready(map,expected):
 		return {}
 	var frame_ms: Array[float] = []
 	var centers := {}

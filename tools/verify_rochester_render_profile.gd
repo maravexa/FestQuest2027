@@ -1,0 +1,36 @@
+extends SceneTree
+
+const Profile := preload("res://ff27/scripts/rochester/rochester_render_profile.gd")
+var _failures:=0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var viewport:=SubViewport.new()
+	root.add_child(viewport)
+	var env:=Environment.new()
+	env.ssao_radius=2.0
+	env.ssao_intensity=0.7
+	var profile:=Profile.new()
+	for renderer:String in ["gl_compatibility","mobile","forward_plus"]:
+		_check(profile.bind(env,viewport,renderer),renderer+" binds")
+		profile.apply(2)
+		_check(viewport.msaa_3d==Viewport.MSAA_2X,renderer+" High antialiasing")
+		_check(env.ssao_enabled==(renderer!="mobile"),renderer+" contact occlusion gate")
+		_check(env.ssil_enabled==(renderer=="forward_plus"),renderer+" indirect-light gate")
+		_check((env.tonemap_mode==Environment.TONE_MAPPER_AGX)==(renderer=="forward_plus"),renderer+" tonemap gate")
+		profile.apply(1)
+		_check(not env.ssao_enabled and not env.ssil_enabled and is_equal_approx(env.ssao_radius,2.0) and is_equal_approx(env.ssao_intensity,0.7),renderer+" Balanced restores prior environment")
+		profile.apply(2)
+		profile.restore()
+		_check(viewport.msaa_3d==Viewport.MSAA_DISABLED and not env.ssao_enabled and not env.ssil_enabled,renderer+" restoration on map exit")
+	quit(1 if _failures else 0)
+
+
+func _check(ok:bool,label:String)->void:
+	if not ok:
+		_failures+=1
+	print("FQ_RENDER_PROFILE %s %s" % ["PASS" if ok else "FAIL",label])
