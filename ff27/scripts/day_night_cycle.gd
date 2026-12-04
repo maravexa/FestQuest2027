@@ -79,6 +79,7 @@ var _debug_preset_idx: int = 0
 # also given darker sky/ambient/fog values so it reads as "harder to see" without going fully dark.
 const PHASES = preload("res://shared/3d/day_night_lighting_profile.gd").DEFAULT_PHASES
 var _lighting = preload("res://shared/3d/day_night_lighting.gd").new()
+var _celestials := preload("res://ff27/scripts/rochester/rochester_celestials.gd").new()
 
 ## Depth-fog density multiplier applied when the "Volumetric Fog" video toggle is on, thickening the
 ## haze so the distant ocean melts into the horizon band the sky shader draws (sea + sky blur).
@@ -143,6 +144,7 @@ func _resolve_environment() -> void:
 
 	sun_light = (map_sun if map_sun else _find_child_of_type(get_tree().current_scene, "DirectionalLight3D")) as DirectionalLight3D
 	world_env = (map_env if map_env else _find_child_of_type(get_tree().current_scene, "WorldEnvironment")) as WorldEnvironment
+	_celestials.bind(bool(map.get_meta(&"realistic_celestials", false)) if map else false, sun_light, world_env)
 
 	# Sun shadows are off by default (performance budget) but can be enabled for experimentation
 	# from the Video panel's Shadow Quality setting; see _apply_shadow_settings.
@@ -165,6 +167,7 @@ func _apply_shadow_settings() -> void:
 			sun_light.directional_shadow_max_distance = 80.0 if q == 1 else 200.0
 			sun_light.shadow_blur = 1.5 if q == 1 else 1.0
 			sun_light.shadow_bias = 0.06
+		_celestials.update_shadow_gate(q)
 	# Object shadow casting is a separate experiment toggle (the "simple shadows on objects"
 	# pass): walk the streamed/scattered content and switch its meshes' cast_shadow to match.
 	VideoSettings.apply_object_shadows_to_tree(get_tree())
@@ -370,6 +373,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _update_sun() -> void:
 	_lighting.sun_light = sun_light
 	_lighting.update_sun(time_of_day)
+	_celestials.apply_sun(time_of_day, VideoSettings.shadow_quality())
+
+func _exit_tree() -> void:
+	_celestials.bind(false, null, null)
+
 
 func _apply_static_environment() -> void:
 	_lighting.world_env = world_env

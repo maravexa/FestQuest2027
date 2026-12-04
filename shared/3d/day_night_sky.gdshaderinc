@@ -31,6 +31,9 @@ uniform vec3 moon_direction = vec3(0.0, -0.7, -0.7);
 uniform vec3 moon_color : source_color = vec3(0.90, 0.93, 1.0);
 uniform float moon_brightness = 1.0;
 uniform float moon_size = 0.03;
+#ifdef ROCHESTER_CELESTIALS
+uniform sampler2D lunar_disk : source_color, filter_linear_mipmap, repeat_disable;
+#endif
 
 // ── Stars (night only; DayNightCycle fades star_intensity in as the sun drops) ──
 uniform float star_intensity = 0.0;
@@ -101,6 +104,42 @@ void sky() {
 		col += vec3(star_field(dir)) * star_intensity * above;
 	}
 
+#ifdef ROCHESTER_CELESTIALS
+	// The visible horizon clips the disks; a sun below it can still color the
+	// atmosphere, but the map's direct light / shadow gate is independent.
+	vec3 solar = normalize(sun_direction);
+	vec3 lunar = normalize(moon_direction);
+	float sd = dot(dir, solar);
+	float md = dot(dir, lunar);
+	float sky_mask = smoothstep(-0.001, 0.004, up);
+	float twilight = smoothstep(-0.15, 0.025, solar.y);
+	float sun_glare = pow(max(sd, 0.0), 200.0) * 0.34 + pow(max(sd, 0.0), 13.0) * 0.20;
+	col += sun_color * sun_brightness * sun_glare * twilight * sky_mask;
+
+	if (!AT_CUBEMAP_PASS && up > -0.001) {
+		// Use chord length rather than acos: stable at the center of a small disk.
+		float solar_radius = length(dir - solar);
+		float aa = max(fwidth(solar_radius) * 0.65, 0.0001);
+		float sun_disk = 1.0 - smoothstep(sun_size - aa, sun_size + aa, solar_radius);
+		float warm = exp(-max(solar.y, 0.0) * 18.0);
+		vec3 solar_color = mix(vec3(1.0, 0.98, 0.92), vec3(1.0, 0.48, 0.15), warm);
+		float limb = sqrt(max(0.0, 1.0 - pow(solar_radius / sun_size, 2.0)));
+		col += solar_color * sun_disk * sky_mask * (1.25 + 0.50 * limb);
+		// One linear texture fetch, only around the actual near-side disk.
+		if (md > cos(moon_size * 1.12) && lunar.y > -0.022) {
+			vec3 right = normalize(cross(lunar, vec3(0.0, 1.0, 0.0)));
+			vec3 vertical = cross(right, lunar);
+			vec2 offset = vec2(dot(dir, right), dot(dir, vertical)) / sin(moon_size);
+			float radial = length(offset);
+			vec2 uv = vec2(0.5) + offset * vec2(0.5, -0.5);
+			float edge = 1.0 - smoothstep(0.951, 1.007, radial);
+			float lunar_haze = smoothstep(-0.02, 0.09, lunar.y);
+			vec3 albedo = textureLod(lunar_disk, uv, 0.0).rgb;
+			vec3 near_side = albedo * vec3(0.94, 0.96, 1.0);
+			col = mix(col, near_side * (0.56 + 0.32 * moon_brightness), edge * sky_mask * lunar_haze);
+		}
+	}
+#else
 	// Full moon: bright disk + a faint halo + slight limb brightening for a "full" read.
 	float md = dot(dir, normalize(moon_direction));
 	float moon_cos = cos(moon_size);
@@ -116,6 +155,8 @@ void sky() {
 	float sun_disk = smoothstep(sun_cos - 0.0015, sun_cos + 0.0008, sd);
 	float sun_halo = pow(max(sd, 0.0), 250.0) * 0.6 + pow(max(sd, 0.0), 12.0) * 0.06;
 	col += sun_color * sun_brightness * (sun_disk * 1.4 + sun_halo);
+
+#endif
 
 	// Volumetric clouds (opt-in). Two fbm layers — chunky low cumulus + wispy high stratus — for
 	// tropical ocean cover, faded out toward the horizon so they don't stack into a wall.
