@@ -26,6 +26,8 @@ void fragment() {
  float footprint=clamp(fwidth(UV.x),0.008,12.0);
  float longitudinal=max(0.02,fwidth(station));
  int packed=int(round(abs(UV2.y)));
+ bool low_volume=(packed&512)!=0;
+ packed=packed&511;
  int flags=packed%8;
  int nf=(packed/8)%8, nr=packed/64;
  float width=UV2.x, shoulder=min(width*0.16,(nr==0 && nf>=2)?0.68:0.32);
@@ -45,7 +47,10 @@ void fragment() {
    else {white=max(white,stripe(u+span,0.075,footprint));}
  }
  if((flags&2)!=0 && nr>0 && nf>0){
-   yellow=max(yellow,max(stripe(u-division-0.105,0.060,footprint),stripe(u-division+0.105,0.060,footprint)));
+   float halfwidth=low_volume?0.0508:0.060;
+   float offset=low_volume?0.095:0.105;
+   yellow=max(yellow,max(stripe(u-division-offset,halfwidth,footprint),stripe(u-division+offset,halfwidth,footprint)));
+   if(low_volume){yellow*=0.69;}
  }
  if((flags&4)!=0 && nf+nr>1){
    float index=round((u+span)/lane);
@@ -55,9 +60,8 @@ void fragment() {
      white=max(white,dash*stripe(u-(-span+index*lane),0.075,footprint));
    }
  }
- // Pilot crosswalks occupy stations 1.1–3.25 m from the junction mouth.
- // Interpolated clearance comes from the physical crown-section sample; other
- // roads, both directions, always use 1. Do not paint through the zebra.
+ // Crown sections supply a per-approach exclusion at real crossing mouths and
+ // the West Main zebras. Never stretch ink across the shared junction patch.
  float ink_clearance=smoothstep(3.65,3.75,COLOR.r*8.0);
  white*=ink_clearance;
  yellow*=ink_clearance;

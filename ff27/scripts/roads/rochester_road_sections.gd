@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const FinishKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const RATE := 0.020
 const MAX_BEND_SHIFT := 0.64
 const PILOT_CROSSING_FLAT_M := 5.5
@@ -41,6 +42,11 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var n := maxi(1,ceili((last-first)*length/(2.0 if not pilot.is_empty() else 4.8)))
 	var result: Array = []
 	var span := (last-first)*length
+	var city := FinishKit.city_marking_clearance(row)
+	var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
+	var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
+	var buffer_a := _paint_buffer(pilot_a, city, net_cuts.has(true), ends[0], w)
+	var buffer_b := _paint_buffer(pilot_b, city, net_cuts.has(false), ends[1], w)
 	for k in range(n+1):
 		var u := float(k)/n
 		var t := lerpf(first,last,u)
@@ -67,8 +73,6 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		var h := float(deck.call(p,level,row[7]))
 		h+=correction_a*blend_a+correction_b*blend_b
 		var crown := RATE*section_width
-		var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
-		var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
 		if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
 			var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
 			crown*=smoothstep(hold,hold+5.5,from_a)
@@ -84,12 +88,33 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			right=pilot.left if pilot_a else pilot.right
 			center=(left+right)*0.5
 		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,
-			"paint_clearance":clampf((from_a if pilot_a else from_b)/8.0,0.0,1.0) if pilot_a or pilot_b else 1.0,
+			"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
 			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
 			"opening_b":net_cuts.has(false) or ends[1].degree>=3 or ends[1].kind=="ambiguous"})
 	return result
+
+static func _paint_buffer(pilot: bool, city: bool, trimmed: bool, terminal: Dictionary, width: float) -> float:
+	if pilot:
+		return 3.7 # West Main zebra reaches 3.25 m past the patch edge.
+	if not city:
+		return 0.0
+	if trimmed:
+		return 0.55 # accepted junction has its own unmarked polygon and clear apron
+	if terminal.degree >= 3:
+		return width+1.0 # untrimmed fallback arm: avoid visible crossing stripes
+	return 0.0
+
+
+static func _paint_clearance(distance: float, buffer: float) -> float:
+	if buffer <= 0.0:
+		return 1.0
+	# Shift the single interpolation threshold to the appropriate physical point.
+	# Keep values linear across the first full 4.8 m section so the gap cannot
+	# be shortened by vertex clamping before it reaches the shader.
+	return clampf(0.4625+(distance-buffer)/32.0,0.0,1.0)
+
 
 static func _bend(dir:Vector2,lateral:Vector2,d:float,extent:float,n:Vector2)->Vector2:
 	if extent<0.1 or d>=extent:

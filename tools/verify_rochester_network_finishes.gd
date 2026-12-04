@@ -1,5 +1,6 @@
 extends SceneTree
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const Sections = preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Walk = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 var failed := 0
 
@@ -8,8 +9,20 @@ func check(pass_:bool,label:String) -> void:
 	failed += int(not pass_)
 
 func _initialize() -> void:
-	var r1 := [250,12,256,12,0,0,5.1,"I-490","FT","111"]
-	var r2 := [288,12,256,12,0,0,5.1,"I-490","TF","112"]
+	var arterial_tf := [-321.38,-768.0,-412.31,-865.16,0,0,4.2,"State Street","TF","437658359"]
+	var local_one_way := [2130,389,2140,403,0,0,4.2,"Oxford Street","FT","437634094"]
+	check(Kit.paint_code(arterial_tf)==-20,"city one-way arterial uses directional white dashes rather than a yellow divider")
+	check((absi(Kit.paint_code(local_one_way))&7)==0,"single-lane one-way neighborhood street has no lane separator")
+	var ordinary := Sections._paint_buffer(false,true,false,{"degree":3},4.2)
+	var accepted := Sections._paint_buffer(false,true,true,{"degree":4},4.2)
+	var zebra := Sections._paint_buffer(true,true,true,{"degree":4},4.2)
+	check(is_equal_approx(ordinary,5.2) and is_equal_approx(accepted,0.55) and is_equal_approx(zebra,3.7)
+		and Sections._paint_clearance(0,ordinary)<0.4625
+		and Sections._paint_clearance(5.3,ordinary)>0.4625
+		and Sections._paint_buffer(false,true,false,{"degree":2},4.2)==0.0,
+		"junction paint stops at distinct physical fallback, accepted-mouth and crossing distances; degree-two seams remain unaffected")
+	var r1 := [250,12,256,12,0,0,5.1,"I-490","FT","437630201"]
+	var r2 := [288,12,256,12,0,0,5.1,"I-490","TF","442396137"]
 	var over := [256,12,256,44,1,1,5.1,"I-490","TF","113"]
 	var ca := Kit.stations_for({"east":[r1],"west":[r2,over]})
 	var s1 := Kit.row_stations(ca,r1)
@@ -20,7 +33,7 @@ func _initialize() -> void:
 	check(Kit.paint_code(edit)==95,"editor 3+1 profile preserves off-centre traffic split and requested lines")
 	edit[10].paint_mode="none"
 	check((Kit.paint_code(edit)&7)==0,"explicit no paint honored")
-	var ramp:=r1.duplicate();ramp[7]="Exit 12";ramp[6]=3.5
+	var ramp:=r1.duplicate();ramp[7]="Exit 12";ramp[6]=3.5;ramp[9]="437632307"
 	check(Kit.paint_code(ramp)==9,"single-lane ramp never adds a centre divider")
 	var park := [2120,393,2170,393,0,0,4.2,"Park Avenue","","east"]
 	check(Kit.eligible_walk(park),"actual Park/Oxford neighborhood falls inside the east-side walking envelope")
@@ -60,6 +73,35 @@ func _initialize() -> void:
 					if not fixture_stats.has(key):fixture_stats[key]=[]
 					var v:=Kit.row_stations(real,row)
 					fixture_stats[key].append(v.x if i==0 else v.y)
+	var corpus:= {"arterial_rows":0,"arterial_lines":0,"local_rows":0,"local_lines":0,"excluded":0,"painted_excluded":0,
+		"oxford":false,"park":false,"west_main":false,"service_excluded":false}
+	for rows:Array in data.roads.values():
+		for row:Array in rows:
+			var category:=Kit.street_class(row)
+			var code:=absi(Kit.paint_code(row))
+			var marked:bool=(code&7)>0
+			var name:String=row[7]
+			if category==0:
+				corpus.excluded+=1
+				corpus.painted_excluded+=int(marked)
+			if category==1 and not Kit.is_numbered_route(name):
+				corpus.arterial_rows+=1
+				corpus.arterial_lines+=int(marked)
+			if category==2:
+				corpus.local_rows+=1
+				corpus.local_lines+=int(marked)
+			corpus.oxford=corpus.oxford or (name=="Oxford Street" and marked and (code&512)!=0)
+			corpus.park=corpus.park or (name=="Park Avenue" and marked and (code&512)==0)
+			corpus.west_main=corpus.west_main or (name=="West Main Street" and marked and (code&512)==0)
+			corpus.service_excluded=corpus.service_excluded or (name=="Service Road" and not marked)
+	print("NY_STREETS_PAINT ",JSON.stringify(corpus))
+	check(corpus.oxford and corpus.park and corpus.west_main and corpus.service_excluded,
+		"real West Main/Park arterials and Oxford neighborhood get distinct paint; service roads stay unpainted")
+	check(corpus.arterial_rows>500 and corpus.arterial_lines>corpus.arterial_rows*0.96
+		and corpus.local_lines>2500 and corpus.excluded>3000 and corpus.painted_excluded==0,
+		"network-wide city road classification covers arterials and eligible neighborhood streets, and excludes all classified private/service/non-road segments")
+	var forbidden: Array = [0,0,40,0,0,0,4.2,"West Main Street","","0000000"]
+	check((absi(Kit.paint_code(forbidden))&7)==0,"unknown source remains unmarked even when name looks arterial")
 	var joined:=0
 	var mismatch:=0
 	for key:String in fixture_stats:

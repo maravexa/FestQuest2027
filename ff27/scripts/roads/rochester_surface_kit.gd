@@ -4,6 +4,8 @@ extends RefCounted
 
 const Finish = preload("res://ff27/scripts/roads/rochester_road_surface.gdshader")
 const Aggregate = preload("res://ff27/assets/rochester_surfaces/asphalt_floor.webp")
+const NYSClasses = preload("res://ff27/data/rochester/rochester_street_paint_ids.gd")
+const LOW_VOLUME_CENTER := 512 # profile bit above the 9-bit lane/stripe layout
 const DASH_M := 3.048
 const PERIOD_M := 12.192
 
@@ -33,20 +35,47 @@ static func paint_code(row: Array) -> int:
 			direction = "TF"
 		var mode := str(spec.get("paint_mode",spec.get("markings","none")))
 		flags = {"center":2,"edge_lines":1,"lane_lines":6,"lane_and_edge_lines":7}.get(mode,0)
-	elif name.begins_with("I-") and r == 0:
-		# Width in the pack is generalized; never claim three documented lanes.
-		f = 2
-		flags = 5
-	elif r == 0 and (name.begins_with("Exit") or is_equal_approx(float(row[6]),3.5)):
-		flags = 1 # single-lane ramp, not an invented center stripe
-	elif r != 0 and (name.begins_with("S-") or name.begins_with("US-")):
-		flags = 3
-	elif name.begins_with("S-") and r == 0:
-		flags = 1
-	elif name in ["West Main Street","East Main Street","Park Avenue","Monroe Avenue","Lake Avenue","South Avenue","Clinton Avenue South","Clinton Avenue North"]:
-		flags = 2 if r > 0 else 0
-	# flags=0 still allows the asphalt wheel paths but no paint on neighborhood streets.
+	else:
+		var category := street_class(row)
+		if category == 0:
+			return (-1 if direction=="TF" else 1)*(8*f+64*r)
+		if category == 3:
+			flags = 1 if r == 0 else 0 # One-way ramp: edges, no invented lane divider.
+		elif name.begins_with("I-") and r == 0:
+			f = 2 # Representative fit; the source does not provide actual lane inventory.
+			flags = 5
+		elif is_numbered_route(name):
+			if r > 0:
+				flags = 3 # Numbered two-way road: center and edge lines.
+			else:
+				flags = 1
+		elif category == 1:
+			if r > 0:
+				flags = 2 # City arterial: opposing travel, no highway-style white edges.
+			elif float(row[6]) >= 4.10:
+				f = 2
+				flags = 4 # Two plausible same-direction travel lanes.
+		elif category == 2 and r > 0 and float(row[6]) >= 4.00:
+			flags = 2+LOW_VOLUME_CENTER # Softer/narrower double yellow; not passing guidance.
+	# flags=0 still allows plain asphalt/curb treatment on single one-way and off-street lanes.
 	return (-1 if direction=="TF" else 1)*(8*f+64*r+flags)
+
+
+static func street_class(row: Array) -> int:
+	return NYSClasses.CLASS_BY_ID.get(str(row[9]),0)
+
+
+
+static func is_numbered_route(name: String) -> bool:
+	for shield in ["I-","S-","US-","U-","NY-","SH-","SC-","IC-"]:
+		if name.begins_with(shield) and name.length()>shield.length() and name.substr(shield.length(),1).is_valid_int():
+			return true
+	return false
+
+
+static func city_marking_clearance(row: Array) -> bool:
+	return street_class(row) in [1,2] and not is_numbered_route(str(row[7]))
+
 
 
 static func eligible_walk(row: Array) -> bool:

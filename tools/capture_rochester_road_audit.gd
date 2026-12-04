@@ -42,6 +42,8 @@ func _run() -> void:
 		["02-four-way", Vector2(-119,-276), Vector2(-75,-288), "West Main Street",0,2.3,-1,"noon"],
 		["03-junction-oblique", Vector2(-116,-259), Vector2(-86,-286), "West Main Street",0,13,-12.7,"noon"],
 		["04-residential", Vector2(2119,382), Vector2(2162,397), "Park Avenue",0,2.3,-1.2,"noon"],
+		["11-oxford-paint",Vector2(2120,403),Vector2(2150,393),"Park Avenue",0,16.0,-13.0,"noon"],
+		["12-state-dashes",Vector2(-441,-914),Vector2(-389,-856),"State Street",0,6.0,-3.5,"noon"],
 		["05-ramp-merge", Vector2(-27,148), Vector2(31,166), "to Interstate 490 Eastbound",0,2.6,-1.2,"noon"],
 		["06-overpass-upper", Vector2(5296.48,1229.01), Vector2(5340,1244), "I-490",1,1.7,-0.7,"noon"],
 		["07-overpass-lower", Vector2(5292.57,1237.45), Vector2(5329,1229.7), "S-590",0,1.7,0.45,"noon"],

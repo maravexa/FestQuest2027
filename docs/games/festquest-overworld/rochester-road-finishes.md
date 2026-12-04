@@ -59,3 +59,29 @@ It renders the same material contract and verifies actual framebuffer pixels for
 lane dash-on versus gap, yellow versus white, joint versus slab, and visible
 asphalt/concrete aggregate variation. It is a material gate, not a substitute
 for screenshots of whole routed streets or on-device frame pacing.
+
+## Rochester city road markings
+The shipping Rochester network resolves its existing segment IDs against
+[NYS Streets](https://nysgeohub.ny.gov/arcgis/rest/services/Transportation/NYS_Streets/MapServer/5)
+using the [NYS fields and class codes](https://gis.ny.gov/system/files/documents/2023/07/streets_data_dictionary.pdf).
+`python3 tools/bake_rochester_city_markings.py` refreshes the compact offline
+lookup without rebuilding terrain or road geometry. The Dec 4, 2026 pull
+matched all 5,783 IDs. The game never queries New York State while running.
+
+- Two-way named arterials use double yellow; wide one-way arterials use dashed
+  white between same-direction lanes. Both omit freeway shoulder lines.
+- The modeled wide two-way public neighborhood roads use thinner, more worn
+  double yellow, without highway shoulder paint. Single-lane one-way locals
+  stay unstriped. This is a visual design choice for game navigation, not
+  observed striping or real-world traffic regulation.
+- Actual FCC and owner fields exclude service roads, parking aisles, driveways,
+  trails, private roads, and other off-street ways; unknown IDs fail closed.
+  Ramps keep the separate one-way edge-line profile. Imported labels alone are
+  insufficient: a paved driveway may look like a named street in the geometry.
+- Junction polygons remain unmarked. City markings stop just before an accepted
+  junction mouth and are pulled back further at untrimmed fallback junctions.
+  This does not add stop bars or imply a yield/stop rule where none was modeled.
+- Coverage in the currently bundled region: 1,293/1,293 nonsigned arterial
+  source rows; 3,302/4,174 local source rows (the remaining 872 are one-way
+  single-lane); 0/3,439 excluded rows painted. These are split mesh source rows,
+  not a count of separately named streets. No extra mesh or collision instances.
