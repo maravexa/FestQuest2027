@@ -75,7 +75,8 @@ func _exercise() -> void:
 		await tree.physics_frame
 		await _action("interact")
 		await tree.process_frame
-		_check("actual E mounts " + str(ride.name), ride.driver == player and map._occupied == ride and not player.visible)
+		_check("actual E mounts " + str(ride.name), ride.driver == player and map._occupied == ride
+			and player.visible == ride.motorcycle and player.collision_mask == 0)
 		if ride.driver != player:
 			continue
 		var headlights: Array[SpotLight3D] = ride._headlights
@@ -267,6 +268,7 @@ func _test_terrain(map: Node3D) -> void:
 	var centerline := Vector2(5330.02,1258.99)
 	var deck: float = map._deck_height(centerline,0.0,"I-490")
 	var raw: float = map.elevation_at(shoulder.x,shoulder.y)
+	var old_deck: float = map._imported_deck_height(centerline,0.0,"I-490")
 	var tile: Vector2i = map._tile_for(shoulder)
 	var cell: Node3D = map._loaded.get(tile)
 	if not is_instance_valid(cell):
@@ -277,7 +279,7 @@ func _test_terrain(map: Node3D) -> void:
 	var divisions := roundi(sqrt(vertices.size()))-1
 	var conditioned := _surface_at(vertices, shoulder-Vector2(tile)*256.0, divisions)
 	_check("actual I-490 mesh keeps a formerly buried shoulder clear (raw %.2fm above, now %.2fm clear)" %
-		[raw-deck,deck-conditioned], raw-deck > 2.2 and deck-conditioned > 0.25 and divisions == 32)
+		[raw-old_deck,deck-conditioned], raw-old_deck > 2.2 and deck-conditioned > 0.25 and divisions == 32)
 	var collider: StaticBody3D = cell.get_node("RochesterRoadCollider")
 	var shape := collider.get_child(0) as CollisionShape3D
 	var fascia: MeshInstance3D = cell.get_node("RochesterDeckEdges")

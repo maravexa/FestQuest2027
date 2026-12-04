@@ -12,6 +12,7 @@ const NetRoadTopology = preload("res://ff27/scripts/roads/rochester_road_topolog
 const NetRoadJunctions = preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_sections.gd")
+const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
@@ -90,6 +91,7 @@ var _road_topology := NetRoadTopology.new()
 var _network_junctions := NetRoadJunctions.new()
 var _road_stations := {}
 var _grade: RefCounted
+var _vertical_alignment := VerticalAlignment.new()
 var _ground_cover: Image
 var _ground_cover_texture: ImageTexture
 var _ground_cover_dirty := false
@@ -138,6 +140,7 @@ func _ready() -> void:
 	_building_material = _material(Color(0.43, 0.50, 0.58))
 	_grade = TerrainGrade.new()
 	_grade.prepare_cut_transitions(_roads)
+	_vertical_alignment.prepare(_roads,_imported_deck_height)
 	if enable_west_main_junction_proof:
 		_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
 		if _road_core_store == null:
@@ -150,7 +153,7 @@ func _ready() -> void:
 	_road_topology.build(_roads)
 	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
-	_grade.build(_roads,elevation_at,_deck_height,true)
+	_grade.build(_roads,elevation_at,_deck_height,true,_vertical_alignment)
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
 	_make_landmarks()
@@ -922,6 +925,10 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 
 
 func _deck_height(p: Vector2, level: float, route: String) -> float:
+	return _vertical_alignment.height(p,route,_imported_deck_height(p,level,route))
+
+
+func _imported_deck_height(p: Vector2, level: float, route: String) -> float:
 	var h := elevation_at(p.x, p.y) + 0.25 - float(_grade.cut_at(p,level,route))
 	if route == "I-490" and p.x > 110 and p.x < 470 and p.y > 70 and p.y < 400:
 		# Authored bridge-deck approximation through the river crossing, not surveyed elevation.

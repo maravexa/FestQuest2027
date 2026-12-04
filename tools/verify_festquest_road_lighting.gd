@@ -122,12 +122,13 @@ func _run() -> void:
 	_check("the real day/night phase enables exactly the capped nearest spots",
 		_count(lighting) == 3 and lighting._lamp_material.emission_enabled)
 	_check("upper and lower road labels resolve separately at the same coordinates",
-		map.street_at(upper) == "I-490" and map.street_at(lower) == "S-590" and is_equal_approx(upper.y-lower.y, 4.0))
+		map.street_at(upper) == "I-490" and map.street_at(lower) == "S-590" and upper.y-lower.y > 5.0)
 	await tree.physics_frame
 	_check("both production decks have separate road collision surfaces",
 		# Source centerlines cross at these coordinates; upper half-width is
 		# 5.1 m and lower 4.2 m. New road surface sits one 2% crown above deck datum.
 		_road_hit(player,upper+Vector3.UP*(5.1*0.020)) and _road_hit(player,lower+Vector3.UP*(4.2*0.020)))
+	_verify_spanning_deck(player,lower,upper)
 	_check("upper asphalt intersects a real downward spot",
 		lighting._spots.any(func(s: SpotLight3D) -> bool: return _contains(s, upper)))
 	_check("entire sampled underpass cross-section is below spot volume",
@@ -244,6 +245,29 @@ func _road_hit(player: PhysicsBody3D, point: Vector3) -> bool:
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
 	return not hit.is_empty() and hit.collider.is_in_group("rochester_road_surface") \
 		and absf(hit.position.y - point.y) < 0.035
+
+
+func _verify_spanning_deck(player: PhysicsBody3D, lower: Vector3, upper: Vector3) -> void:
+	var space := player.get_world_3d().direct_space_state
+	var hits := 0
+	var smallest_gap := INF
+	for x in range(-4,5):
+		for z in range(-2,3):
+			var shift := Vector3(float(x)*0.56+0.113,0.0,float(z)*0.22+0.071)
+			var upper_ray := PhysicsRayQueryParameters3D.create(upper+shift+Vector3.UP*0.55,
+				upper+shift-Vector3.UP*0.55,1,[player.get_rid()])
+			var lower_ray := PhysicsRayQueryParameters3D.create(lower+shift+Vector3.UP*0.55,
+				lower+shift-Vector3.UP*0.55,1,[player.get_rid()])
+			var top := space.intersect_ray(upper_ray)
+			var bottom := space.intersect_ray(lower_ray)
+			if top.is_empty() or bottom.is_empty() or not top.collider.is_in_group("rochester_road_surface") \
+				or not bottom.collider.is_in_group("rochester_road_surface"):
+				print("FQ_SPAN_SAMPLE ",shift," top=",top.get("collider")," lower=",bottom.get("collider"))
+				continue
+			hits+=1
+			smallest_gap=minf(smallest_gap,top.position.y-bottom.position.y-0.65)
+	_check("%d/45 cross-span ray pairs hit separate real road faces; estimated minimum game soffit gap %.2fm" %
+		[hits,smallest_gap], hits==45 and smallest_gap>4.85)
 
 
 func _underpass_outside_spots(map: Node3D, lighting: Node3D) -> bool:

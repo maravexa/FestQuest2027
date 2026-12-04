@@ -12,6 +12,7 @@ const TILE := 256.0
 const SHOULDER_FULL := 8.0
 const SHOULDER_FEATHER := 18.0
 const ROAD_CLEARANCE := 0.24
+const FITTED_ROAD_CLEARANCE := 0.46
 
 var _buckets: Dictionary = {}
 var _cut_protection: Dictionary = {}
@@ -86,7 +87,7 @@ func _protect_cut(p: Vector2, cut: float) -> float:
 	return cut*smoothstep(0.0,PROTECTION_RADIUS*PROTECTION_RADIUS,min_dist)
 
 
-func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_reference: bool = false) -> void:
+func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_reference: bool = false, alignment: RefCounted = null) -> void:
 	_elevation = heights
 	_deck_height = deck
 	_use_rochester_reference = use_rochester_reference
@@ -101,25 +102,28 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			var route := str(row[7])
 			if downtown or route.begins_with("I-") or route.begins_with("S-"):
 				_fine_tiles[tile] = true
-			# Do not infer deck grades from a topological z level. Ground
-			# conditioning is only permitted when both endpoints are at grade.
-			if maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
-				continue
 			var a := Vector2(float(row[0]),float(row[1]))
 			var b := Vector2(float(row[2]),float(row[3]))
 			if a.distance_squared_to(b) < 0.01:
 				continue
+			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route)
+			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
+				continue
 			var marker := a.lerp(b,0.5)
-			if float(deck.call(marker,0.0,route))-float(heights.call(marker.x,marker.y)) > 0.60:
-				continue # independently authored elevated bridge approach
+			# The upper profile never depresses ground below a bridge simply
+			# because a topology tag changed. A fitted *cut* may seat the land
+			# near a formerly elevated row that now approaches the true slope.
+			var marker_level := lerpf(float(row[4]),float(row[5]),0.5)
+			if not fitted and float(deck.call(marker,marker_level,route))-float(heights.call(marker.x,marker.y)) > 0.60:
+				continue
 			var width := float(row[6])
 			var radius := width+SHOULDER_FEATHER
 			# When the standard at-grade sampler is in use, the height callback is
 			# exactly DEM + .25 - cut, except I-490's separately modeled bridge.
 			# Resolve route identity once when reading the GIS, not per projection.
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
-				not _protected_route(route),route=="I-490",
-				width*width,(width+10.0)*(width+10.0)]
+				not _protected_route(route),route=="I-490" or fitted,
+				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -170,11 +174,16 @@ func sample(p: Vector2) -> float:
 			deck=raw+0.25-cut
 			# h - raw <= .25 here; the separately authored bridge may exceed .60.
 		else:
-			deck=float(_deck_height.call(closest,0.0,hint[3]))
+			var level := 0.0
+			if hint[12]:
+				var a: Vector2=hint[0]
+				var b: Vector2=hint[1]
+				level=lerpf(hint[10],hint[11],clampf(a.distance_to(closest)/a.distance_to(b),0.0,1.0))
+			deck=float(_deck_height.call(closest,level,hint[3]))
 			if deck-float(_elevation.call(closest.x,closest.y))>0.60:
 				continue
 		var extent := 1.0-smoothstep(width+SHOULDER_FULL,width+SHOULDER_FEATHER,distance)
-		var clearance := ROAD_CLEARANCE
+		var clearance := FITTED_ROAD_CLEARANCE if hint[12] else ROAD_CLEARANCE
 		if is_street:
 			extent=1.0-smoothstep(width+5.0,width+12.0,distance)
 			clearance=lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
