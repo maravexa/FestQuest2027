@@ -418,8 +418,12 @@ func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
 		and nav._map_view._visible_labels.size() >= 4)
 	var zoom: float = nav._map_view._meters_per_pixel
 	_send_wheel(MOUSE_BUTTON_WHEEL_UP,nav._map_view.get_global_rect().get_center())
-	await tree.process_frame
-	_check("actual popup scroll zooms the map", nav._map_view._meters_per_pixel < zoom)
+	# Wheel input now schedules a camera animation; after just one test
+	# frame it is legal for the rendered lens to be at its original scale.
+	var zoom_deadline:=Time.get_ticks_msec()+750
+	while nav._map_view._meters_per_pixel>=zoom-0.001 and Time.get_ticks_msec()<zoom_deadline:
+		await tree.process_frame
+	_check("actual popup scroll zooms the map", nav._map_view._meters_per_pixel < zoom-0.001)
 	await _key(KEY_ESCAPE)
 	_check("one Escape closes map and restores gameplay, not pause", not nav.is_map_open()
 		and not tree.paused and not controller._paused and Input.mouse_mode == saved_mouse)
