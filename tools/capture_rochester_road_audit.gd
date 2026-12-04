@@ -158,6 +158,22 @@ func _run() -> void:
 			["aerial-west-main-plan",Vector2(-96,-282),Vector2(-96,-282),"",-1,160.0,-160.0,"noon",138.0],
 			["aerial-east-i490-oblique",Vector2(7107,3390),Vector2(7243,3442),"",-1,53.0,0.0,"noon",0.0],
 		]
+		var requested:=OS.get_environment("FQ_ROAD_AUDIT_AERIAL_POINT")
+		if not requested.is_empty():
+			var parts:=requested.split(",")
+			if parts.size()!=2 or not parts[0].strip_edges().is_valid_float() or not parts[1].strip_edges().is_valid_float():
+				push_error("FQ_ROAD_AUDIT_AERIAL_POINT expects world X,Z in metres")
+				tree.quit(2)
+				return
+			var point:=Vector2(parts[0].to_float(),parts[1].to_float())
+			if not point.is_finite() or not map._in_bounds(map._tile_for(point)):
+				push_error("Aerial target is outside the map")
+				tree.quit(2)
+				return
+			shots=[
+				["aerial-custom-plan",point,point,"",-1,250.0,-250.0,"noon",220.0],
+				["aerial-custom-oblique",point+Vector2(-116.0,-106.0),point,"",-1,69.0,0.0,"noon",0.0],
+			]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:

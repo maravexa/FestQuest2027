@@ -20,6 +20,8 @@ writes the raw PNGs and `result.json` to the printed scratch directory. It
 never uses personal saves. Distant tiles can still be queued; judge only the
 main subject, not an apparent pavement end at the edge of the streamed area.
 Use `FQ_ROAD_AUDIT_VIEWS=aerial-east-i490-oblique` to repeat a single camera.
+Set `FQ_ROAD_AUDIT_AERIAL_POINT=-2480,-560` to capture north-up and oblique
+views of a different finding from its world X/Z coordinates.
 Keep the same render settings and view before and after each geometry change.
 These captures are not a controller test or frame-rate benchmark.
 
@@ -44,3 +46,10 @@ native captures, not claims that the issues were fixed.
 | `aerial-ridge-oblique` | Short spur ends in grass within the local subject area, not at the distant draw boundary. Its projected endpoint matches East Ridge Road to NY-590 SB source 437617970 at about (5328, −5587); no other frozen source endpoint is within 1 m. Check the source connector and routing before joining or deleting it. |
 | `aerial-west-main-plan` | Paint and marked crossing registration can be inspected without elevation perspective. Multiple sidewalk edges taper abruptly; distinguish intentionally authored curb/driveway openings from gaps before altering the street. |
 | `aerial-east-i490-oblique` | One carriageway visibly ripples along the cut. Source 515877624 on the held register includes approximately 9.0% at (7346, 3555) and 8.5% at (7282, 3495), plus abrupt crest/sag groups. Repeat this exact camera and the physical road sampler after a grade change. |
+
+The east I-490 comparison was repeated after fitting the ground-level pavement.
+The readout confirmed identical eye XYZ, target XYZ, perspective and
+1920×1080 resolution. The visible outer edge and dash waves on the opposite
+carriageway are reduced. The numeric comparison remains a road sampler
+measurement; the wider scenery can differ while outer tiles stream. Custom
+coordinate mode was also exercised at (−2480, −560) in both views.
