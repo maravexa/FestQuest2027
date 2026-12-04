@@ -15,6 +15,8 @@ extends Control
 signal resume_requested
 signal main_menu_requested
 signal quit_requested
+signal vr_requested(map_id: StringName)
+signal leave_vr_requested
 
 ## Set true by the controller while the quit confirmation is showing on top, so this menu stops
 ## acting on Esc (the confirmation dialog owns the key then).
@@ -25,6 +27,8 @@ var _controls_panel: OverworldControlsPanel = null
 var _video_panel: OverworldVideoPanel = null
 var _performance_panel: OverworldPerformancePanel = null
 var _resume_button: Button = null
+var _vr_launch_buttons: Array[Button] = []
+var _leave_vr_button: Button = null
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -72,6 +76,14 @@ func _build_ui() -> void:
 	MenuStyle.style_menu_button(_resume_button, 18, 280, 48)
 	_resume_button.pressed.connect(func() -> void: resume_requested.emit())
 	vbox.add_child(_resume_button)
+
+	_add_vr_button(vbox, "The Younger Scrolls", FestQuestMapLayer.YOUNGER_SCROLLS_ENTRY)
+	_add_vr_button(vbox, "Vampirates", FestQuestMapLayer.VAMPIRATES_ENTRY)
+	_leave_vr_button = Button.new()
+	_leave_vr_button.text = "Return to Overworld"
+	MenuStyle.style_menu_button(_leave_vr_button, 18, 280, 48)
+	_leave_vr_button.pressed.connect(func() -> void: leave_vr_requested.emit())
+	vbox.add_child(_leave_vr_button)
 
 	var controls_button := Button.new()
 	controls_button.text = "Controls"
@@ -129,7 +141,19 @@ func _build_ui() -> void:
 
 ## Shows the pause menu from its top-level state: main menu visible, sub-screens hidden,
 ## Resume focused.
-func popup() -> void:
+func _add_vr_button(vbox: VBoxContainer, text: String, map_id: StringName) -> void:
+	var button := Button.new()
+	button.text = text
+	MenuStyle.style_menu_button(button, 18, 280, 48)
+	button.pressed.connect(func() -> void: vr_requested.emit(map_id))
+	_vr_launch_buttons.append(button)
+	vbox.add_child(button)
+
+
+func popup(in_overworld: bool = false, in_hosted_vr: bool = false) -> void:
+	for button: Button in _vr_launch_buttons:
+		button.visible = in_overworld
+	_leave_vr_button.visible = in_hosted_vr
 	input_blocked = false
 	visible = true
 	_controls_panel.visible = false

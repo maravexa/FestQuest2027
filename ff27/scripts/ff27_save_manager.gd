@@ -39,9 +39,12 @@ signal load_failed(slot: String, error: String)
 ## this to know the restore is truly done.
 signal scene_state_applied()
 
+const ProfileJson = preload("res://shared/util/profile_json.gd")
+
 const SAVE_DIR: String = "user://saves/"
 const SAVE_EXTENSION: String = ".save"
 const AUTO_SAVE_SLOT: String = "autosave"
+const OVERWORLD_AUTO_SAVE_SLOT: String = "overworld_autosave"
 const AUTO_SAVE_INTERVAL: float = 60.0
 const AUTO_SAVE_MIN_INTERVAL: float = 10.0
 
@@ -64,6 +67,9 @@ var _auto_save_timer: float = 0.0
 var _auto_save_cooldown: float = 0.0
 var _auto_save_enabled: bool = true
 
+## A hosted VR game may never write the parent checkpoint or a normal save slot.
+var _hosted_vr: bool = false
+
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
@@ -81,7 +87,7 @@ func _process(delta: float) -> void:
 	# serialize+write would otherwise hitch the game while a mini-game layer is open on top
 	# (this autoload runs with PROCESS_MODE_ALWAYS). Pausing the timer also resumes it where it
 	# left off when the player returns to FF27.
-	if _auto_save_enabled and _is_ff27_active():
+	if _auto_save_enabled and not _hosted_vr and _is_ff27_active():
 		_auto_save_timer += delta
 		if _auto_save_timer >= AUTO_SAVE_INTERVAL:
 			_auto_save_timer = 0.0
@@ -115,6 +121,9 @@ func _unhandled_input(event: InputEvent) -> void:
 ## ---- SAVE ----
 
 func save_game(slot: String) -> bool:
+	if _hosted_vr:
+		save_failed.emit(slot, "Exit VR before saving your Overworld game.")
+		return false
 	var save_data: Dictionary = {}
 
 	save_data["metadata"] = {
@@ -155,15 +164,10 @@ func save_game(slot: String) -> bool:
 	save_data["progression"] = CharacterProgression.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		var err: int = FileAccess.get_open_error()
-		save_failed.emit(slot, "Could not open file: %s" % error_string(err))
+	var result := ProfileJson.write(path, save_data)
+	if result != OK:
+		save_failed.emit(slot, "Could not save: %s" % error_string(result))
 		return false
-
-	var json_string: String = JSON.stringify(save_data, "  ")
-	file.store_string(json_string)
-	file.close()
 
 	save_completed.emit(slot)
 	return true
@@ -174,8 +178,43 @@ func auto_save() -> void:
 		return
 	if _auto_save_cooldown > 0.0:
 		return
-	save_game(AUTO_SAVE_SLOT)
-	_auto_save_cooldown = AUTO_SAVE_MIN_INTERVAL
+	if _hosted_vr or not _is_ff27_active():
+		return
+	var controller := get_tree().get_first_node_in_group("overworld_controller")
+	if controller != null and controller.is_map_booting():
+		return
+	var ctx: Object = _map_context()
+	if ctx == null or ctx.active_map == null:
+		return
+	var main_world := FestQuestMapLayer.for_map(ctx.active_map.map_id) == FestQuestMapLayer.Kind.OVERWORLD
+	if save_game(OVERWORLD_AUTO_SAVE_SLOT if main_world else AUTO_SAVE_SLOT):
+		_auto_save_cooldown = AUTO_SAVE_MIN_INTERVAL
+
+
+func preferred_continue_slot() -> String:
+	if has_save(OVERWORLD_AUTO_SAVE_SLOT):
+		return OVERWORLD_AUTO_SAVE_SLOT
+	return AUTO_SAVE_SLOT if has_save(AUTO_SAVE_SLOT) else ""
+
+
+func begin_hosted_vr() -> bool:
+	var ctx: Object = _map_context()
+	if _hosted_vr or ctx == null or ctx.active_map == null:
+		return false
+	if FestQuestMapLayer.for_map(ctx.active_map.map_id) != FestQuestMapLayer.Kind.OVERWORLD:
+		return false
+	if not save_game(OVERWORLD_AUTO_SAVE_SLOT):
+		return false
+	_hosted_vr = true
+	return true
+
+
+func is_hosted_vr() -> bool:
+	return _hosted_vr
+
+
+func end_hosted_vr() -> void:
+	_hosted_vr = false
 
 
 ## True when FF27 is the active layer (no mini-game layer pushed on top of it).

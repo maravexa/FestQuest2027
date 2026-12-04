@@ -383,7 +383,7 @@ func _build_ui() -> void:
 	right_col.add_child(footer)
 
 	var select_btn: Button = Button.new()
-	select_btn.text = "Select"
+	select_btn.text = "Start Game" if OverworldBootParams.creator_starts_overworld else "Select"
 	select_btn.tooltip_text = "Play as this character."
 	MenuStyle.style_menu_button(select_btn)
 	MenuStyle.style_start_button(select_btn)
@@ -2109,6 +2109,12 @@ func _on_select() -> void:
 	PlayerCharacter.set_selected_id(id)
 	PlayerCharacter.set_cosmetics(id, _working)
 	_commit_loadout()
+	if OverworldBootParams.creator_starts_overworld:
+		OverworldBootParams.creator_starts_overworld = false
+		OverworldBootParams.initial_map_id = FestQuestMapLayer.START_MAP
+		if get_tree().change_scene_to_file("res://ff27/scenes/overworld.tscn") != OK:
+			OverworldBootParams.clear()
+		return
 	_go_back()
 
 
@@ -2529,4 +2535,5 @@ func _on_back() -> void:
 
 
 func _go_back() -> void:
+	OverworldBootParams.creator_starts_overworld = false
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)

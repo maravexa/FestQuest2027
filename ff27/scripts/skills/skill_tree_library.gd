@@ -3,11 +3,11 @@
 ## The overworld ("ff27" folder) hosts three sub-contexts, each with its own set of skill trees:
 ##   FF25 "The Younger Scrolls" — the overworld map + infinite-map test → 6 guild trees.
 ##   FF26 "Vampirates"          — Crimson Cove + island maps            → the 7 deadly sins.
-##   FF27 "Cyberfest"           — not yet implemented                   → a single stub tree.
+##   FF27 "Cyberfest"           — real-world Overworld maps            → a single stub tree.
 ##
 ## Which context the player is in is inferred from the active map id (SkillTreeLibrary.current_context):
 ## island maps are Vampirates (FF26); everything else the overworld currently ships (festival, plaza,
-## infinite, procgen, dungeons) is The Younger Scrolls (FF25). FF27 has no live map yet.
+## infinite, procgen, dungeons) is The Younger Scrolls (FF25), except explicit real-world maps.
 ##
 ## Every tree shares ONE canonical node layout (CANONICAL_LAYOUT) — same tiers, columns, and dependency
 ## edges — so the trees are visually identical in structure and differ only in faction colour. The stub
@@ -80,32 +80,14 @@ const CONTEXT_NAMES: Dictionary = {
 # Context resolution
 # ---------------------------------------------------------------------------
 
-## The sub-context for a given overworld map id. Island maps (and their islet dungeons) are Vampirates
-## (FF26); every other map the overworld ships today — festival, plaza, infinite, procgen, dungeons — is
-## The Younger Scrolls (FF25). FF27 has no live map yet, so it's never inferred here.
+## Skill-tree context follows the same map classification as the Overworld shell.
 static func context_for_map(map_id: StringName) -> int:
-	var registry: GDScript = _map_registry()
-	if registry != null and (registry.is_island_id(map_id) or registry.is_island_dungeon_id(map_id)):
-		return Context.FF26
+	match FestQuestMapLayer.for_map(map_id):
+		FestQuestMapLayer.Kind.VAMPIRATES:
+			return Context.FF26
+		FestQuestMapLayer.Kind.OVERWORLD:
+			return Context.FF27
 	return Context.FF25
-
-
-## ProceduralMapRegistry, or null in a build with no overworld.
-##
-## Loaded by PATH rather than named for the same reason as _map_context() below: this library is
-## reached from the SkillEffects autoload, and the registry's generator half annotates
-## TerrainGenerator, so naming it dragged the terrain builder into the boot compile — fatal on the
-## Icons TCG standalone's disable_3d engine template (see BuildProfile.has_3d). Only the two id
-## classifiers are wanted here and they are pure string-prefix checks; a null registry simply means
-## no island map can exist in this build, so the FF25 default below is already the right answer.
-static var _map_registry_script: GDScript = null
-
-static func _map_registry() -> GDScript:
-	if not BuildProfile.has_3d():
-		return null
-	if _map_registry_script == null:
-		_map_registry_script = load("res://ff27/scripts/procgen/procedural_map_registry.gd") as GDScript
-	return _map_registry_script
 
 
 ## The player's current sub-context, read from the live map (MapRouter, then MapContext as a fallback).

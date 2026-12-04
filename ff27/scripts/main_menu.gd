@@ -138,7 +138,7 @@ func _build_left_column(column: VBoxContainer) -> void:
 	column.add_child(_make_spacer(8))
 
 	var continue_btn: Button = _add_button(column, "Continue")
-	if FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
+	if not FF27SaveManager.preferred_continue_slot().is_empty():
 		continue_btn.pressed.connect(_on_continue_pressed)
 		_plain_buttons.append(continue_btn)
 	else:
@@ -146,7 +146,9 @@ func _build_left_column(column: VBoxContainer) -> void:
 		continue_btn.tooltip_text = "No save found"
 		MenuStyle.style_disabled_button(continue_btn)
 
-	_add_stub_button(column, "New Game")
+	var new_game_btn := _add_button(column, "New Game")
+	new_game_btn.pressed.connect(_on_new_game_pressed)
+	_plain_buttons.append(new_game_btn)
 
 	var overworld_btn: Button = _add_button(column, "Enter the Overworld")
 	MenuStyle.style_start_button(overworld_btn)
@@ -380,8 +382,18 @@ func _on_continue_pressed() -> void:
 	_start_overworld()
 
 
+func _on_new_game_pressed() -> void:
+	OverworldBootParams.creator_starts_overworld = true
+	var result := get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+	if result != OK:
+		OverworldBootParams.creator_starts_overworld = false
+
+
 func _on_enter_overworld_pressed() -> void:
-	OverworldBootParams.initial_map_id = &"festival"
+	if not FileAccess.file_exists(PlayerCharacter.SETTINGS_FILE):
+		_on_new_game_pressed()
+		return
+	OverworldBootParams.initial_map_id = FestQuestMapLayer.START_MAP
 	_start_overworld()
 
 

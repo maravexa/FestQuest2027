@@ -11,6 +11,9 @@ static var initial_map_id: StringName = &""
 ## When true, restore the autosave after boot (main menu "Continue").
 static var auto_load_save: bool = false
 
+## One-shot handoff from New Game to the existing character creator.
+static var creator_starts_overworld: bool = false
+
 
 static func has_request() -> bool:
 	return initial_map_id != &"" or auto_load_save

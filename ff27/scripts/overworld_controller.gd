@@ -31,6 +31,8 @@ var _pause_layer: CanvasLayer = null
 var _pause_menu: OverworldPauseMenu = null
 var _quit_dialog: StyledConfirmDialog = null
 var _paused: bool = false
+var _vr_transitioning: bool = false
+var _booting: bool = true
 var _mouse_mode_before_pause: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # --- Crafting / Cooking station menu ---
@@ -71,6 +73,7 @@ var _player_dead: bool = false
 var _mouse_mode_before_death: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 func _ready() -> void:
+	add_to_group("overworld_controller")
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
 	# runs before this scene's _ready — so they already exist in the InputMap here. The pause menu's
@@ -94,7 +97,7 @@ func _ready() -> void:
 	# fading-in veil. The matching reveal (fade_out) happens once the target map is ready, via the
 	# auto-load / boot-params paths below (which now also handle the "already on the requested map"
 	# case so the veil can never be left stuck up).
-	if OverworldBootParams.has_request() or (auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT)):
+	if OverworldBootParams.has_request() or (auto_load_on_start and not FF27SaveManager.preferred_continue_slot().is_empty()):
 		_loading_screen.show_opaque()
 
 	# The map owns the spawn point now; place the persistent player there on start. Runs
@@ -138,11 +141,12 @@ func _ready() -> void:
 	zone_manager.cell_changed.connect(func(_old: int, _new: int) -> void: FF27SaveManager.auto_save())
 
 	# Auto-load last save if available and enabled.
-	if auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
-		await _load_save_veiled(FF27SaveManager.AUTO_SAVE_SLOT)
+	if auto_load_on_start and not FF27SaveManager.preferred_continue_slot().is_empty():
+		await _load_save_veiled(FF27SaveManager.preferred_continue_slot())
 
 	# Apply any start mode the main menu requested (Continue / specific map / procedural seed).
-	_apply_boot_params()
+	await _apply_boot_params()
+	_booting = false
 
 
 ## Applies main-menu boot requests (OverworldBootParams): restore the autosave ("Continue") or
@@ -160,9 +164,9 @@ func _apply_boot_params() -> void:
 	var load_requested: bool = OverworldBootParams.auto_load_save
 	OverworldBootParams.clear()
 
-	if load_requested and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
+	if load_requested and not FF27SaveManager.preferred_continue_slot().is_empty():
 		# The save records which map the player was on; load_game re-routes to it itself.
-		await _load_save_veiled(FF27SaveManager.AUTO_SAVE_SLOT)
+		await _load_save_veiled(FF27SaveManager.preferred_continue_slot())
 		return
 
 	if requested_map != &"":
@@ -177,8 +181,7 @@ func _apply_boot_params() -> void:
 			# reads as LOADING with a live spinner, not a frozen frame.
 			await router.transition_to(requested_map)
 		else:
-			# Already on the requested map (the menu asked for the map we shipped on — e.g. "Enter the
-			# Overworld" → festival): no swap, but its world is still building behind the veil, so hold
+			# Already on the requested map: no swap, but its world may still be building, so hold
 			# the veil until it's ready and then reveal.
 			await _lower_boot_veil()
 		return
@@ -213,11 +216,13 @@ func _lower_boot_veil() -> void:
 ## Continue / auto-load into a large saved map reads as loading rather than a multi-second freeze.
 ## Falls back to a plain load if the veil isn't available. load_game re-routes to the saved map and
 ## awaits its world build itself, so this only has to bracket it with the veil + a settle beat.
-func _load_save_veiled(slot: String) -> void:
+func _load_save_veiled(slot: String) -> bool:
 	var veil: LoadingScreen = LoadingScreen.instance
 	if veil == null:
-		FF27SaveManager.load_game(slot)
-		return
+		var started := FF27SaveManager.load_game(slot)
+		if started:
+			await FF27SaveManager.scene_state_applied
+		return started
 	# Freeze the player so they can't walk/act behind the veil during the blind restore.
 	var p: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
 	var froze: bool = p != null and p.has_method("set_input_enabled")
@@ -236,6 +241,7 @@ func _load_save_veiled(slot: String) -> void:
 	if froze and is_instance_valid(p):
 		p.set_input_enabled(true)
 	await veil.fade_out()
+	return ok
 
 ## Positions the persistent player at the active map's default spawn. The player node lives
 ## in the shell (it is reused across maps), while the spawn point travels with the map, so a
@@ -524,7 +530,7 @@ func _on_character_closed() -> void:
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.
 ## The menu and its host CanvasLayer are PROCESS_MODE_ALWAYS, so they keep running while paused.
 func _open_pause() -> void:
-	if _paused:
+	if _booting or _paused or _vr_transitioning:
 		return
 	_paused = true
 
@@ -534,13 +540,52 @@ func _open_pause() -> void:
 		_pause_menu.resume_requested.connect(_on_pause_resume)
 		_pause_menu.main_menu_requested.connect(_on_pause_main_menu)
 		_pause_menu.quit_requested.connect(_on_pause_quit_requested)
+		_pause_menu.vr_requested.connect(_on_launch_vr)
+		_pause_menu.leave_vr_requested.connect(_on_leave_vr)
 		_pause_layer.add_child(_pause_menu)
 
 	# Free the cursor so the menu is clickable, then pause the tree.
 	_mouse_mode_before_pause = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
-	_pause_menu.popup()
+	var ctx := MapContext.instance
+	var in_overworld := ctx != null and ctx.active_map != null and FestQuestMapLayer.for_map(ctx.active_map.map_id) == FestQuestMapLayer.Kind.OVERWORLD
+	_pause_menu.popup(in_overworld, FF27SaveManager.is_hosted_vr())
+
+
+## Ignore zone-triggered writes from the temporary startup map.
+func is_map_booting() -> bool:
+	return _booting
+
+
+func _on_launch_vr(map_id: StringName) -> void:
+	var router := get_node_or_null("../MapRouter") as MapRouter
+	if _vr_transitioning or router == null or not FestQuestMapLayer.is_vr(map_id):
+		return
+	if not FF27SaveManager.begin_hosted_vr():
+		push_warning("OverworldController: cannot launch VR without an Overworld checkpoint.")
+		return
+	_vr_transitioning = true
+	_on_pause_resume()
+	await router.transition_to(map_id)
+	if router.current_map_id != map_id:
+		FF27SaveManager.end_hosted_vr()
+	_vr_transitioning = false
+
+
+func _on_leave_vr() -> void:
+	if _vr_transitioning or not FF27SaveManager.is_hosted_vr():
+		return
+	_vr_transitioning = true
+	_on_pause_resume()
+	if await _load_save_veiled(FF27SaveManager.OVERWORLD_AUTO_SAVE_SLOT):
+		FF27SaveManager.end_hosted_vr()
+	_vr_transitioning = false
+
+
+func _exit_tree() -> void:
+	# A quit from VR resumes from the checkpoint on the next Continue.
+	FF27SaveManager.end_hosted_vr()
 
 
 ## Resume (button or Escape on the menu): hide the menu, unpause, and restore the prior cursor mode.
