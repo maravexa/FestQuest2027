@@ -7,7 +7,7 @@ const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const CITY_CUT_M := 0.48
 const CUT_SEAT_CLEARANCE_M := 0.14
 
-const CELL := 32.0
+const CELL := 16.0
 const TILE := 256.0
 const SHOULDER_FULL := 8.0
 const SHOULDER_FEATHER := 18.0
@@ -27,15 +27,20 @@ var _normal_cache: Dictionary = {}
 var _relief := FastNoiseLite.new()
 var _deck_height: Callable
 var _elevation: Callable
+var _use_rochester_reference := false
 
 
 static func street_cut(p: Vector2, level: float, route: String) -> float:
 	if _protected_route(route):
 		return 0.0
+	return _unprotected_cut(p)*(1.0-smoothstep(0.0,0.45,absf(level)))
+
+
+static func _unprotected_cut(p: Vector2) -> float:
 	var core := 1.0-smoothstep(1520.0,1950.0,p.length())
 	var east := smoothstep(1180.0,1450.0,p.x)*(1.0-smoothstep(3350.0,3820.0,p.x))
 	east *= smoothstep(-1250.0,-900.0,p.y)*(1.0-smoothstep(1400.0,1750.0,p.y))
-	return CITY_CUT_M*maxf(core,east)*(1.0-smoothstep(0.0,0.45,absf(level)))
+	return CITY_CUT_M*maxf(core,east)
 
 
 static func _protected_route(route: String) -> bool:
@@ -66,18 +71,25 @@ func prepare_cut_transitions(roads: Dictionary) -> void:
 
 
 func cut_at(p: Vector2,level: float,route: String) -> float:
-	var cut := street_cut(p,level,route)
+	return _protect_cut(p,street_cut(p,level,route))
+
+
+func _protect_cut(p: Vector2, cut: float) -> float:
 	if cut<0.001:
 		return 0.0
+	var here := _cell(p)
+	if not _cut_protection.has(here):
+		return cut
 	var min_dist := PROTECTION_RADIUS*PROTECTION_RADIUS
-	for point: Vector2 in _cut_protection.get(_cell(p),[]):
+	for point: Vector2 in _cut_protection[here]:
 		min_dist=minf(min_dist,p.distance_squared_to(point))
 	return cut*smoothstep(0.0,PROTECTION_RADIUS*PROTECTION_RADIUS,min_dist)
 
 
-func build(roads: Dictionary, heights: Callable, deck: Callable) -> void:
+func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_reference: bool = false) -> void:
 	_elevation = heights
 	_deck_height = deck
+	_use_rochester_reference = use_rochester_reference
 	_relief.seed = 42765
 	_relief.frequency = 0.061
 	_relief.fractal_octaves = 2
@@ -100,8 +112,14 @@ func build(roads: Dictionary, heights: Callable, deck: Callable) -> void:
 			var marker := a.lerp(b,0.5)
 			if float(deck.call(marker,0.0,route))-float(heights.call(marker.x,marker.y)) > 0.60:
 				continue # independently authored elevated bridge approach
-			var radius := float(row[6])+SHOULDER_FEATHER
-			var hint := [a,b,float(row[6]),route,Kit.eligible_walk(row)]
+			var width := float(row[6])
+			var radius := width+SHOULDER_FEATHER
+			# When the standard at-grade sampler is in use, the height callback is
+			# exactly DEM + .25 - cut, except I-490's separately modeled bridge.
+			# Resolve route identity once when reading the GIS, not per projection.
+			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
+				not _protected_route(route),route=="I-490",
+				width*width,(width+10.0)*(width+10.0)]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -136,27 +154,30 @@ func sample(p: Vector2) -> float:
 	for hint: Array in _buckets.get(_cell(p),[]):
 		var closest := Geometry2D.get_closest_point_to_segment(p,hint[0],hint[1])
 		var distance_squared := p.distance_squared_to(closest)
+		if distance_squared >= float(hint[5]):
+			continue
+		if detail>0.0:
+			detail=minf(detail,smoothstep(hint[8],hint[9],distance_squared))
 		var width := float(hint[2])
-		var limit := width+SHOULDER_FEATHER
-		if distance_squared >= limit*limit:
+		var cut := _protect_cut(closest,_unprotected_cut(closest)) if hint[6] else 0.0
+		var is_street: bool = hint[4] and cut>0.10
+		var distance := sqrt(distance_squared)
+		if is_street and distance>=width+12.0:
 			continue
-		var ramp := smoothstep(width*width, (width+10.0)*(width+10.0), distance_squared)
-		detail = minf(detail,ramp)
-		var deck := float(_deck_height.call(closest,0.0,hint[3]))
-		# The bridge transition can start between source segment samples. Never
-		# lower the bare terrain under the independently elevated portion.
-		if deck-float(_elevation.call(closest.x,closest.y)) > 0.60:
-			continue
-		# Under the city carriageway, reserve clearance; beyond the walk
-		# the cut returns to the existing terrain, not to a lowered trench.
-		# Keep the wider inherited shoulder cut for freeway/raised approaches.
-		var is_street: bool = hint[4] and cut_at(closest,0.0,hint[3])>0.10
-		var extent := 1.0-smoothstep(width+SHOULDER_FULL,limit,sqrt(distance_squared))
+		var deck: float
+		if _use_rochester_reference and not hint[7]:
+			var raw := source if distance_squared==0.0 else float(_elevation.call(closest.x,closest.y))
+			deck=raw+0.25-cut
+			# h - raw <= .25 here; the separately authored bridge may exceed .60.
+		else:
+			deck=float(_deck_height.call(closest,0.0,hint[3]))
+			if deck-float(_elevation.call(closest.x,closest.y))>0.60:
+				continue
+		var extent := 1.0-smoothstep(width+SHOULDER_FULL,width+SHOULDER_FEATHER,distance)
 		var clearance := ROAD_CLEARANCE
 		if is_street:
-			var distance := sqrt(distance_squared)
-			extent = 1.0-smoothstep(width+5.0,width+12.0,distance)
-			clearance = lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
+			extent=1.0-smoothstep(width+5.0,width+12.0,distance)
+			clearance=lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
 		var bounded_cut := maxf(source-4.5, minf(source,deck-clearance))
 		result = minf(result,lerpf(source,bounded_cut,extent))
 	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land

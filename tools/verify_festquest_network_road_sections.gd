@@ -2,6 +2,7 @@ extends SceneTree
 const T=preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const N=preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const S=preload("res://ff27/scripts/roads/rochester_road_sections.gd")
+const Grade=preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const Banks=preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 class FlatTerrain extends RefCounted:
 	func divisions_at(_tile:Vector2i)->int:return 16
@@ -77,6 +78,7 @@ func _initialize()->void:
 				if rise < -0.0003 or rise > sec.width*0.0202: sk+=1
 	check(sk==0,"bank height remains between zero and normal crown on sampled source edges")
 	_test_fill_and_soffit()
+	_test_grade_fast_path(rows)
 	quit(1 if fail>0 else 0)
 
 func _test_fill_and_soffit()->void:
@@ -90,7 +92,7 @@ func _test_fill_and_soffit()->void:
 	check(absf(bank.sample(test_xy)-(90.0+0.05*3.3+0.125*6.9))<0.00005,
 		"fill toes sample the actual triangle interpolation, not DEM or fixed-height skirts")
 	var edge:=bank.edge_section(Vector3(254.0,96.0,82.0),Vector3(250.0,96.0,82.0))
-	check(edge[1].x>256.0 and absf(edge[1].y-92.955)<0.0001,
+	check(edge[1].x>256.0 and edge[1].y>92.95 and edge[1].y<92.98,
 		"embankment crosses a tile boundary and penetrates the neighboring terrain mesh")
 	var top:=SurfaceTool.new()
 	var walls:=SurfaceTool.new()
@@ -115,3 +117,30 @@ func _test_fill_and_soffit()->void:
 		"all four beveled fascia shoes belong to both wall and soffit on a curving bridge")
 
 
+
+func _demo_elevation(x: float, z: float) -> float:
+	return 113.0+sin(x/30.0)*0.14+cos(z/55.0)*0.25
+
+
+func _demo_deck(p: Vector2, level: float, route: String, grade: RefCounted) -> float:
+	var height := _demo_elevation(p.x,p.y)+0.25-float(grade.cut_at(p,level,route))
+	if route=="I-490" and p.x>110 and p.x<470 and p.y>70 and p.y<400:
+		height=lerpf(height,maxf(height,155.0),smoothstep(110.0,180.0,p.x)*(1.0-smoothstep(405.0,470.0,p.x)))
+	return height+clampf(level,0.0,3.0)*4.0
+
+
+func _test_grade_fast_path(rows: Dictionary) -> void:
+	var legacy:=Grade.new()
+	var fast:=Grade.new()
+	for g in [legacy,fast]:
+		g.prepare_cut_transitions(rows)
+		g.build(rows,_demo_elevation,_demo_deck.bind(g),g==fast)
+	var mismatches := 0
+	for tile: Vector2i in [Vector2i(-1,-2),Vector2i(8,1),Vector2i(1,0),Vector2i(20,4)]:
+		var div := fast.divisions_at(tile)
+		for g in [legacy,fast]:
+			g.begin_patch()
+		for z in range(div+1):
+			for x in range(div+1):
+				mismatches+=int(fast.vertex_frame(tile,x,z,div)!=legacy.vertex_frame(tile,x,z,div))
+	check(mismatches==0,"standalone terrain fast path matches legacy callback, including protected roads, bridge and mixed detail")

@@ -142,7 +142,7 @@ func _ready() -> void:
 	_road_topology.build(_roads)
 	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
-	_grade.build(_roads,elevation_at,_deck_height)
+	_grade.build(_roads,elevation_at,_deck_height,true)
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
 	_make_landmarks()
