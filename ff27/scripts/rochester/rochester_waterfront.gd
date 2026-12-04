@@ -94,6 +94,10 @@ func open_lake(point: Vector2) -> bool:
 	return false
 
 
+func lake_outlines() -> Array:
+	return _lake
+
+
 func _mount_water(parent: Node3D, outline: PackedVector2Array, material: Material) -> void:
 	var points := Geometry2D.triangulate_polygon(outline)
 	if points.is_empty():
@@ -104,6 +108,7 @@ func _mount_water(parent: Node3D, outline: PackedVector2Array, material: Materia
 	for i: int in points:
 		var p: Vector2=outline[i]
 		surface.set_normal(Vector3.UP)
+		surface.set_color(Color(6.2/16.0,0.0,0.0,1.0))
 		surface.set_uv(p*0.06)
 		surface.add_vertex(Vector3(p.x,LEVEL,p.y))
 	var mesh := MeshInstance3D.new()
@@ -113,7 +118,7 @@ func _mount_water(parent: Node3D, outline: PackedVector2Array, material: Materia
 	parent.add_child(mesh)
 
 
-func mount(parent: Node3D) -> void:
+func mount(parent: Node3D, shared_water: Material = null, replaced_river: bool = false) -> void:
 	if not complete:
 		return
 	var root := Node3D.new()
@@ -125,13 +130,14 @@ func mount(parent: Node3D) -> void:
 	mat.roughness=0.27
 	mat.metallic_specular=0.52
 	for outline: PackedVector2Array in _lake:
-		_mount_water(root,outline,mat)
+		_mount_water(root,outline,shared_water if shared_water!=null else mat)
 	# The river's plotted connection extends farther upstream than the 3D
 	# lake-level pool. Clip the visual sheet before the first upstream grade.
 	var pool := PackedVector2Array([Vector2(WORLD_WEST,-NORTH),Vector2(9216,-NORTH),Vector2(9216,-8705),Vector2(WORLD_WEST,-8705)])
-	for outline: PackedVector2Array in _lower_river:
-		for piece: PackedVector2Array in Geometry2D.intersect_polygons(outline,pool):
-			_mount_water(root,piece,mat)
+	if not replaced_river:
+		for outline: PackedVector2Array in _lower_river:
+			for piece: PackedVector2Array in Geometry2D.intersect_polygons(outline,pool):
+				_mount_water(root,piece,mat)
 
 
 	_mount_harbor(root)

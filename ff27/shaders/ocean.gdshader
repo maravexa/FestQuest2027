@@ -31,6 +31,9 @@ uniform vec2 wave_drift = vec2(0.0);
 
 // CPU-baked water-column depth, covering a region_size square centred on region_center (world XZ).
 // Stored 8-bit-normalised as depth/(2*depth_encode)+0.5 so it filters linearly on any GPU (RGBA8).
+// An authored shoreline ribbon can encode visual depth in vertex red (0..16 m).
+uniform bool mesh_depth = false;
+uniform float mesh_light = 1.0;
 uniform sampler2D depth_tex : filter_linear, repeat_disable;
 uniform vec2 region_center = vec2(0.0);
 uniform float region_size = 4000.0;
@@ -165,7 +168,7 @@ vec3 ripple_normal(vec2 p, float t) {
 
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float d = sample_depth(world.xz);
+	float d = mesh_depth ? COLOR.r * 16.0 : sample_depth(world.xz);
 	v_depth = d;
 	v_world_xz = world.xz;
 
@@ -268,7 +271,7 @@ void fragment() {
 	}
 	// Alpha fade-in across the foam band, so the open water still dissolves into the dry shore (no hard rim).
 	float edge = clamp(d / foam_band, 0.0, 1.0);
-	ALBEDO = col.rgb;
+	ALBEDO = col.rgb * (mesh_depth ? mesh_light : 1.0);
 	// The toon seafoam carries its own opacity too, so its bright rings stay solid right at the shore.
 	ALPHA = max(opacity * edge, max(foam * col_foam.a, sf_toon * col_seafoam.a));
 }
