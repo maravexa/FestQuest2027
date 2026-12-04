@@ -298,8 +298,12 @@ func _test_terrain(map: Node3D) -> void:
 	var hit := map.get_world_3d().direct_space_state.intersect_ray(q)
 	_check("reference deck remains a real upward road collider", not hit.is_empty()
 		and hit.collider.is_in_group("rochester_road_surface") and hit.normal.y > 0.70)
+	# Waterfront can extend the north grid. Older Rochester checkouts may
+	# still provide the original 24-tile extent while taking this test fix.
+	var map_north: Variant = map.get("_north_tiles")
+	var north_tiles := 24 if map_north == null else int(map_north)
 	_check("far LOD mask covers every live tile but leaves outside cells visible",
-		map._ground_cover.get_pixel(tile.x+36,tile.y+24).r > 0.99 and map._ground_cover.get_pixel(0,0).r < 0.01
+		map._ground_cover.get_pixel(tile.x+36,tile.y+north_tiles).r > 0.99 and map._ground_cover.get_pixel(0,0).r < 0.01
 		and not map._ground_cover_dirty and map.find_child("RochesterDistantTerrain",false,false) != null)
 	_test_terrain_edges(map,false)
 
