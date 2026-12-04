@@ -14,6 +14,8 @@ const ZONE := Color(0.38, 0.77, 0.79, 0.83)
 const DRIVER := Color(0.44, 1.0, 1.0)
 const WAYPOINT_COLOR := Color(0.91, 0.68, 1.00)
 const PILOT_COLOR := Color(1.0, 0.82, 0.43)
+const ROUTE_CASING := Color(0.035,0.08,0.10,0.97)
+const ROUTE_INK := Color("#40ecd9")
 const CLICK_DRAG_PX := 6.0
 
 signal location_selected(point: Vector2)
@@ -33,6 +35,8 @@ var _press_center := Vector2.ZERO
 var _moved := false
 var _waypoint := Vector2.INF
 var _waypoint_distance := ""
+var _route := PackedVector2Array()
+var _chrome_exclusions: Array = []
 var _pilot := Vector2.INF
 var _initial_zoom := true
 var _viewport_road_count: int = 0
@@ -97,6 +101,20 @@ func set_waypoint(point: Vector2, distance: String) -> void:
 		return
 	_waypoint = point
 	_waypoint_distance = distance
+	queue_redraw()
+
+
+func set_route(points: PackedVector2Array) -> void:
+	if points == _route:
+		return
+	_route = points
+	queue_redraw()
+
+
+func set_chrome_exclusions(rects: Array) -> void:
+	if _small or _chrome_exclusions == rects:
+		return
+	_chrome_exclusions = rects.duplicate()
 	queue_redraw()
 
 
@@ -183,8 +201,9 @@ func _draw() -> void:
 	if size.x < 10 or size.y < 10:
 		return
 	draw_rect(Rect2(Vector2.ZERO,size), BG)
-	draw_rect(Rect2(Vector2.ONE,size-Vector2(2,2)), BORDER, false, 1)
-	var bounds := Rect2(Vector2(3,3), size-Vector2(6,6))
+	if _small:
+		draw_rect(Rect2(Vector2.ONE,size-Vector2(2,2)), BORDER, false, 1)
+	var bounds := Rect2(Vector2(3,3), size-Vector2(6,6)) if _small else Rect2(Vector2.ZERO,size)
 	var world_a := _center-size*0.5*_meters_per_pixel
 	var world_b := _center+size*0.5*_meters_per_pixel
 	var step := 200.0 if _meters_per_pixel < 4.5 else 1000.0
@@ -229,6 +248,7 @@ func _draw() -> void:
 		_viewport_road_count += paths.size()/2
 		if not paths.is_empty():
 			draw_multiline(paths,[LOCAL,MAIN,HIGHWAY][i], [1.0,1.5,2.45][i], true)
+	_paint_route()
 	if not _small:
 		_paint_labels(bounds,candidates)
 	_paint_waypoint()
@@ -237,13 +257,28 @@ func _draw() -> void:
 	draw_circle(mark,10,Color(0.03,0.07,0.08,0.95))
 	draw_colored_polygon(PackedVector2Array([mark+_heading*10.0, mark-_heading*6.0+side*6.0, mark-_heading*3.0, mark-_heading*6.0-side*6.0]), DRIVER)
 	var font := get_theme_default_font()
-	draw_string(font,Vector2(10,21),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,15,ZONE)
 	if _small:
-		var label := "M  ·  MAP" if _waypoint == Vector2.INF else "M  ·  %s direct" % _waypoint_distance
+		draw_string(font,Vector2(10,21),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,15,ZONE)
+		var label := "M  ·  MAP"
+		if _waypoint!=Vector2.INF:
+			label = "M  ·  WAYPOINT" if _waypoint_distance.is_empty() else "M  ·  %s" % _waypoint_distance
 		var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x + 12.0
 		draw_rect(Rect2(5,size.y-28,width,22),Color(0.047,0.081,0.10,0.96))
 		draw_string(font,Vector2(11,size.y-11),label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,
 			Color(0.79,0.93,0.94) if _waypoint == Vector2.INF else WAYPOINT_COLOR)
+
+
+func _paint_route() -> void:
+	if _route.size()<2:
+		return
+	var points := PackedVector2Array()
+	points.resize(_route.size())
+	for i in range(_route.size()):
+		points[i] = _to_view(_route[i])
+	# The CanvasItem clips at the map bounds. No line between disconnected
+	# points is fabricated when the route engine returns no usable route.
+	draw_polyline(points,ROUTE_CASING,6.0 if _small else 8.0,true)
+	draw_polyline(points,ROUTE_INK,3.0 if _small else 4.0,true)
 
 
 func _paint_waypoint() -> void:
@@ -259,8 +294,6 @@ func _paint_waypoint() -> void:
 	var point := _to_view(_waypoint)
 	if safe.has_point(mark):
 		var edge := _bearing_edge(mark,point,safe)
-		if mark.distance_to(edge) > 15.0:
-			draw_dashed_line(mark,edge,WAYPOINT_COLOR,1.4,6.0,false)
 		if not safe.has_point(point):
 			if _small:
 				var dir := mark.direction_to(edge)
@@ -290,6 +323,8 @@ static func _bearing_edge(from: Vector2, to: Vector2, bounds: Rect2) -> Vector2:
 func _paint_labels(bounds: Rect2, candidates: Array) -> void:
 	var font := get_theme_default_font()
 	var taken: Array[Rect2] = []
+	for exclusion: Rect2 in _chrome_exclusions:
+		taken.append(exclusion.grow(5.0))
 	_visible_labels.clear()
 	for district: Array in _districts:
 		_label_if_clear(font, str(district[2]), _to_view(district[0]), bounds, taken, 14, ZONE)

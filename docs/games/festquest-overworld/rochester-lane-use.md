@@ -9,7 +9,7 @@ Existing Core width edits still move the lane bounds the bars use.
 The map’s exact **South Avenue → East Broad** at-grade inbound carriageway
 has a two-lane **game** profile. Existing solid road space supports two lanes
 about 3.53 m wide in the nominal 8.4 m roadway. A second direction is not painted
-into this one-way segment. Use **M → South & Broad** to mark the approach and **B** for on-foot Dev travel.
+into this one-way segment. Use **M → Playtest → South & Broad** to mark the approach and **B** for on-foot Dev travel.
 The left lane has left-turn arrows; the right has
 straight-and-right arrows. Both repeat upstream prior to a single white bar,
 and bind only when the left, through and right exits belong to the same
