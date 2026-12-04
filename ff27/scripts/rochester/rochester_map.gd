@@ -163,7 +163,7 @@ func _ready() -> void:
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
 	add_child(_navigation)
-	_navigation.prepare(_roads, DISTRICTS, DOWNTOWN_SPAWN)
+	_navigation.prepare(_roads, DISTRICTS, DOWNTOWN_SPAWN, _drive_prompt)
 	_ready_tiles = true
 
 
@@ -517,10 +517,6 @@ func _build_drive_hud() -> void:
 	add_child(layer)
 	_drive_prompt = Label.new()
 	_drive_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_drive_prompt.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_drive_prompt.offset_left = -590
-	_drive_prompt.offset_right = -30
-	_drive_prompt.offset_top = 92
 	_drive_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UITextStandard.attach(_drive_prompt, UITextStandard.Role.BODY, {"outlined": true})
 	layer.add_child(_drive_prompt)

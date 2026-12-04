@@ -342,9 +342,11 @@ func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
 	var mini: Rect2 = nav._minimap.get_global_rect()
 	var district: Rect2 = nav._district_strip.get_global_rect()
 	var drive_hint: Rect2 = map._drive_prompt.get_global_rect()
-	_check("minimap fits upper right without covering drive hint; district stays below the left vitals",
-		view.encloses(mini) and mini.get_center().y < view.get_center().y
-		and is_equal_approx(view.end.x-mini.end.x,24.0) and not mini.intersects(drive_hint)
+	_check("minimap uses equal safe top/right margins; drive hint is right-aligned below it",
+		view.encloses(mini) and view.encloses(drive_hint)
+		and is_equal_approx(view.end.x-mini.end.x,24.0) and is_equal_approx(mini.position.y-view.position.y,24.0)
+		and is_equal_approx(drive_hint.end.x,mini.end.x) and is_equal_approx(drive_hint.position.y-mini.end.y,8.0)
+		and not mini.intersects(drive_hint)
 		and nav._district_strip.visible and district.position.x == 24.0
 		and district.position.y >= hud.vitals_bottom()+5 and not mini.intersects(district)
 		and not hud.zone_hud._territory_label.get_parent().visible)
@@ -366,7 +368,8 @@ func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
 	for i in range(8):
 		await tree.process_frame
 	_check("real M opens clickable map and freezes only the gameplay", nav.is_map_open()
-		and tree.paused and not nav._minimap.visible and nav._map_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+		and tree.paused and not nav._minimap.visible and not map._drive_prompt.visible
+		and nav._map_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	_check("map draws named zones and streets", nav._map_view._viewport_road_count > 0
 		and nav._map_view._visible_labels.size() >= 4)
 	var zoom: float = nav._map_view._meters_per_pixel

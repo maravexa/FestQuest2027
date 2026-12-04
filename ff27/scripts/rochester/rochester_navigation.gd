@@ -6,10 +6,10 @@ const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
 const MINIMAP_EDGE := 24.0
-# Keep the existing upper-right "E · Drive" prompt and central street label clear.
-const MINIMAP_TOP := 142.0
+const DRIVE_HINT_GAP := 8.0
 const MINIMAP_ASPECT := 184.0 / 246.0
 var _minimap: Control
+var _drive_hint: Label
 var _map_view: Control
 var _overlay: ColorRect
 var _street: Label
@@ -31,7 +31,8 @@ var _prior_pause: bool
 var _prior_mouse: Input.MouseMode
 
 
-func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2) -> void:
+func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive_hint: Label) -> void:
+	_drive_hint = drive_hint
 	var cache := View.create_cache(roads)
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -260,13 +261,18 @@ func _layout_hud() -> void:
 	_district_strip.size.x = width
 	# Logical canvas dimensions (not physical window pixels) keep the right
 	# inset fixed across display scales and on an aspect-ratio change.
-	var top := minf(MINIMAP_TOP, view.size.y * 0.25)
-	var available := Vector2(view.size.x - MINIMAP_EDGE * 2.0, view.size.y - top - MINIMAP_EDGE)
+	var available := view.size - Vector2.ONE * MINIMAP_EDGE * 2.0
 	width = maxf(0.0, minf(width, minf(available.x, available.y / MINIMAP_ASPECT)))
 	_minimap.size = Vector2(width, width * MINIMAP_ASPECT)
-	_minimap.position = view.position + Vector2(view.size.x - MINIMAP_EDGE - width, top)
+	_minimap.position = Vector2(view.end.x - MINIMAP_EDGE - width, view.position.y + MINIMAP_EDGE)
 	_district_strip.visible = _hud_allowed and not _open
 	_minimap.visible = _hud_allowed and not _open
+	# Keep the drive prompt right-aligned under the minimap, letting a longer
+	# localized name or a larger text scale extend left rather than clip.
+	_drive_hint.size = Vector2(width, 0.0)
+	_drive_hint.position = Vector2(view.end.x - MINIMAP_EDGE - _drive_hint.size.x,
+		_minimap.position.y + _minimap.size.y + DRIVE_HINT_GAP)
+	_drive_hint.visible = _hud_allowed and not _open
 
 
 func is_map_open() -> bool:
@@ -281,6 +287,7 @@ func open_map() -> bool:
 	_open = true
 	_overlay.show()
 	_minimap.hide()
+	_drive_hint.hide()
 	_district_strip.hide()
 	_street.hide()
 	_map_view.center_on_player()
