@@ -11,13 +11,14 @@ var viewer:Camera3D
 func _ready() -> void:
 	call_deferred("_run")
 
-func _quad(material:Material,w:float,z0:float,z1:float,offset:float,code:float) -> MeshInstance3D:
+func _quad(material:Material,w:float,z0:float,z1:float,offset:float,code:float,masked:=false) -> MeshInstance3D:
 	var tool:=SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for vertex:Vector3 in [Vector3(-w,0,z0),Vector3(w,0,z0),Vector3(-w,0,z1),
 			Vector3(w,0,z0),Vector3(w,0,z1),Vector3(-w,0,z1)]:
 		tool.set_uv(Vector2(vertex.x,vertex.z))
 		tool.set_uv2(Vector2(w,code))
+		tool.set_color(Color(0.0 if masked else 1.0,1,1))
 		tool.set_normal(Vector3.UP)
 		tool.add_vertex(vertex+Vector3.RIGHT*offset)
 	var item:=MeshInstance3D.new()
@@ -56,6 +57,13 @@ func _run() -> void:
 	for i in range(8):
 		await RenderingServer.frame_post_draw
 	var img:=get_viewport().get_texture().get_image()
+	# One short independent piece verifies clearance suppresses both lane colors.
+	_quad(Kit.asphalt(),1.0,2.0,8.0,-6.2,75,true)
+	for i in range(3):
+		await RenderingServer.frame_post_draw
+	img=get_viewport().get_texture().get_image()
+	var mask_ink:=_read(img,-6.2+0.105,4.0)
+	var mask_plain:=_read(img,-6.2+0.29,4.0)
 	var a:=_read(img,-4.42,0)
 	var b:=_read(img,4.42,0)
 	var dash:=_read(img,0,0)
@@ -67,10 +75,10 @@ func _run() -> void:
 	var path:=dir+"/finish-material-validation.png"
 	var result:=img.save_png(path)
 	print("FQ_FINISH_RASTER left=",a.to_html()," right=",b.to_html()," dash=",dash.to_html(),
-		" gap=",gap.to_html()," footway=",walk_col.to_html()," joint=",joint.to_html()," concrete_grain_range=",foot_range," asphalt_grain_range=",road_range," file=",path)
+		" gap=",gap.to_html()," footway=",walk_col.to_html()," joint=",joint.to_html()," masked_line=",mask_ink.to_html()," concrete_grain_range=",foot_range," asphalt_grain_range=",road_range," file=",path)
 	var good:=a.r>a.b*1.19 and b.b>b.r*0.75 and b.get_luminance()>gap.get_luminance()*1.8 \
 		and dash.get_luminance()>gap.get_luminance()*1.7 and walk_col.get_luminance()>gap.get_luminance()*1.15 \
-		and foot_range>0.04 and road_range>0.04
+		and foot_range>0.04 and road_range>0.04 and mask_ink.r<mask_plain.r*1.5 and mask_ink.r<mask_ink.b*1.15
 	get_tree().quit(0 if good and result==OK else 1)
 
 

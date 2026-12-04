@@ -55,6 +55,12 @@ void fragment() {
      white=max(white,dash*stripe(u-(-span+index*lane),0.075,footprint));
    }
  }
+ // Pilot crosswalks occupy stations 1.1–3.25 m from the junction mouth.
+ // Interpolated clearance comes from the physical crown-section sample; other
+ // roads, both directions, always use 1. Do not paint through the zebra.
+ float ink_clearance=smoothstep(3.65,3.75,COLOR.r*8.0);
+ white*=ink_clearance;
+ yellow*=ink_clearance;
  float wear=clamp(0.66+0.26*grain_luma,0.66,0.85);
  ALBEDO=mix(mix(base,white_paint.rgb,white*wear),yellow_paint.rgb,yellow*wear);
  ROUGHNESS=mix(0.96,0.80,max(white,yellow));
