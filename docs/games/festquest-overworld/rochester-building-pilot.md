@@ -102,3 +102,37 @@ The current shader emits in a normal opaque fragment pass
 `window-profile.json` reports GPU viewport timing only if the renderer supplies
 nonzero timer results. Present intervals are separate and are not GPU timings
 or a handset FPS guarantee.
+
+## South Avenue and East Broad corridor parcels
+
+The small South × East Broad pilot contains original frontage strips, not
+imported parcel/building shapes. The City’s [Center City Master Plan](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/center-city-master-plan)
+informs the streetscape. December 4, 2026 point queries to the City’s
+[Zoning Districts service](https://maps.cityofrochester.gov/server/rest/services/Open_Data/Zoning_Districts_Open_Data/FeatureServer/0)
+requested only `LABEL,CATEGORY` and `returnGeometry=false`. The northwest
+sample near the intersection and the South Avenue ramp sample were CCD-R;
+two samples east of the junction were CCD-T. These facts inform lower riverfront
+massing and a taller Midtown transition. They do not define the legal boundary,
+heights, property use, surveyed building form, or setback of any parcel.
+The [City terms](https://www.cityofrochester.gov/terms-use) describe
+non-commercial sharing with exceptions; an unrestricted reuse grant for
+packaged City/County geometry was not established. No parcel polygons,
+owner/address records, or protected map assets were downloaded or packaged.
+
+The planner uses the same hash-bound `south-broad-v1` geometry artifact as the
+vehicle routes. It admits only the jointly versioned, at-grade frontage bindings.
+A spatial index reserves the actual sampled road edges, conservative mitered
+sidewalk and corner envelopes, and structure clearance before sizing the
+oriented lots. A steep or conflicting lot is skipped rather than moved into an
+adjacent block. Each accepted lot reserves an oriented strip alongside and
+behind the façade so incidental block massing cannot intrude. The I-490
+onramp is a nonbuilding control; the Erie Aqueduct retains its own crossing
+reserve. Authored scenery, elevations and named landmark reservations outside
+those bounded strips remain separate.
+
+The production check `res://tools/verify_festquest_rochester_corridor_parcels.tscn`
+boots the normal Overworld and checks deterministic source/station placement,
+rotation, missing/mismatched data, real building collision and overlap against
+the streamed road and sidewalk collision triangles. The checked pilot placed 16 lots; 18 candidates were omitted for clearance,
+slope, or bounds. The generated stock intentionally covers a few blocks, with no doorway interiors, owner data,
+permit claims or citywide densification.

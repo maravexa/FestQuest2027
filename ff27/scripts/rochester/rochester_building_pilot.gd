@@ -27,6 +27,8 @@ const ZONE_PALETTES := {
 	&"park_residential_infill": [&"house"],
 	&"C-1": [&"storefront"],
 	&"M-1": [&"industrial"],
+	&"south_broad_riverfront": [&"brick_office",&"stone_civic",&"storefront"],
+	&"south_broad_midtown": [&"brick_office",&"stone_civic",&"glass_office",&"storefront"],
 }
 const STYLE := {
 	&"brick_office": {"band": Color("#c49873"), "wall": Color("#9d6550"), "glass": Color("#4f6873"), "story": 3.3, "bay": 3.3},
@@ -66,6 +68,8 @@ var _by_tile: Dictionary = {}
 var _skipped: Dictionary = {}
 var _ground: Callable
 var _entrance_sides: Dictionary = {}
+var _corridor_reserved: Dictionary = {}
+var _corridor_control: Array = []
 var _box := BoxMesh.new()
 var _gable := PrismMesh.new()
 var _material := StandardMaterial3D.new()
@@ -78,6 +82,8 @@ func prepare(roads: Dictionary, junction: PackedVector3Array, landmarks: Array,
 	_by_tile.clear()
 	_skipped.clear()
 	_entrance_sides.clear()
+	_corridor_reserved.clear()
+	_corridor_control.clear()
 	_ground = ground
 	_material.vertex_color_use_as_albedo = true
 	_material.roughness = 0.93
@@ -112,6 +118,43 @@ func prepare(roads: Dictionary, junction: PackedVector3Array, landmarks: Array,
 		_by_tile[tile].append(lot)
 
 	_fill_park_frontage(roads,road_junction,landmarks,accepted)
+
+
+func add_corridor_lots(compiled: Dictionary) -> void:
+	_corridor_control = compiled.get("reserve_rects",[]).duplicate()
+	for tile: Vector2i in compiled.get("by_tile",{}):
+		for lot: Array in compiled.by_tile[tile]:
+			if style_for_zone(lot[5],lot[0],lot[4]) == &"" or _entrance_sides.has(lot[0]):
+				continue
+			if not _by_tile.has(tile):
+				_by_tile[tile] = []
+			_by_tile[tile].append(lot)
+			_entrance_sides[lot[0]] = 0
+	for accepted: Dictionary in compiled.get("accepted",[]):
+		var poly: PackedVector2Array = accepted.reservation
+		var bounds := _bounds(poly)
+		var first := _tile(bounds.position)
+		var last := _tile(bounds.end)
+		for x in range(first.x,last.x+1):
+			for y in range(first.y,last.y+1):
+				var key := Vector2i(x,y)
+				if not _corridor_reserved.has(key):
+					_corridor_reserved[key] = []
+				_corridor_reserved[key].append([bounds,poly])
+
+
+func reserved_for_generated(center: Vector2, extent: Vector2) -> bool:
+	var key := _tile(center)
+	var bounds := Rect2(center-extent,extent*2.0)
+	var rect := PackedVector2Array([bounds.position,Vector2(bounds.end.x,bounds.position.y),
+		bounds.end,Vector2(bounds.position.x,bounds.end.y)])
+	for occupied: Array in _corridor_reserved.get(key,[]):
+		if bounds.intersects(occupied[0],true) and not Geometry2D.intersect_polygons(rect,occupied[1]).is_empty():
+			return true
+	for reserved: Rect2 in _corridor_control:
+		if bounds.intersects(reserved,true):
+			return true
+	return false
 
 
 func _fill_park_frontage(roads: Dictionary, junction: PackedVector2Array, landmarks: Array,
