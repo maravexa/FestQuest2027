@@ -28,14 +28,15 @@ var _gate_accum: float = 0.0
 
 func _ready() -> void:
 	add_to_group(ProfilerGroups.PARTICLES)
-	_particles = _build_particles()
+	_particles = make_surface_spray()
 	add_child(_particles)
 	if not VideoSettings.changed.is_connected(_on_video_setting_changed):
 		VideoSettings.changed.connect(_on_video_setting_changed)
 
 
-## The spray emitter: many tiny white flecks, short-lived, kicked up off the surface and pulled back down.
-func _build_particles() -> CPUParticles3D:
+## Shared with the Rochester waterfall. Defaults are the original sea spray;
+## fixed water features may change the size/rate on their own unparented node.
+static func make_surface_spray() -> CPUParticles3D:
 	var pa: CPUParticles3D = CPUParticles3D.new()
 	pa.name = "FoamSpray"
 	pa.emitting = false
@@ -92,7 +93,7 @@ func _on_video_setting_changed(key: StringName) -> void:
 
 
 ## Soft, unshaded, billboarded white spray material (reuses the shared soft-blob sprite).
-func _spray_material() -> StandardMaterial3D:
+static func _spray_material() -> StandardMaterial3D:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
