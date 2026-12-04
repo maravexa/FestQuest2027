@@ -204,7 +204,9 @@ func _verify_full_span_grades(map:Node3D)->void:
 	var manifest:Dictionary=map._vertical_alignment.pilot_manifest()
 	var bad:=0
 	var length:=0.0
+	var ids: Array[String] = []
 	for path:Dictionary in manifest.get("paths",[]):
+		ids.append(str(path.id))
 		var max_grade:=0.0
 		for row:Array in path.segments:
 			var a:=Vector2(row[0],row[1])
@@ -213,8 +215,10 @@ func _verify_full_span_grades(map:Node3D)->void:
 		bad+=int(max_grade>=12.0)
 		length+=float(path.segments[-1][9])
 		print("FQ_PILOT_SPAN %s | %.1fm | %.2f%% max grade"%[path.id,path.segments[-1][9],max_grade])
-	_check("all five baked paths meet the grade gate across %.1fm, including the feathered ends"%length,
-		manifest.get("paths",[]).size()==5 and bad==0 and length>=1500.0)
+	ids.sort()
+	_check("all six baked paths meet the grade gate across %.1fm, including the feathered ends"%length,
+		ids==["490_east","490_west_monroe_join","490_west_structure","broad_aqueduct","south_avenue","south_to_490_east"]
+		and bad==0 and length>=2200.0)
 
 func _profile(map:Node3D,label:String,points:Array,elevation_levels:Array)->float:
 	var max_pct := 0.0
