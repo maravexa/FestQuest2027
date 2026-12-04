@@ -7,5 +7,5 @@
 [node name="SpectralGTRS" parent="." instance=ExtResource("1_spectral")]
 
 [node name="CockpitEye" type="Marker3D" parent="."]
-position = Vector3(-0.3068, 0.8473, 0.3114)
+position = Vector3(-0.3068, 0.8273, 0.1914)
 rotation = Vector3(-0.065, 0, 0)
