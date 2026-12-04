@@ -5,6 +5,7 @@ var actual: Label
 var limit_value: Label
 var limit_caption: Label
 var vehicle_name: Label
+var _help: Label
 
 
 func _ready() -> void:
@@ -50,9 +51,13 @@ func _ready() -> void:
 	limit_caption = _label(signpost,"MAP LIMIT",UITextStandard.Role.SECTION)
 	limit_value = _label(signpost,"Unknown",UITextStandard.Role.SUBTITLE)
 	limit_value.name = "MapLimitMPH"
-	var help := _label(stack,"WASD drive  ·  Space brake  ·  E exit",UITextStandard.Role.CAPTION)
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_help = _label(stack,"WASD drive  ·  Space brake  ·  E exit",UITextStandard.Role.CAPTION)
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
+
+
+func set_developer_controls(active: bool) -> void:
+	_help.text = "Dev: Space fly  ·  R/F altitude  ·  Shift boost" if active else "WASD drive  ·  Space brake  ·  E exit"
 
 
 func update_speed(mph: int, vehicle: String, on_mapped_road: bool, posted_mph: int) -> void:

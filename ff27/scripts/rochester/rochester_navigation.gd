@@ -2,6 +2,8 @@
 extends CanvasLayer
 
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
+const LIGHT_PILOT := Vector2(5310.01, 1233.86)
+const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 var _minimap: Control
 var _map_view: Control
 var _overlay: ColorRect
@@ -11,6 +13,14 @@ var _district: Label
 var _left_allowed := true
 var _hud: OverworldHUD
 var _readout: Label
+var _waypoint_readout: Label
+var _clear_waypoint_button: Button
+var _fast_travel_button: Button
+var _waypoint := Vector2.INF
+var _waypoint_name := ""
+var _upper_deck := false
+var _travel_busy := false
+var _travel_message := ""
 var _open: bool = false
 var _prior_pause: bool
 var _prior_mouse: Input.MouseMode
@@ -89,12 +99,36 @@ func prepare(roads: Dictionary, districts: Array) -> void:
 	_map_view = View.new()
 	_map_view.name = "RochesterCartography"
 	_map_view.configure(cache,districts,false)
+	_map_view.set_pilot(LIGHT_PILOT)
+	_map_view.location_selected.connect(_choose_map_location)
 	_map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_map_view)
 	center.pressed.connect(_map_view.center_on_player)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation",8)
+	box.add_child(actions)
+	var pilot := Button.new()
+	pilot.text = "I-490 Light Pilot"
+	pilot.tooltip_text = "Mark the upper I-490 deck at the I-590/S-590 interchange."
+	pilot.pressed.connect(_choose_light_pilot)
+	actions.add_child(pilot)
+	_clear_waypoint_button = Button.new()
+	_clear_waypoint_button.text = "Clear Waypoint"
+	_clear_waypoint_button.pressed.connect(clear_waypoint)
+	actions.add_child(_clear_waypoint_button)
+	_fast_travel_button = Button.new()
+	_fast_travel_button.text = "Fast Travel (On Foot)"
+	_fast_travel_button.tooltip_text = "Dev Build Mode only. Lands on foot and leaves any vehicle behind."
+	_fast_travel_button.pressed.connect(_fast_travel)
+	actions.add_child(_fast_travel_button)
+	_waypoint_readout = Label.new()
+	_waypoint_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_waypoint_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(_waypoint_readout,UITextStandard.Role.BODY,{"outlined":true})
+	actions.add_child(_waypoint_readout)
 	var footer := Label.new()
-	footer.text = "Drag to pan   ·   Scroll to zoom   ·   Cyan: districts   ·   Orange: interstate   ·   M / Esc to close"
+	footer.text = "Click to set a waypoint   ·   Drag to pan   ·   Scroll to zoom   ·   M / Esc to close"
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(footer,UITextStandard.Role.BODY,{"outlined":true})
 	box.add_child(footer)
@@ -113,6 +147,87 @@ func update_navigation(pos: Vector3, heading: Vector2, district: String, street:
 	_street.text = street
 	_street.visible = not street.is_empty() and not _open
 	_readout.text = district if street.is_empty() else "%s  ·  %s" % [district,street]
+	_update_waypoint_readout()
+
+
+func waypoint_position() -> Vector2:
+	return _waypoint
+
+
+func current_map_position() -> Vector2:
+	return _map_view._marker
+
+
+func _choose_map_location(point: Vector2) -> void:
+	if not _open or _travel_busy:
+		return
+	if point.distance_to(LIGHT_PILOT) <= _map_view._meters_per_pixel*9.0:
+		set_waypoint(LIGHT_PILOT,LIGHT_PILOT_NAME,true)
+	else:
+		set_waypoint(point)
+
+
+func _choose_light_pilot() -> void:
+	if not _open or _travel_busy:
+		return
+	set_waypoint(LIGHT_PILOT,LIGHT_PILOT_NAME,true)
+	_map_view.center_on(LIGHT_PILOT)
+
+
+func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:
+	if not get_parent().valid_rochester_map_target(point):
+		return false
+	if upper_deck and point != LIGHT_PILOT:
+		return false
+	_waypoint = point
+	_waypoint_name = label
+	_upper_deck = upper_deck
+	_travel_message = ""
+	_update_waypoint_readout()
+	return true
+
+
+func clear_waypoint() -> void:
+	_waypoint = Vector2.INF
+	_waypoint_name = ""
+	_upper_deck = false
+	_travel_message = ""
+	_update_waypoint_readout()
+
+
+func _update_waypoint_readout() -> void:
+	var distance_text := ""
+	if _waypoint != Vector2.INF:
+		var miles := _waypoint.distance_to(current_map_position())/1609.344
+		distance_text = "%.2f mi" % miles if miles < 0.95 else "%.1f mi" % miles
+	_map_view.set_waypoint(_waypoint,distance_text)
+	_minimap.set_waypoint(_waypoint,distance_text)
+	_clear_waypoint_button.disabled = _waypoint == Vector2.INF or _travel_busy
+	_fast_travel_button.visible = get_parent().can_dev_fast_travel()
+	_fast_travel_button.disabled = _waypoint == Vector2.INF or _travel_busy
+	if not _travel_message.is_empty():
+		_waypoint_readout.text = _travel_message
+	elif _waypoint == Vector2.INF:
+		_waypoint_readout.text = "No waypoint"
+	else:
+		var title := "Waypoint" if _waypoint_name.is_empty() else _waypoint_name
+		_waypoint_readout.text = "%s  ·  %s straight-line" % [title,distance_text]
+
+
+func _fast_travel() -> void:
+	if not _open or _travel_busy or _waypoint == Vector2.INF or not get_parent().can_dev_fast_travel():
+		return
+	_travel_busy = true
+	_update_waypoint_readout()
+	var problem: String = await get_parent().fast_travel_dev_on_foot(_waypoint,_upper_deck)
+	_travel_busy = false
+	if problem.is_empty():
+		clear_waypoint()
+	else:
+		_travel_message = problem
+		if not _open:
+			open_map()
+		_update_waypoint_readout()
 
 
 func _layout_left_hud() -> void:
@@ -142,6 +257,7 @@ func open_map() -> bool:
 	_district_strip.hide()
 	_street.hide()
 	_map_view.center_on_player()
+	_update_waypoint_readout()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	return true
@@ -152,7 +268,7 @@ func close_map() -> void:
 		return
 	_open = false
 	_overlay.hide()
-	_map_view._dragging = false
+	_map_view.reset_gesture()
 	_layout_left_hud()
 	_street.visible = not _street.text.is_empty()
 	get_tree().paused = _prior_pause
@@ -161,6 +277,9 @@ func close_map() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _open:
+		return
+	if _travel_busy:
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_map") or event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()

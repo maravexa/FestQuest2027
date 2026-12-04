@@ -12,6 +12,11 @@ const MAIN := Color(0.78, 0.72, 0.55)
 const HIGHWAY := Color(0.98, 0.66, 0.32)
 const ZONE := Color(0.38, 0.77, 0.79, 0.83)
 const DRIVER := Color(0.44, 1.0, 1.0)
+const WAYPOINT_COLOR := Color(0.91, 0.68, 1.00)
+const PILOT_COLOR := Color(1.0, 0.82, 0.43)
+const CLICK_DRAG_PX := 6.0
+
+signal location_selected(point: Vector2)
 
 var _tiles: Dictionary
 var _districts: Array
@@ -22,6 +27,13 @@ var _heading := Vector2.UP
 var _meters_per_pixel: float = 4.0
 var _max_scale: float = 28.0
 var _dragging := false
+var _pan_button := MOUSE_BUTTON_NONE
+var _press_at := Vector2.ZERO
+var _press_center := Vector2.ZERO
+var _moved := false
+var _waypoint := Vector2.INF
+var _waypoint_distance := ""
+var _pilot := Vector2.INF
 var _initial_zoom := true
 var _viewport_road_count: int = 0
 var _visible_labels: PackedStringArray = []
@@ -71,9 +83,33 @@ func set_marker(pos: Vector2, heading: Vector2) -> void:
 
 
 func center_on_player() -> void:
-	_center = _marker
+	center_on(_marker)
+
+
+func center_on(point: Vector2) -> void:
+	_center = point
 	_clamp_center()
 	queue_redraw()
+
+
+func set_waypoint(point: Vector2, distance: String) -> void:
+	if point == _waypoint and distance == _waypoint_distance:
+		return
+	_waypoint = point
+	_waypoint_distance = distance
+	queue_redraw()
+
+
+func set_pilot(point: Vector2) -> void:
+	_pilot = point
+	queue_redraw()
+
+
+func reset_gesture() -> void:
+	_dragging = false
+	_pan_button = MOUSE_BUTTON_NONE
+	_moved = false
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 
 func zoom_at(steps: float, anchor: Vector2) -> void:
@@ -114,13 +150,28 @@ func _gui_input(event: InputEvent) -> void:
 			zoom_at(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0, event.position)
 			accept_event()
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
-			_dragging = event.pressed
-			mouse_default_cursor_shape = Control.CURSOR_DRAG if _dragging else Control.CURSOR_POINTING_HAND
+			if event.pressed and not _dragging:
+				_dragging = true
+				_pan_button = event.button_index
+				_press_at = event.position
+				_press_center = _center
+				_moved = false
+				mouse_default_cursor_shape = Control.CURSOR_DRAG
+			elif not event.pressed and _dragging and event.button_index == _pan_button:
+				var select := not _moved and _pan_button == MOUSE_BUTTON_LEFT \
+					and _press_at.distance_to(event.position) <= CLICK_DRAG_PX \
+					and Rect2(Vector2.ZERO, size).has_point(event.position)
+				reset_gesture()
+				if select:
+					location_selected.emit(_center+(event.position-size*0.5)*_meters_per_pixel)
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
-		_center -= event.relative*_meters_per_pixel
-		_clamp_center()
-		queue_redraw()
+		var delta: Vector2 = event.position - _press_at
+		if _moved or delta.length_squared() > CLICK_DRAG_PX * CLICK_DRAG_PX:
+			_moved = true
+			_center = _press_center - delta * _meters_per_pixel
+			_clamp_center()
+			queue_redraw()
 		accept_event()
 
 
@@ -180,6 +231,7 @@ func _draw() -> void:
 			draw_multiline(paths,[LOCAL,MAIN,HIGHWAY][i], [1.0,1.5,2.45][i], true)
 	if not _small:
 		_paint_labels(bounds,candidates)
+	_paint_waypoint()
 	var mark := _to_view(_marker).clamp(Vector2(14,14),size-Vector2(14,14))
 	var side := _heading.orthogonal()
 	draw_circle(mark,10,Color(0.03,0.07,0.08,0.95))
@@ -187,8 +239,52 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	draw_string(font,Vector2(10,21),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,15,ZONE)
 	if _small:
-		draw_rect(Rect2(5,size.y-28,124,22),Color(0.047,0.081,0.10,0.88))
-		draw_string(font,Vector2(11,size.y-11),"M  ·  MAP",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color(0.79,0.93,0.94))
+		var label := "M  ·  MAP" if _waypoint == Vector2.INF else "M  ·  %s direct" % _waypoint_distance
+		var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x + 12.0
+		draw_rect(Rect2(5,size.y-28,width,22),Color(0.047,0.081,0.10,0.96))
+		draw_string(font,Vector2(11,size.y-11),label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,
+			Color(0.79,0.93,0.94) if _waypoint == Vector2.INF else WAYPOINT_COLOR)
+
+
+func _paint_waypoint() -> void:
+	var safe := Rect2(Vector2(16, 16), size-Vector2(32, 49 if _small else 32))
+	if not _small and _pilot != Vector2.INF:
+		var pin := _to_view(_pilot)
+		if safe.has_point(pin):
+			draw_circle(pin, 7.0, BG)
+			draw_arc(pin, 6.0, 0, TAU, 20, PILOT_COLOR, 2.0, true)
+	if _waypoint == Vector2.INF:
+		return
+	var mark := _to_view(_marker)
+	var point := _to_view(_waypoint)
+	if safe.has_point(mark):
+		var edge := _bearing_edge(mark,point,safe)
+		if mark.distance_to(edge) > 15.0:
+			draw_dashed_line(mark,edge,WAYPOINT_COLOR,1.4,6.0,false)
+		if not safe.has_point(point):
+			if _small:
+				var dir := mark.direction_to(edge)
+				var side := dir.orthogonal()
+				draw_colored_polygon(PackedVector2Array([
+					edge+dir*6.0, edge-dir*8.0+side*6.0, edge-dir*8.0-side*6.0
+				]), WAYPOINT_COLOR)
+			return
+	if safe.has_point(point):
+		draw_circle(point,8.0,BG)
+		draw_colored_polygon(PackedVector2Array([point+Vector2.UP*7.0,point+Vector2.RIGHT*7.0,
+			point+Vector2.DOWN*7.0,point+Vector2.LEFT*7.0]), WAYPOINT_COLOR)
+
+
+static func _bearing_edge(from: Vector2, to: Vector2, bounds: Rect2) -> Vector2:
+	var step := to-from
+	var scale := 1.0
+	if absf(step.x) > 0.0001:
+		var x := bounds.end.x if step.x > 0.0 else bounds.position.x
+		scale = minf(scale,(x-from.x)/step.x)
+	if absf(step.y) > 0.0001:
+		var y := bounds.end.y if step.y > 0.0 else bounds.position.y
+		scale = minf(scale,(y-from.y)/step.y)
+	return from+step*scale
 
 
 func _paint_labels(bounds: Rect2, candidates: Array) -> void:

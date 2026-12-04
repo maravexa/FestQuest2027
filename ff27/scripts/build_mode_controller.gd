@@ -1407,6 +1407,13 @@ func _reanchor_whole_map() -> void:
 
 # ── Mode toggle ───────────────────────────────────────────────────────────────
 
+## World tools may coexist with the map, but never with an open build panel.
+func allows_dev_world_tools() -> bool:
+	return active and is_instance_valid(_ui_layer) and _ui_layer.visible \
+		and is_instance_valid(_palette_layer) and not _palette_layer.visible \
+		and (not is_instance_valid(_maps_layer) or not _maps_layer.visible)
+
+
 func _toggle_build_mode() -> void:
 	active = not active
 	if active:

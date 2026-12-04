@@ -405,7 +405,8 @@ func _input(event: InputEvent) -> void:
 			# Focused text/input UI and existing Overworld modals own their own keys.
 			if get_viewport().gui_get_focus_owner() != null or _booting or _paused or _player_dead \
 					or _vr_transitioning or _cyber_girl_open or _character_open or _station_open \
-					or _script_forge_open or _blacksmith_open or (build_mode and build_mode.active) \
+					or _script_forge_open or _blacksmith_open \
+					or (build_mode and build_mode.active and not map.call("can_dev_fast_travel")) \
 					or (_loading_screen != null and _loading_screen.is_active()):
 				return
 			if map.open_rochester_map():

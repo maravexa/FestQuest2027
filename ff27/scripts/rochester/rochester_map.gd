@@ -2,6 +2,7 @@
 extends OverworldMap
 
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
+const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
 const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
@@ -52,6 +53,7 @@ var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
+var _travel_pending := false
 var _ground_material: StandardMaterial3D
 var _grade: RefCounted
 var _ground_cover: Image
@@ -219,7 +221,7 @@ func _street_match(feet: Vector3, previous: String = "") -> Dictionary:
 
 
 func open_rochester_map() -> bool:
-	if not is_instance_valid(_navigation) or not is_content_ready():
+	if _travel_pending or not is_instance_valid(_navigation) or not is_content_ready():
 		return false
 	var player: CharacterBody3D = MapContext.instance.player
 	if not is_instance_valid(player) or (not is_driving() and not player.is_input_enabled()):
@@ -229,6 +231,123 @@ func open_rochester_map() -> bool:
 	if opened:
 		_drive_readout.hide()
 	return opened
+
+
+func valid_rochester_map_target(point: Vector2) -> bool:
+	return is_finite(point.x) and is_finite(point.y) and absf(point.x) < DX-0.75 and absf(point.y) < DZ-0.75
+
+
+func can_dev_fast_travel() -> bool:
+	var ctx := MapContext.instance
+	if ctx == null or ctx.active_map != self or not is_content_ready():
+		return false
+	var controller := ctx.get_parent().get_node_or_null("BuildModeController") as BuildModeController
+	return is_instance_valid(controller) and controller.allows_dev_world_tools()
+
+
+## Only the Rochester map dialog calls this. An explicit per-click destination
+## is rechecked after the bounded collider staging and before changing actors.
+func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
+	if _travel_pending or not can_dev_fast_travel() or not _navigation.is_map_open():
+		return "Fast travel requires active Dev Build Mode and the Rochester map."
+	if not valid_rochester_map_target(point) or (upper_deck and point != Navigation.LIGHT_PILOT):
+		return "Select a location inside the Rochester map."
+	var player: CharacterBody3D = MapContext.instance.player
+	if not is_instance_valid(player):
+		return "No active player."
+	var ride := _occupied
+	if is_instance_valid(ride) and (not ride.is_on_floor() or ride.speed_kmh() > 9):
+		return "Land and stop your vehicle before fast traveling on foot."
+	if not is_instance_valid(ride) and not player.is_input_enabled():
+		return "Close the active gameplay overlay first."
+	var old_input: bool = player.is_input_enabled()
+	var old_motion := player.velocity
+	var player_processing := player.is_physics_processing()
+	var ride_processing := is_instance_valid(ride) and ride.is_physics_processing()
+	player.set_input_enabled(false)
+	player.set_physics_process(false)
+	if is_instance_valid(ride):
+		ride.set_physics_process(false)
+	_travel_pending = true
+	_navigation.close_map()
+	var added: Array[Vector2i] = []
+	var destination_cell := _tile_for(point)
+	# Keep the origin and original readiness ring until the destination is proven.
+	for x in range(-1,2):
+		for z in range(-1,2):
+			var id := destination_cell+Vector2i(x,z)
+			if _in_bounds(id) and not _loaded.has(id):
+				_load_tile(id)
+				added.append(id)
+	_sync_ground_cover()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var destination := Vector3.INF
+	if can_dev_fast_travel() and is_instance_valid(player):
+		destination = DevTravel.resolve(self,player,point,upper_deck)
+	if destination == Vector3.INF:
+		for id in added:
+			if _loaded.has(id):
+				_loaded[id].queue_free()
+				_loaded.erase(id)
+				_ground_cover.set_pixel(id.x+36,id.y+24,Color.BLACK)
+		_ground_cover_dirty = not added.is_empty()
+		_sync_ground_cover()
+		if is_instance_valid(player):
+			player.set_input_enabled(old_input)
+			player.set_physics_process(player_processing)
+			player.velocity = old_motion
+		if is_instance_valid(ride):
+			ride.set_physics_process(ride_processing)
+		_travel_pending = false
+		return "No safe landing surface there. Try a nearby location."
+	if is_instance_valid(ride):
+		ride.release_driver(false)
+		_occupied = null
+	# Clear on-foot flight and snap out of any camera/physics interpolation from
+	# the old position. B stays enabled, so the tester can start flying again.
+	player.set_build_mode_active(false)
+	player.set_build_mode_active(true)
+	player.global_position = destination
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	player.set_input_enabled(true)
+	player.set_physics_process(player_processing)
+	for id in added:
+		_queue.erase(id)
+	_requeue(Vector2(destination.x,destination.z))
+	_sync_ground_cover()
+	_update_drive_hud(player)
+	_travel_pending = false
+	return ""
+
+
+func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
+	# Rochester placeholder buildings are rendered instances without colliders.
+	# Include their authored boxes in landing safety without changing play physics.
+	for row: Array in LANDMARKS:
+		var extent := Vector2(row[1].x,row[1].z)*0.5+Vector2.ONE*radius
+		if Rect2(row[0]-extent,extent*2.0).has_point(point):
+			return false
+	var tile := _tile_for(point)
+	for x in range(-1,2):
+		for z in range(-1,2):
+			var cell: Node3D = _loaded.get(tile+Vector2i(x,z))
+			if not is_instance_valid(cell):
+				continue
+			for child in cell.get_children():
+				# Only the placeholder city blocks are batched as direct children.
+				if not child is MultiMeshInstance3D or child.multimesh == null:
+					continue
+				for i in range(child.multimesh.instance_count):
+					var local: Transform3D = child.multimesh.get_instance_transform(i)
+					var pos: Vector3 = child.to_global(local.origin)
+					var size := local.basis.get_scale()
+					var extent := Vector2(size.x,size.z)*0.5+Vector2.ONE*radius
+					var center := Vector2(pos.x,pos.z)
+					if Rect2(center-extent,extent*2.0).has_point(point):
+						return false
+	return true
 
 
 func elevation_at(x: float, z: float) -> float:
@@ -262,7 +381,7 @@ func _in_bounds(tile: Vector2i) -> bool:
 
 
 func _process(delta: float) -> void:
-	if not _ready_tiles:
+	if not _ready_tiles or _travel_pending:
 		return
 	var ctx := MapContext.instance
 	if ctx == null or not is_instance_valid(ctx.player):
@@ -280,6 +399,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _travel_pending:
+		return
 	if is_driving() and event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_occupied.adjust_drive_zoom(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
@@ -358,6 +479,7 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_readout.visible = not (is_instance_valid(_navigation) and _navigation.is_map_open())
 		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),
 			bool(road.get("on_road",false)),int(road.get("posted_mph",0)))
+		_drive_readout.set_developer_controls(can_dev_fast_travel())
 	else:
 		_drive_readout.hide()
 		var ride := _nearest_vehicle(player.global_position)
@@ -645,6 +767,8 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 		if is_road:
 			body.name = "RochesterRoadCollider"
 			body.add_to_group("rochester_road_surface")
+		else:
+			body.add_to_group("rochester_ground_surface")
 	return instance
 
 
