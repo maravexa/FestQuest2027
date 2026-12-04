@@ -32,73 +32,87 @@ func _run() -> void:
 	VideoSettings.set_value(&"object_shadows", true)
 	VideoSettings.set_value(&"clouds", false)
 	var sun := clock.sun_light
+	var sky = clock._celestials
 	_check("Rochester opts in to separate textured sky",
-		clock._celestials.active and clock.world_env.environment.sky.sky_material.shader == Celestials.SKY_SHADER)
-	for time: float in [0.0, 0.24, 0.25, 0.255, 0.5, 0.745, 0.75, 0.755, 0.82]:
-		clock._jump_to(time)
-		var altitude := sun.global_basis.z.y
-		var should_light := altitude > 0.00001
-		_check("time=%.3f solar elevation %+0.2f° energy %.4f shadows %s" % [time,rad_to_deg(asin(altitude)),sun.light_energy,sun.shadow_enabled],
-			(sun.light_energy > 0.0) == should_light and sun.shadow_enabled == should_light)
-	clock._jump_to(0.745)
-	_check("direct lighting tapers near the horizon", sun.light_energy > 0.0 and sun.light_energy < 0.48)
+		sky.active and clock.world_env.environment.sky.sky_material.shader == Celestials.SKY_SHADER)
+	_check("new spawn starts August 1 near noon EDT",
+		absf(sky.utc_seconds-Celestials.Ephemeris.START_UTC) < 700.0 and clock.rochester_local_datetime().day==1)
+	_check("quarter Moon is simultaneously visible in daytime",
+		clock.set_rochester_local_datetime("2027-08-08T16:17") and sky.sun_direction.y > 0.4 and sky.moon_direction.y > 0.20
+		and absf(float(sky.sample.lit)-0.47)<0.035 and not sky._moon.visible and sun.light_energy > 0.5)
+	_check("true full-Moon light at midnight, no opposing Sun",
+		clock.set_rochester_local_datetime("2027-08-17T00:23") and sky.sample.lit > 0.99 and sky.moon_direction.y > 0.38
+		and sky._moon.visible and sky._moon.light_energy > 0.04 and sky._moon.shadow_enabled and not sun.shadow_enabled and sun.light_energy==0.0)
+	var initial_full: float = sky._moon.light_energy
+	VideoSettings.set_value(&"volumetric_clouds", true)
+	VideoSettings.set_value(&"clouds", true)
+	_check("opt-in storm/cloud look attenuates moonlight", sky._moon.light_energy < initial_full*0.75)
+	VideoSettings.set_value(&"clouds", false)
 	VideoSettings.set_value(&"shadow_quality", 0)
-	_check("shadow quality Off can disable daylight shadows", not sun.shadow_enabled and sun.light_energy > 0.0)
-	VideoSettings.set_value(&"shadow_quality", 1)
-	_check("shadow quality Low chooses stable two splits", sun.shadow_enabled and sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
-	clock._jump_to(0.76)
+	_check("Off disables Moon shadows, not lunar light",not sky._moon.shadow_enabled and sky._moon.visible)
 	VideoSettings.set_value(&"shadow_quality", 2)
-	_check("setting High while paused after sundown cannot restore upward shadows", not sun.shadow_enabled)
-	# Exercise the real opt-out/restore path rather than changing another map.
+	_check("solar/lunar light never source shadows from below the horizon",
+		clock.set_rochester_local_datetime("2027-08-01T23:13") and sky.sun_direction.y<0.0 and sky.moon_direction.y<0.0
+		and not sky._moon.visible and not sun.shadow_enabled and sun.light_energy==0.0)
+	clock.set_rochester_local_datetime("2027-08-08T23:59")
+	var stamp: float = sky.utc_seconds
+	clock.skip_hours(0.1)
+	_check("skip crosses midnight and advances UTC continuously",clock.rochester_local_datetime().day == 9
+		and is_equal_approx(sky.utc_seconds - stamp,360.0))
+	var state := clock.day_night_save_state()
+	clock.restore_day_night_save_state({"time_of_day":0.25,"paused":true})
+	_check("legacy save keeps civil time on Aug 1",clock.rochester_local_datetime().day==1 and clock.rochester_local_datetime().hour==6)
+	clock.restore_day_night_save_state(state)
+	_check("new save state retains exact UTC across re-entry",absf(sky.utc_seconds-stamp-360.0)<0.001)
+	var material: Shader = clock.world_env.environment.sky.sky_material.shader
 	map.set_meta(&"realistic_celestials", false)
 	clock._on_map_changed()
-	_check("opting out restores legacy shader and legacy light", not clock._celestials.active
-		and clock.world_env.environment.sky.sky_material.shader != Celestials.SKY_SHADER and sun.light_energy > 0.0 and sun.shadow_enabled)
+	_check("legacy maps have neither custom lunar shader nor moon lamp", not sky.active and sky._moon == null
+		and clock.world_env.environment.sky.sky_material.shader != material)
 	map.set_meta(&"realistic_celestials", true)
 	clock._on_map_changed()
-	_check("re-entry restores gate and material", clock._celestials.active and sun.light_energy == 0.0 and not sun.shadow_enabled)
+	_check("map re-entry keeps the existing UTC calendar",sky.active and absf(sky.utc_seconds-stamp-360.0)<0.001)
 	await _capture_geometry(map, clock, output)
 	tree.quit(0 if _fails == 0 else 1)
 
 
 func _capture_geometry(map: Node3D, clock: DayNightCycle, output: String) -> void:
 	var eye := Vector2(-125.0, -271.5)
-	var y: float = map._deck_height(eye, 0.0, "West Main Street") + 4.4
+	var y: float = map._deck_height(eye, 0.0, "West Main Street")
 	var cam := Camera3D.new()
 	map.add_child(cam)
-	cam.global_position = Vector3(eye.x, y, eye.y)
+	cam.global_position = Vector3(eye.x, y + 48.0, eye.y)
 	cam.fov = 62.0
-	cam.look_at(cam.global_position + Vector3(-1.0, 0.095, -0.04))
 	cam.make_current()
-	clock._jump_to(0.733)
-	await _shot(output.path_join("02-sunset-west.png"))
-	# Rooftop composition, same real geometry in both A/B frames.
-	cam.global_position = Vector3(487.0, y + 45.0, -210.0)
-	cam.look_at(cam.global_position + Vector3(-1.0, -0.045, -0.29))
-	clock._jump_to(0.74)
-	await _shot(output.path_join("03-before-horizon.png"))
-	clock._jump_to(0.765)
-	await _shot(output.path_join("04-after-horizon.png"))
-	clock.sun_light.hide()
-	await _shot(output.path_join("05-after-horizon-sun-hidden.png"))
-	clock.sun_light.show()
-	cam.global_position = Vector3(eye.x, y + 5.0, eye.y)
-	clock._jump_to(0.829)
-	var moon := -Celestials.solar_direction(clock.time_of_day)
+	clock.set_rochester_local_datetime("2027-08-08T16:17")
+	var sky = clock._celestials
+	cam.look_at(cam.global_position + sky.moon_direction - Vector3.UP*0.19)
+	await _shot(output.path_join("01-quarter-moon-daylight.png"))
+	cam.fov = 7.5
+	cam.look_at(cam.global_position + sky.moon_direction + Vector3.UP*0.018)
+	_moon_center(cam,sky.moon_direction,"day")
+	await _shot(output.path_join("02-quarter-moon-detail.png"))
+	cam.global_position = Vector3(eye.x, y + 7.0, eye.y)
+	clock.set_rochester_local_datetime("2027-08-17T00:23")
 	cam.fov = 62.0
-	cam.look_at(cam.global_position + moon - Vector3.UP * 0.31)
-	await _shot(output.path_join("06-moon-rochester-1080p.png"))
-	clock._jump_to(0.91)
-	moon = -Celestials.solar_direction(clock.time_of_day)
-	cam.fov = 18.0
-	# Move the reticle off the Moon without hiding it in the actual viewport.
-	cam.look_at(cam.global_position + moon + Vector3(0.04, -0.025, 0.0))
-	print("FQ_MOON_CENTER ", cam.unproject_position(cam.global_position + moon * 1000.0))
+	cam.look_at(cam.global_position + sky.moon_direction - Vector3.UP*0.24)
+	await _shot(output.path_join("05-full-moon-night.png"))
+	# Exactly matched raster A/B proves light reaches geometry, not just a texture.
+	sky._moon.hide()
+	await _shot(output.path_join("06-full-moon-light-hidden.png"))
+	sky._moon.show()
+	cam.fov = 7.5
+	cam.look_at(cam.global_position + sky.moon_direction + Vector3.UP*0.018)
+	_moon_center(cam,sky.moon_direction,"night")
 	await _shot(output.path_join("07-moon-detail-1080p.png"))
+	clock.set_rochester_local_datetime("2027-08-01T12:00")
 	cam.fov = 62.0
-	clock._jump_to(0.5)
-	cam.look_at(cam.global_position + Celestials.solar_direction(clock.time_of_day) - Vector3.UP * 0.16)
-	await _shot(output.path_join("08-noon.png"))
+	cam.look_at(cam.global_position + sky.moon_direction)
+	await _shot(output.path_join("08-august1-thin-daytime-phase.png"))
+
+
+func _moon_center(camera: Camera3D, direction: Vector3, label: String) -> void:
+	print("FQ_MOON_CENTER ",label," ",camera.unproject_position(camera.global_position + direction * 1000.0))
 
 
 func _shot(path: String) -> void:
