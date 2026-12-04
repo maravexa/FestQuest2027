@@ -146,6 +146,18 @@ func _run() -> void:
 			["ames-surveyed-deck",Vector2(-2964.87,-563.41),Vector2(-3095,-565.25),"I-490",1,2.8,-.5,"noon"],
 			["genesee-surveyed-deck",Vector2(-2826.91,3364.94),Vector2(-2670,3454),"I-390",.37,2.8,-.5,"noon"],
 			["ridge-surveyed-deck",Vector2(5391.59,-5605.88),Vector2(5391,-5510),"S-590",0,2.1,-.5,"noon"]])
+	var aerial := OS.get_environment("FQ_ROAD_AUDIT_AERIAL") == "1"
+	if aerial:
+		# Extra final field: orthographic vertical footprint in metres (zero
+		# for oblique perspective). Anchor streaming on the subject, not the eye.
+		shots = [
+			["aerial-gates-plan",Vector2(-5525,-694),Vector2(-5525,-694),"",-1,300.0,-300.0,"noon",325.0],
+			["aerial-gates-oblique",Vector2(-5730,-844),Vector2(-5525,-694),"",-1,145.0,0.0,"noon",0.0],
+			["aerial-ames-oblique",Vector2(-3031,-433),Vector2(-2964.87,-563.41),"",-1,90.0,0.0,"noon",0.0],
+			["aerial-ridge-oblique",Vector2(5280,-5720),Vector2(5391.59,-5605.88),"",-1,105.0,0.0,"noon",0.0],
+			["aerial-west-main-plan",Vector2(-96,-282),Vector2(-96,-282),"",-1,160.0,-160.0,"noon",138.0],
+			["aerial-east-i490-oblique",Vector2(7107,3390),Vector2(7243,3442),"",-1,53.0,0.0,"noon",0.0],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -155,13 +167,22 @@ func _run() -> void:
 		var at: Vector2 = shot[2]
 		clock.skip_to_phase(StringName(shot[7]))
 		var h := float(map.elevation_at(pt.x,pt.y)) if float(shot[4]) < 0.0 else float(map._deck_height(pt,shot[4],shot[3]))
-		player.global_position = Vector3(pt.x,h+0.9,pt.y)
+		var center:=at if aerial else pt
+		var aim_y:float=map.elevation_at(at.x,at.y) if aerial else h+float(shot[5])+float(shot[6])
+		player.global_position = Vector3(center.x,(aim_y if aerial else h)+0.9,center.y)
 		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
-		camera.look_at(Vector3(at.x,camera.global_position.y+float(shot[6]),at.y))
+		if aerial and float(shot[8])>0.0:
+			camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+			camera.size=float(shot[8])
+			# A vertical camera needs horizontal up; north is negative Z.
+			camera.look_at(Vector3(at.x,aim_y,at.y),Vector3.FORWARD)
+		else:
+			camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+			camera.look_at(Vector3(at.x,aim_y,at.y))
 		camera.make_current()
 		var deadline:=Time.get_ticks_msec()+90000
 		var settled_frames:=0
-		var expected:Vector2i=map._tile_for(pt)
+		var expected:Vector2i=map._tile_for(center)
 		while Time.get_ticks_msec()<deadline and settled_frames<11:
 			await RenderingServer.frame_post_draw
 			if _local_camera_tiles_ready(map,expected):
@@ -181,6 +202,10 @@ func _run() -> void:
 			last = now
 		us.sort()
 		var img := get_viewport().get_texture().get_image()
+		if aerial and (img.get_width()<1280 or img.get_height()<720):
+			push_error("Aerial captures require an inspection-resolution viewport")
+			tree.quit(1)
+			return
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
@@ -258,6 +283,13 @@ func _run() -> void:
 			bridge_bays+=int(bridge.get("bays",0))
 			bridge_supports+=int(bridge.get("supports",0))
 		var row := {"local_bridge_bays":bridge_bays,"local_bridge_supports":bridge_supports,"local_divider_m":divider_m,"local_divider_terminals":divider_terminals,"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"remaining_outer_tiles":map._queue.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
+		if aerial:
+			row["look_x"]=at.x
+			row["look_z"]=at.y
+			row["eye_y"]=camera.global_position.y
+			row["look_y"]=aim_y
+			row["projection"]="nadir" if float(shot[8])>0.0 else "oblique"
+			row["ortho_size_m"]=float(shot[8])
 		summary.append(row)
 		print("FQ_CAMERA ",JSON.stringify(row))
 	if summary.is_empty():
