@@ -13,7 +13,6 @@ const ARRIVAL := [
 	[Vector2(-68,-303),"hedge",1.05],[Vector2(-52,-311),"oak",1.0],
 ]
 const HEIGHT_FLOOR := 86.0 # Avoid the lake shore; this is not a water mask.
-const Building := preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 # Runtime palette is narrower than the authoring library. Keep active material/
 # geometry variants predictable per tile. Heights measured in world meters.
 const MODELS := {
@@ -30,10 +29,16 @@ const CELL := 128
 var _meshes: Dictionary = {}
 
 
-func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary, sample_height: Callable) -> void:
+func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary, sample_height: Callable, landmarks: Array = []) -> void:
 	var o := Vector2(tile)*TILE
 	var candidates := _road_limits(tile,roads)
 	var buildings := _occupied(root)
+	for row: Array in landmarks:
+		var center: Vector2 = Vector2(row[0])-o
+		var radius := Vector2(row[1].x,row[1].z)*0.5 + Vector2.ONE
+		var area := Rect2(center-radius,radius*2.0)
+		if Rect2(Vector2.ZERO,Vector2(TILE,TILE)).grow(7.0).intersects(area):
+			buildings.append(area)
 	var placements := _place(tile,candidates,buildings,sample_height)
 	if placements.is_empty():
 		return
@@ -144,8 +149,8 @@ func _place(tile: Vector2i, road_caps: Array, buildings: Array[Rect2], sample_he
 				continue
 			if buildings.any(func(box:Rect2)->bool: return box.grow(footprint).has_point(local)):
 				continue
-			# Reserve the walk-on spawn / both vehicle starts and authored monuments.
-			if p.distance_to(Vector2(-109,-276)) < 20.0 or p.distance_to(Vector2(-108,-214))<28.0:
+			# Reserve the walk-on spawn and both vehicle starts.
+			if p.distance_to(Vector2(-109,-276)) < 20.0:
 				continue
 			# Drop steep banks/terrain edges. Sample the same triangle surface as
 			# the actual camera/play surface, not the coarse GIS elevation grid.
