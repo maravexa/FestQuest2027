@@ -11,11 +11,15 @@ var _help: Label
 func _ready() -> void:
 	name = "RochesterDriveReadout"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	offset_left = -402
-	offset_right = -30
-	offset_top = 86
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
+	offset_left = -396
+	offset_right = -24
+	# Allow the contents to grow up without the help row pushing past the
+	# bottom of the viewport at larger text scales.
+	offset_top = -24
+	offset_bottom = -24
 	var card := StyleBoxFlat.new()
 	card.bg_color = Color(0.025,0.058,0.078,0.93)
 	card.border_color = Color(0.34,0.70,0.75,0.68)

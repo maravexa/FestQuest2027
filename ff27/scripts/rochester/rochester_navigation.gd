@@ -5,13 +5,17 @@ const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
+const MINIMAP_EDGE := 24.0
+# Keep the existing upper-right "E · Drive" prompt and central street label clear.
+const MINIMAP_TOP := 142.0
+const MINIMAP_ASPECT := 184.0 / 246.0
 var _minimap: Control
 var _map_view: Control
 var _overlay: ColorRect
 var _street: Label
 var _district_strip: ColorRect
 var _district: Label
-var _left_allowed := true
+var _hud_allowed := true
 var _hud: OverworldHUD
 var _readout: Label
 var _waypoint_readout: Label
@@ -34,8 +38,6 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2) -> vo
 	_minimap = View.new()
 	_minimap.name = "RochesterMinimap"
 	_minimap.configure(cache,districts,true)
-	_minimap.position = Vector2(24,187)
-	_minimap.size = Vector2(246,184)
 	add_child(_minimap)
 	_district_strip = ColorRect.new()
 	_district_strip.name = "RochesterDistrict"
@@ -146,11 +148,13 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2) -> vo
 	_readout = Label.new()
 	UITextStandard.attach(_readout,UITextStandard.Role.BODY,{"outlined":true})
 	box.add_child(_readout)
+	get_viewport().size_changed.connect(_layout_hud)
+	_layout_hud()
 
 
-func update_navigation(pos: Vector3, heading: Vector2, district: String, street: String, show_left: bool = true) -> void:
-	_left_allowed = show_left
-	_layout_left_hud()
+func update_navigation(pos: Vector3, heading: Vector2, district: String, street: String, show_hud: bool = true) -> void:
+	_hud_allowed = show_hud
+	_layout_hud()
 	_district.text = district
 	var p := Vector2(pos.x,pos.z)
 	_minimap.set_marker(p,heading)
@@ -248,16 +252,21 @@ func _fast_travel() -> void:
 		_update_waypoint_readout()
 
 
-func _layout_left_hud() -> void:
+func _layout_hud() -> void:
+	var view := get_viewport().get_visible_rect()
+	var width := clampf(view.size.x * 0.24, 178.0, 246.0)
 	var safe_y := (_hud.vitals_bottom() if is_instance_valid(_hud) else 146.0) + 8.0
-	var viewport_size := get_viewport().get_visible_rect().size
-	var width := minf(246.0, maxf(178.0,viewport_size.x*0.24))
-	_district_strip.position = Vector2(24,safe_y)
+	_district_strip.position = Vector2(24, safe_y)
 	_district_strip.size.x = width
-	_minimap.position = Vector2(24,_district_strip.get_rect().end.y+6.0)
-	_minimap.size = Vector2(width,width*184.0/246.0)
-	_district_strip.visible = _left_allowed and not _open
-	_minimap.visible = _left_allowed and not _open
+	# Logical canvas dimensions (not physical window pixels) keep the right
+	# inset fixed across display scales and on an aspect-ratio change.
+	var top := minf(MINIMAP_TOP, view.size.y * 0.25)
+	var available := Vector2(view.size.x - MINIMAP_EDGE * 2.0, view.size.y - top - MINIMAP_EDGE)
+	width = maxf(0.0, minf(width, minf(available.x, available.y / MINIMAP_ASPECT)))
+	_minimap.size = Vector2(width, width * MINIMAP_ASPECT)
+	_minimap.position = view.position + Vector2(view.size.x - MINIMAP_EDGE - width, top)
+	_district_strip.visible = _hud_allowed and not _open
+	_minimap.visible = _hud_allowed and not _open
 
 
 func is_map_open() -> bool:
@@ -287,7 +296,7 @@ func close_map() -> void:
 	_open = false
 	_overlay.hide()
 	_map_view.reset_gesture()
-	_layout_left_hud()
+	_layout_hud()
 	_street.visible = not _street.text.is_empty()
 	get_tree().paused = _prior_pause
 	Input.mouse_mode = _prior_mouse

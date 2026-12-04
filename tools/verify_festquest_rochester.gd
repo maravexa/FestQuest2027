@@ -163,8 +163,9 @@ func _test_driving_layout(readout: PanelContainer, ride: CharacterBody3D) -> voi
 	var box := readout.get_global_rect()
 	var actual_rect: Rect2 = readout.actual.get_global_rect()
 	var limit_rect: Rect2 = readout.limit_value.get_global_rect()
-	_check("MPH card and its columns fit %s window (%s logical display)" %
+	_check("bottom-right MPH and map limit fit %s window (%s logical display)" %
 		[str(get_window().size),str(view.size)], view.encloses(box)
+		and is_equal_approx(view.end.x-box.end.x,24.0) and is_equal_approx(view.end.y-box.end.y,24.0)
 		and box.encloses(actual_rect) and box.encloses(limit_rect) and not actual_rect.intersects(limit_rect))
 
 
@@ -302,9 +303,15 @@ func _test_navigation(shell: Node, map: Node3D, nav: CanvasLayer) -> void:
 	_check("north-up local minimap and map popup share the road cache", nav._minimap.visible
 		and is_same(nav._minimap._tiles,nav._map_view._tiles) and nav._minimap._tiles.size() > 1000)
 	var hud: OverworldHUD = shell.get_node("OverworldHUD")
-	_check("Rochester district and minimap reserve the full vitals stack", nav._district_strip.visible
-		and nav._district_strip.position.y >= hud.vitals_bottom()+5
-		and nav._minimap.position.y >= nav._district_strip.get_rect().end.y
+	var view := get_viewport().get_visible_rect()
+	var mini: Rect2 = nav._minimap.get_global_rect()
+	var district: Rect2 = nav._district_strip.get_global_rect()
+	var drive_hint: Rect2 = map._drive_prompt.get_global_rect()
+	_check("minimap fits upper right without covering drive hint; district stays below the left vitals",
+		view.encloses(mini) and mini.get_center().y < view.get_center().y
+		and is_equal_approx(view.end.x-mini.end.x,24.0) and not mini.intersects(drive_hint)
+		and nav._district_strip.visible and district.position.x == 24.0
+		and district.position.y >= hud.vitals_bottom()+5 and not mini.intersects(district)
 		and not hud.zone_hud._territory_label.get_parent().visible)
 	var line := LineEdit.new()
 	shell.get_node("OverworldHUD").add_child(line)
