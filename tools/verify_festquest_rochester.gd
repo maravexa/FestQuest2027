@@ -96,12 +96,19 @@ func _exercise() -> void:
 			and (-tail.basis.z).dot(Vector3.BACK) > 0.95 and (-tail.basis.z).y < -0.12
 			and tail.light_color.r > 0.85 and tail.light_color.g < 0.15
 			and running_energy > 0.0 and running_lens > 0.0)
+		# A parked vehicle has not yet entered the physics solver. Mounting
+		# starts it slightly above the road; reverse torque requires tire contact.
+		for settle in range(45):
+			if ride.is_on_floor():
+				break
+			await tree.physics_frame
+		var reverse_on_road:bool=ride.is_on_floor()
 		Input.action_press("move_backward")
 		for frame in range(6):
 			await tree.physics_frame
 		Input.action_release("move_backward")
 		_check(str(ride.name)+" reverse from rest does not light the brakes",
-			ride._forward_speed < -0.2 and is_equal_approx(tail.light_energy,running_energy))
+			reverse_on_road and ride._forward_speed < -0.2 and is_equal_approx(tail.light_energy,running_energy))
 		await _test_camera(ride,nav)
 		var from := ride.global_position
 		Input.action_press("move_forward")
