@@ -1,0 +1,178 @@
+## Immutable north extension over the original GIS grid. Its source hash is
+## checked before adding new roads, so local editor documents keep their base.
+extends RefCounted
+
+const PACK := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
+const WIDTH := 1153
+const ORIGINAL_NORTH := 6144.0
+const NORTH := 13312.0
+const WORLD_WEST := -9216.0
+const LEVEL := 75.18 # visual lake datum for the 3DEP grid, not a live lake level
+const MAX_BYTES := 18*1024*1024
+
+var complete := false
+var heights: PackedByteArray
+var _road_heights: PackedByteArray
+var water: Array[PackedVector2Array] = []
+# Generalized blueprints laid along the official river/lake outlines (metres).
+# West-pier bends align with the charted edge; pier/terminal art is illustrative.
+const PORT := Vector2(725,-11507)
+const PIER_WEST := [Vector2(691,-11182),Vector2(715,-11212),Vector2(936,-11506),Vector2(972,-11526),Vector2(1128,-11752)]
+const PIER_EAST := [Vector2(1082,-11395),Vector2(1200,-11590),Vector2(1156,-11700)]
+var places: Array = [
+	[Vector2(3010,-12420),Vector3.ZERO,"Lake Ontario"],
+	[Vector2(675,-11437),Vector3.ZERO,"Port of Rochester"],
+	[Vector2(615,-11720),Vector3.ZERO,"Ontario Beach Park"],
+	[Vector2(1008,-11594),Vector3.ZERO,"Charlotte Pier"],
+	[Vector2(1190,-11506),Vector3.ZERO,"Summerville Pier"],
+]
+var _lake: Array[PackedVector2Array] = []
+var _lake_extents: Array[Rect2] = []
+var _lower_river: Array[PackedVector2Array] = []
+var spot := Vector2.INF
+var pier_lines: Array = [PackedVector2Array(PIER_WEST),PackedVector2Array(PIER_EAST)]
+
+
+func merge(base_hash: String, roads: Dictionary) -> bool:
+	if not FileAccess.file_exists(PACK):
+		return false
+	var blob := FileAccess.get_file_as_bytes(PACK).decompress_dynamic(MAX_BYTES,FileAccess.COMPRESSION_GZIP)
+	var data: Variant = JSON.parse_string(blob.get_string_from_utf8())
+	if not data is Dictionary or int(data.get("format",0))!=1 or int(data.get("epsg",0))!=26918 or data.get("base_sha256","")!=base_hash or float(data.get("north",0))!=NORTH:
+		return false
+	var new_heights := Marshalls.base64_to_raw(data.heights)
+	var road_heights := Marshalls.base64_to_raw(data.get("road_heights",""))
+	if road_heights.size()!=new_heights.size() or new_heights.size()!=WIDTH*(int(NORTH-ORIGINAL_NORTH)/16+1)*2:
+		return false
+	for entry: Array in data.water:
+		var poly := PackedVector2Array()
+		for xy: Array in entry[1]:
+			poly.append(Vector2(float(xy[0]),float(xy[1])))
+		if poly.size()<3:
+			return false
+		water.append(poly)
+		if entry[0]=="Lake Ontario":
+			_lake.append(poly)
+			var extent := Rect2(poly[0],Vector2.ZERO)
+			for point: Vector2 in poly:
+				extent = extent.expand(point)
+			_lake_extents.append(extent)
+		elif entry[0]=="Genesee River":
+			_lower_river.append(poly)
+	if _lake.is_empty():
+		return false
+	for key: String in data.roads:
+		if not roads.has(key):
+			roads[key] = data.roads[key]
+		else:
+			roads[key].append_array(data.roads[key])
+	heights=new_heights
+	_road_heights=road_heights
+	spot=PORT
+	complete=true
+	return true
+
+
+func elevation_at(x: float, z: float, road_deck: bool = false) -> float:
+	var samples := _road_heights if road_deck else heights
+	var rows := samples.size()/(WIDTH*2)
+	var gx := clampf((x-WORLD_WEST)/16.0,0.0,WIDTH-1.001)
+	var gz := clampf((z+NORTH)/16.0,0.0,rows-1.0)
+	var ix := floori(gx)
+	var iz := mini(floori(gz),rows-2)
+	var i := (iz*WIDTH+ix)*2
+	var j := i+WIDTH*2
+	var a := lerpf(samples.decode_s16(i),samples.decode_s16(i+2),gx-ix)
+	var b := lerpf(samples.decode_s16(j),samples.decode_s16(j+2),gx-ix)
+	return lerpf(a,b,gz-iz)*0.1
+
+
+func open_lake(point: Vector2) -> bool:
+	for i in range(_lake.size()):
+		if _lake_extents[i].has_point(point) and Geometry2D.is_point_in_polygon(point,_lake[i]):
+			return true
+	return false
+
+
+func _mount_water(parent: Node3D, outline: PackedVector2Array, material: Material) -> void:
+	var points := Geometry2D.triangulate_polygon(outline)
+	if points.is_empty():
+		return
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(material)
+	for i: int in points:
+		var p: Vector2=outline[i]
+		surface.set_normal(Vector3.UP)
+		surface.set_uv(p*0.06)
+		surface.add_vertex(Vector3(p.x,LEVEL,p.y))
+	var mesh := MeshInstance3D.new()
+	mesh.mesh=surface.commit()
+	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh.add_to_group("rochester_open_water")
+	parent.add_child(mesh)
+
+
+func mount(parent: Node3D) -> void:
+	if not complete:
+		return
+	var root := Node3D.new()
+	root.name="RochesterLakeOntario"
+	parent.add_child(root)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color=Color(0.047,0.20,0.26)
+	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mat.roughness=0.27
+	mat.metallic_specular=0.52
+	for outline: PackedVector2Array in _lake:
+		_mount_water(root,outline,mat)
+	# The river's plotted connection extends farther upstream than the 3D
+	# lake-level pool. Clip the visual sheet before the first upstream grade.
+	var pool := PackedVector2Array([Vector2(WORLD_WEST,-NORTH),Vector2(9216,-NORTH),Vector2(9216,-8705),Vector2(WORLD_WEST,-8705)])
+	for outline: PackedVector2Array in _lower_river:
+		for piece: PackedVector2Array in Geometry2D.intersect_polygons(outline,pool):
+			_mount_water(root,piece,mat)
+
+
+	_mount_harbor(root)
+
+
+func _mount_harbor(root: Node3D) -> void:
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color=Color(0.45,0.45,0.41)
+	concrete.roughness=0.92
+	var roof := StandardMaterial3D.new()
+	roof.albedo_color=Color(0.22,0.26,0.27)
+	for j in range(pier_lines.size()):
+		var line: PackedVector2Array=pier_lines[j]
+		var width:=6.4 if j==0 else 4.0
+		for i in range(1,line.size()):
+			var a:=line[i-1]
+			var b:=line[i]
+			var center:=(a+b)*0.5
+			var path:=b-a
+			_box(root,Vector3(center.x,75.72,center.y),Vector3(width,2.7,path.length()+1.4),
+				atan2(path.x,path.y),concrete,j==0,"Charlotte Pier" if j==0 else "Summerville Jetty")
+	# A blockout of the terminal, separate from the road and on the west bank.
+	_box(root,Vector3(786,79.8,-11478),Vector3(19,10.0,39),0.51,concrete,true,"Port Terminal")
+	_box(root,Vector3(786,85.0,-11478),Vector3(20,0.65,40),0.51,roof,false,"Terminal Roof")
+
+
+func _box(root:Node3D, location:Vector3, size:Vector3, bearing:float, material:Material, solid:bool, label:String) -> void:
+	var view:=MeshInstance3D.new()
+	view.name=label
+	var cube:=BoxMesh.new()
+	cube.size=size
+	view.mesh=cube
+	view.material_override=material
+	view.position=location
+	view.rotation.y=bearing
+	root.add_child(view,true)
+	if solid:
+		var body:=StaticBody3D.new()
+		var shape:=CollisionShape3D.new()
+		var box:=BoxShape3D.new()
+		box.size=size
+		shape.shape=box
+		body.add_child(shape)
+		view.add_child(body)

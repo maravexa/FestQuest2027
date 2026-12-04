@@ -33,6 +33,8 @@ const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbon
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
+const Waterfront := preload("res://ff27/scripts/rochester/rochester_waterfront.gd")
+const TrafficModel := preload("res://ff27/scripts/rochester/rochester_traffic_model.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
 # Source segments verified as East Broad in New York State Streets. Leave
 # road identity unchanged for navigation, posted limits and collision.
@@ -84,6 +86,9 @@ var _west_main_patch: Dictionary = {}
 var _west_main_streetscape: Dictionary = {}
 var _heights: PackedByteArray
 var _roads: Dictionary
+var _waterfront := Waterfront.new()
+var _north_tiles := 24
+var _traffic_model: RefCounted
 var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
 # Build off-tree. A tile is visible and driveable only once every core part
@@ -142,6 +147,8 @@ func _ready() -> void:
 	_posted_limits.load_for_pack(packed)
 	_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
 	_speed_policy.load_for_pack(_road_base_sha256)
+	if _waterfront.merge(_road_base_sha256,_roads):
+		_north_tiles=int(Waterfront.NORTH/TILE)
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
@@ -181,6 +188,7 @@ func _ready() -> void:
 		_west_main_signals.configure(_roads.get(_key(JunctionPatch.TILE),[]),_west_main_patch,_deck_height)
 		add_child(_west_main_signals)
 	_make_far_ground()
+	_waterfront.mount(self)
 	_make_landmarks()
 	add_child(WindowLightBus.new())
 	_requeue(DOWNTOWN_SPAWN)
@@ -198,6 +206,9 @@ func _ready() -> void:
 	# until the player requests directions.
 	_road_router.build(_roads,_deck_height,20.0)
 	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt)
+	_navigation.set_landmarks(LANDMARKS)
+	if _waterfront.complete:
+		_navigation.set_waterfront(_waterfront.water,_waterfront.places,_waterfront.spot,Rect2(-DX,-_north_tiles*TILE,2.0*DX,_north_tiles*TILE+DZ),_waterfront.pier_lines)
 	_navigation.attach_gps_banner()
 	_ready_tiles = true
 
@@ -240,6 +251,8 @@ func fog_override() -> Dictionary:
 
 func district_at(pos: Vector3) -> String:
 	var p := Vector2(pos.x, pos.z)
+	if _waterfront.complete and p.distance_squared_to(Waterfront.PORT)<1100.0*1100.0:
+		return "Charlotte Waterfront"
 	var lookup := "Downtown Rochester" if p.length() < 2000.0 else "Greater Rochester"
 	var closest := INF
 	for row: Array in DISTRICTS:
@@ -335,7 +348,7 @@ func open_rochester_map() -> bool:
 
 
 func valid_rochester_map_target(point: Vector2) -> bool:
-	return is_finite(point.x) and is_finite(point.y) and absf(point.x) < DX-0.75 and absf(point.y) < DZ-0.75
+	return is_finite(point.x) and is_finite(point.y) and absf(point.x) < DX-0.75 and point.y < DZ-0.75 and point.y > -_north_tiles*TILE+0.75 and not _waterfront.open_lake(point)
 
 
 func route_to_waypoint(origin:Vector3,destination:Vector2,upper_deck:bool=false)->Dictionary:
@@ -343,6 +356,27 @@ func route_to_waypoint(origin:Vector3,destination:Vector2,upper_deck:bool=false)
 		return {"status":"off_network"}
 	var wanted_y:=_deck_height(destination,1.0,"I-490") if upper_deck else INF
 	return _road_router.route(origin,destination,wanted_y)
+
+
+func rochester_traffic_snapshot() -> Dictionary:
+	var cycle := get_tree().get_first_node_in_group("day_night") as DayNightCycle
+	if cycle == null:
+		return {}
+	var civil := cycle.rochester_local_datetime()
+	if civil.is_empty():
+		return {}
+	if _traffic_model == null:
+		_traffic_model=TrafficModel.new()
+		_traffic_model.build(_roads)
+	var clock := int(Time.get_unix_time_from_datetime_dict(civil))
+	var epoch := 1817078400 # 2027-08-01 00:00 civil, represented without UTC offset
+	var day := floori(float(clock-epoch)/86400.0)
+	var minute := float(civil.hour)*60.0+float(civil.minute)+float(civil.second)/60.0
+	var snapshot: Dictionary = _traffic_model.snapshot(day,minute).duplicate()
+	var weekday: String = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][posmod(day,7)]
+	snapshot["local_stamp"] = "%s %d:%02d %s" % [weekday,(int(civil.hour)+11)%12+1,civil.minute,
+		"PM" if int(civil.hour)>=12 else "AM"]
+	return snapshot
 
 
 func can_dev_fast_travel() -> bool:
@@ -398,7 +432,7 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 			if _loaded.has(id):
 				_loaded[id].queue_free()
 				_loaded.erase(id)
-				_ground_cover.set_pixel(id.x+36,id.y+24,Color.BLACK)
+				_ground_cover.set_pixel(id.x+36,id.y+_north_tiles,Color.BLACK)
 		_ground_cover_dirty = not added.is_empty()
 		_sync_ground_cover()
 		if is_instance_valid(player):
@@ -457,6 +491,8 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 
 
 func elevation_at(x: float, z: float) -> float:
+	if _waterfront.complete and z < -DZ:
+		return _waterfront.elevation_at(x,z)
 	if _heights.is_empty():
 		return 0.0
 	var gx := clampf((x + DX) / STEP, 0.0, GRID_WIDTH - 1.001)
@@ -483,7 +519,7 @@ func _key(tile: Vector2i) -> String:
 
 
 func _in_bounds(tile: Vector2i) -> bool:
-	return tile.x >= -36 and tile.x < 36 and tile.y >= -24 and tile.y < 24
+	return tile.x >= -36 and tile.x < 36 and tile.y >= -_north_tiles and tile.y < 24
 
 
 func _process(delta: float) -> void:
@@ -617,7 +653,7 @@ func _requeue(p: Vector2) -> void:
 		if maxi(absi(delta.x), absi(delta.y)) > RETAIN_RING:
 			_loaded[old].queue_free()
 			_loaded.erase(old)
-			_ground_cover.set_pixel(old.x+36,old.y+24,Color.BLACK)
+			_ground_cover.set_pixel(old.x+36,old.y+_north_tiles,Color.BLACK)
 			_ground_cover_dirty = true
 	for x in range(-RING, RING + 1):
 		for z in range(-RING, RING + 1):
@@ -709,7 +745,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		return -INF if _pilot_river.contains(p) else ground_sampler.sample(p),LANDMARKS)
+		return -INF if (_pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
 	if paced:
@@ -720,7 +756,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			" road=",(t2-t1)*0.001," buildings=",(t3-t2)*0.001,
 			" plants=",(t4-t3)*0.001," attach=",(Time.get_ticks_usec()-t4)*0.001)
 	_loaded[tile] = root
-	_ground_cover.set_pixel(tile.x+36,tile.y+24,Color.WHITE)
+	_ground_cover.set_pixel(tile.x+36,tile.y+_north_tiles,Color.WHITE)
 	_ground_cover_dirty = true
 
 
@@ -773,30 +809,33 @@ func _terrain_skirt(s: SurfaceTool, a: Vector3, b: Vector3, color: Color, normal
 
 
 func _make_far_ground() -> void:
-	_ground_cover = Image.create_empty(72,48,false,Image.FORMAT_R8)
+	_ground_cover = Image.create_empty(72,_north_tiles+24,false,Image.FORMAT_R8)
 	_ground_cover.fill(Color.BLACK)
 	_ground_cover_texture = ImageTexture.create_from_image(_ground_cover)
 	var mat := ShaderMaterial.new()
 	mat.shader = FarTerrain
 	mat.set_shader_parameter("occupied_tiles",_ground_cover_texture)
+	mat.set_shader_parameter("tile_rows",float(_north_tiles+24))
+	mat.set_shader_parameter("tile_north",float(_north_tiles))
 	var root := Node3D.new()
 	root.name = "RochesterDistantTerrain"
-	root.position = Vector3(-DX, 0, -DZ)
+	root.position = Vector3(-DX, 0, -_north_tiles*TILE)
 	add_child(root)
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var pitch := 145
-	for z in range(97):
+	var last_row := (_north_tiles+24)*2
+	for z in range(last_row+1):
 		for x in range(pitch):
 			var p := Vector2(x,z)*128.0
-			var wp := p-Vector2(DX,DZ)
+			var wp := p-Vector2(DX,_north_tiles*TILE)
 			var y := elevation_at(wp.x,wp.y)
 			v.append(Vector3(p.x,y-6.0,p.y))
 			n.append(Vector3.UP)
 			colors.append(_terrain_color(y,wp))
-			if x < 144 and z < 96:
+			if x < 144 and z < last_row:
 				var i := z*pitch+x
 				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
 	_add_mesh(root,_array_mesh(v,n,colors,indices),mat,false)
@@ -1004,7 +1043,8 @@ func _deck_height(p: Vector2, level: float, route: String) -> float:
 
 
 func _imported_deck_height(p: Vector2, level: float, route: String) -> float:
-	var h := elevation_at(p.x, p.y) + 0.25 - float(_grade.cut_at(p,level,route))
+	var surface := _waterfront.elevation_at(p.x,p.y,true) if _waterfront.complete and p.y < -DZ else elevation_at(p.x,p.y)
+	var h := surface + 0.25 - float(_grade.cut_at(p,level,route))
 	if route == "I-490" and p.x > 110 and p.x < 470 and p.y > 70 and p.y < 400:
 		# Authored bridge-deck approximation through the river crossing, not surveyed elevation.
 		h = lerpf(h, maxf(h, 155.0), smoothstep(110.0, 180.0, p.x) * (1.0-smoothstep(405.0,470.0,p.x)))
