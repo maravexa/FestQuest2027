@@ -16,7 +16,22 @@ var _actual_speed: float = 0.0
 const DRIVE_CAMERA_FOV := 70.0
 const DRIVE_CAMERA_MIN := 3.4
 const DRIVE_CAMERA_MAX := 34.0
+const ROAD_SNAP_LENGTH := 0.85
+# This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
+const DEV_SPRINT_MULTIPLIER := 1.55
+const DEV_FLIGHT_LIFT_SPEED := 13.0
+const DEV_FLIGHT_VERTICAL_ACCEL := 32.0
+const DEV_FLIGHT_GROUND_CLEARANCE := 118.0
+const DEV_FLIGHT_WORLD_CEILING := 365.0
+const DEV_LANDING_MAX_SPEED := 21.0
+
 var _player_cam: Camera3D
+var _build_controller: BuildModeController
+var _dev_flying := false
+var _dev_landing := false
+var _dev_lift_armed := false
+var _player_input_processing: bool
+var _player_unhandled_processing: bool
 var _player_layer: int
 var _player_mask: int
 var _suspended_input: bool = false
@@ -27,7 +42,7 @@ var top_speed: float:
 
 
 func _ready() -> void:
-	floor_snap_length = 0.85
+	floor_snap_length = ROAD_SNAP_LENGTH
 	floor_max_angle = deg_to_rad(46.0)
 	floor_constant_speed = true
 	collision_layer = 1
@@ -47,6 +62,7 @@ func _ready() -> void:
 	_make_chassis()
 	_setup_drive_camera()
 	_setup_headlight()
+	set_process_unhandled_input(false)
 	set_physics_process(false)
 
 
@@ -98,22 +114,30 @@ func try_enter(player: CharacterBody3D) -> bool:
 	if global_position.distance_to(player.global_position) > 4.0:
 		return false
 	driver = player
+	_build_controller = player.get_parent().get_node_or_null("BuildModeController") as BuildModeController
+	if _dev_mode_active():
+		# Don't let the hidden on-foot body resume a prior flight after dismount.
+		player.exit_fly()
 	_player_cam = get_viewport().get_camera_3d()
 	_player_layer = player.collision_layer
 	_player_mask = player.collision_mask
+	_player_input_processing = player.is_processing_input()
+	_player_unhandled_processing = player.is_processing_unhandled_input()
 	player.set_input_enabled(false)
 	player.set_process_input(false)
+	player.set_process_unhandled_input(false)
 	player.collision_layer = 0
 	player.collision_mask = 0
 	player.hide()
 	_camera.make_current()
 	_headlight.show()
+	set_process_unhandled_input(true)
 	set_physics_process(true)
 	return true
 
 
 func try_exit() -> bool:
-	if driver == null or absf(_forward_speed) > 2.5:
+	if driver == null or _dev_flying or _dev_landing or absf(_forward_speed) > 2.5:
 		return false
 	release_driver(true)
 	return true
@@ -123,6 +147,9 @@ func release_driver(reseat: bool) -> void:
 	if not is_instance_valid(driver):
 		driver = null
 		_headlight.hide()
+		reset_developer_motion()
+		set_process_unhandled_input(false)
+		set_physics_process(false)
 		return
 	var p: Vector3 = global_position + global_basis.x * 2.8
 	if reseat:
@@ -131,7 +158,8 @@ func release_driver(reseat: bool) -> void:
 	driver.collision_layer = _player_layer
 	driver.collision_mask = _player_mask
 	driver.show()
-	driver.set_process_input(true)
+	driver.set_process_input(_player_input_processing)
+	driver.set_process_unhandled_input(_player_unhandled_processing)
 	driver.set_input_enabled(true)
 	if is_instance_valid(_player_cam):
 		_player_cam.make_current()
@@ -139,10 +167,79 @@ func release_driver(reseat: bool) -> void:
 	_headlight.hide()
 	_actual_speed = 0.0
 	_camera.fov = DRIVE_CAMERA_FOV
+	reset_developer_motion()
+	set_process_unhandled_input(false)
+	set_physics_process(false)
+
+
+# Safe reset for vehicle removal / explicit relocation by the map. Toggling B or
+# Space during play instead takes the controlled landing path.
+func reset_developer_motion() -> void:
+	_dev_flying = false
+	_dev_landing = false
+	_dev_lift_armed = false
+	floor_snap_length = ROAD_SNAP_LENGTH
+	_actual_speed = 0.0
 	_motion = Vector3.ZERO
 	_forward_speed = 0.0
 	velocity = Vector3.ZERO
-	set_physics_process(false)
+
+
+func _dev_mode_active() -> bool:
+	return is_instance_valid(_build_controller) and _build_controller.active
+
+
+func _dev_controls_ready() -> bool:
+	if not _dev_mode_active() or _suspended_input or get_viewport().gui_get_focus_owner() != null:
+		return false
+	# Build menus have their own input and text fields. Check the actual
+	# panels, not mouse capture, which is not a reliable program state.
+	var palette: CanvasLayer = _build_controller._palette_layer
+	var map_list: CanvasLayer = _build_controller._maps_layer
+	return not (is_instance_valid(palette) and palette.visible) \
+		and not (is_instance_valid(map_list) and map_list.visible)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_instance_valid(driver) or not _dev_controls_ready() or not event.is_action_pressed("build_fly_toggle"):
+		return
+	if _dev_flying:
+		_begin_dev_landing()
+	else:
+		_dev_flying = true
+		_dev_landing = false
+		# Initiate at the current height. Held lift keys from another context
+		# must be released before becoming a flight command.
+		_dev_lift_armed = false
+		floor_snap_length = 0.0
+		velocity.y = 0.0
+	get_viewport().set_input_as_handled()
+
+
+func _begin_dev_landing() -> void:
+	_dev_flying = false
+	_dev_landing = true
+	_dev_lift_armed = false
+	floor_snap_length = ROAD_SNAP_LENGTH
+	velocity.y = minf(0.0,velocity.y)
+
+
+func _flight_vertical_velocity(dt: float, controls_ready: bool, boost: bool) -> float:
+	var rise := Input.get_action_strength("fly_up")
+	var fall := Input.get_action_strength("fly_down")
+	if rise <= 0.01 and fall <= 0.01:
+		_dev_lift_armed = true
+	var lift := rise-fall if controls_ready and _dev_lift_armed else 0.0
+	var pace := DEV_FLIGHT_LIFT_SPEED*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
+	var new_vertical := move_toward(velocity.y,lift*pace,DEV_FLIGHT_VERTICAL_ACCEL*dt)
+	var where := global_position
+	var terrain: float = world_map.elevation_at(where.x,where.z)
+	var ceiling := minf(DEV_FLIGHT_WORLD_CEILING,terrain+DEV_FLIGHT_GROUND_CLEARANCE)
+	var clearance := maxf(0.0,ceiling-where.y)
+	if new_vertical > 0.0:
+		# Fade out ascent at the ceiling and stop it exactly at the hard cap.
+		new_vertical = minf(new_vertical,minf(sqrt(2.0*DEV_FLIGHT_VERTICAL_ACCEL*clearance),clearance/dt))
+	return new_vertical
 
 
 func suspend_player_controls(suspend: bool) -> void:
@@ -164,19 +261,27 @@ func road_speed_mph() -> int:
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(driver):
 		_headlight.hide()
+		reset_developer_motion()
+		set_process_unhandled_input(false)
 		set_physics_process(false)
 		return
+	var dev_mode := _dev_mode_active()
+	var dev_controls := _dev_controls_ready() if dev_mode else false
+	if _dev_flying and not dev_mode:
+		_begin_dev_landing()
 	# Existing movement remaps apply to driving. Opposite input first brakes, then reverses.
 	var throttle := 0.0
 	var steer := 0.0
 	var handbrake := false
-	if not _suspended_input:
+	if not _suspended_input and (not dev_mode or dev_controls):
 		throttle = Input.get_axis("move_backward", "move_forward")
 		steer = Input.get_axis("move_left", "move_right")
-		handbrake = Input.is_action_pressed("jump")
+		handbrake = not dev_mode and not _dev_landing and Input.is_action_pressed("jump")
+	var boost := dev_controls and Input.is_action_pressed("sprint")
 	var acceleration := 13.0 if motorcycle else 9.5
 	var grip := 7.0 if motorcycle else 5.0
-	var target := (top_speed if throttle >= 0.0 else 10.0) * throttle
+	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
+	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
 	var opposing := signf(target) != signf(_forward_speed) and throttle != 0.0
 	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
 	if handbrake:
@@ -186,21 +291,43 @@ func _physics_process(dt: float) -> void:
 	var turn := (1.83 if motorcycle else 1.30) * lerpf(1.0, 0.30, speed_ratio)
 	if handbrake and not motorcycle:
 		turn *= 1.4
-	rotate_y(-steer * turn * signf(_forward_speed) * minf(1.0, absf(_forward_speed)/4.0) * dt)
+	var steering_sign := signf(_forward_speed)
+	var steering_gain := minf(1.0,absf(_forward_speed)/4.0)
+	if _dev_flying:
+		# The floating car can pivot in place; grounded steering is unchanged.
+		steering_sign = -1.0 if _forward_speed < -0.1 else 1.0
+		steering_gain = maxf(0.5,steering_gain)
+	rotate_y(-steer * turn * steering_sign * steering_gain * dt)
 	var desired := -global_basis.z * _forward_speed
 	var friction := 1.55 if handbrake else grip
 	_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
 	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
 	# edge/late-stream guard rather than a substitute for a throughput budget.
-	if not world_map.ready_for_motion(global_position + _motion * maxf(dt * 2.0, 0.30)):
+	var horizon := maxf(dt * 2.0,0.30)
+	var next_ready: bool = world_map.ready_for_motion(global_position+_motion*horizon)
+	var flight_cell_ready: bool = not (_dev_flying or _dev_landing) or world_map.ready_for_motion(global_position)
+	if next_ready and (_dev_flying or _dev_landing or boost):
+		next_ready = flight_cell_ready and world_map.ready_for_motion(global_position+_motion*dt) \
+			and world_map.ready_for_motion(global_position+_motion*horizon*0.5)
+	if not next_ready:
 		_motion = Vector3.ZERO
 		_forward_speed = 0.0
 	velocity.x = _motion.x
 	velocity.z = _motion.z
-	velocity.y = maxf(-45.0, velocity.y - 17.0*dt)
+	if not flight_cell_ready:
+		# Arrival/streaming seams cannot turn suspended flight into a fall
+		# through terrain that has not built its collider yet.
+		velocity.y = 0.0
+	elif _dev_flying:
+		velocity.y = _flight_vertical_velocity(dt,dev_controls,boost)
+	else:
+		var descent_cap := DEV_LANDING_MAX_SPEED if _dev_landing else 45.0
+		velocity.y = maxf(-descent_cap,velocity.y-17.0*dt)
 	move_and_slide()
-	if is_on_wall() and not _cross_road_join(dt):
+	if is_on_wall() and (_dev_flying or not _cross_road_join(dt)):
 		_forward_speed = move_toward(_forward_speed, 0.0, 40.0*dt)
+	if _dev_landing and is_on_floor():
+		_dev_landing = false
 	driver.global_position = global_position + Vector3.UP * 1.65
 	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
