@@ -2,6 +2,10 @@
 extends CanvasLayer
 
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
+const RouteProgress = preload("res://ff27/scripts/rochester/rochester_route_progress.gd")
+const REROUTE_DELAY_MS := 750
+const ROUTE_RETRY_AFTER_M := 22.0
+const ROUTE_REFRESH_METRES := 5.0
 const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
@@ -14,6 +18,15 @@ var _minimap: Control
 var _drive_hint: Label
 var _map_view: Control
 var _overlay: ColorRect
+var _map_status: VBoxContainer
+var _map_tools: HBoxContainer
+var _map_guidance: VBoxContainer
+var _map_actions: HBoxContainer
+var _playtest_button: Button
+var _playtest_menu: PanelContainer
+var _playtest_choices: VBoxContainer
+var _route_chip: PanelContainer
+var _route_layout_text := ""
 var _street: Label
 var _district_strip: ColorRect
 var _district: Label
@@ -26,6 +39,17 @@ var _fast_travel_button: Button
 var _waypoint := Vector2.INF
 var _waypoint_name := ""
 var _upper_deck := false
+var _route_progress := RouteProgress.new()
+var _route_status := ""
+var _position_3d := Vector3.INF
+var _route_result_origin := Vector3.INF
+var _off_route_since := -1
+var _route_render_at := -INF
+var _route_route_m := 0.0
+var _near_pin := false
+var _arrived := false
+var _gps_banner: PanelContainer
+var _gps_text: Label
 var _travel_busy := false
 var _travel_message := ""
 var _open: bool = false
@@ -78,94 +102,211 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_overlay.hide()
 	add_child(_overlay)
-	var panel := MarginContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var pad := 32
-	for side in ["left","right","top","bottom"]:
-		panel.add_theme_constant_override("margin_"+side,pad)
-	_overlay.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",9)
-	panel.add_child(box)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation",12)
-	box.add_child(header)
-	var title := Label.new()
-	title.text = "ROCHESTER  /  WORLD MAP"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITextStandard.attach(title,UITextStandard.Role.HEADER,{"outlined":true})
-	header.add_child(title)
-	var center := Button.new()
-	center.text = "Center on me"
-	header.add_child(center)
-	var close_button := Button.new()
-	close_button.text = "Close  ·  Esc"
-	close_button.pressed.connect(close_map)
-	header.add_child(close_button)
+	# Cartography is the first full-rect child. The chrome is always above it,
+	# independent of map dimensions; only actual controls consume gestures.
 	_map_view = View.new()
 	_map_view.name = "RochesterCartography"
 	_map_view.configure(cache,districts,false)
 	_map_view.set_pilot(LIGHT_PILOT)
 	_map_view.location_selected.connect(_choose_map_location)
-	_map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(_map_view)
-	center.pressed.connect(_map_view.center_on_player)
-	var actions := HFlowContainer.new()
-	actions.name = "RochesterMapActions"
-	actions.add_theme_constant_override("h_separation",8)
-	box.add_child(actions)
-	var pilot := Button.new()
-	pilot.text = "I-490 Light Pilot"
-	pilot.tooltip_text = "Mark the upper I-490 deck at the I-590/S-590 interchange."
-	pilot.pressed.connect(_choose_light_pilot)
-	actions.add_child(pilot)
-	var downtown := Button.new()
-	downtown.text = "West Main Playtest"
-	downtown.tooltip_text = "Mark the default playtest block at West Main and Fitzhugh."
-	downtown.pressed.connect(_choose_named_pilot.bind(playtest_point, "West Main Playtest"))
-	actions.add_child(downtown)
-	var park_ave := Button.new()
-	park_ave.text = "Park Ave Playtest"
-	park_ave.tooltip_text = "Mark the Park Avenue and Oxford Street building pilot."
-	park_ave.pressed.connect(_choose_named_pilot.bind(PARK_AVENUE_PILOT, "Park Ave Playtest"))
-	actions.add_child(park_ave)
-	var south_broad := Button.new()
-	south_broad.text = SOUTH_BROAD_LABEL
-	south_broad.tooltip_text = "Mark the two-lane South Avenue approach to East Broad Street."
-	UITextStandard.attach(south_broad,UITextStandard.Role.BODY)
-	south_broad.pressed.connect(_choose_named_pilot.bind(SOUTH_BROAD_PAINT_PILOT, SOUTH_BROAD_LABEL))
-	actions.add_child(south_broad)
-	_clear_waypoint_button = Button.new()
-	_clear_waypoint_button.text = "Clear Waypoint"
-	_clear_waypoint_button.pressed.connect(clear_waypoint)
-	actions.add_child(_clear_waypoint_button)
-	_fast_travel_button = Button.new()
-	_fast_travel_button.text = "Fast Travel (On Foot)"
-	_fast_travel_button.tooltip_text = "Dev Build Mode only. Lands on foot and leaves any vehicle behind."
-	_fast_travel_button.pressed.connect(_fast_travel)
-	actions.add_child(_fast_travel_button)
-	_waypoint_readout = Label.new()
-	_waypoint_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_waypoint_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITextStandard.attach(_waypoint_readout,UITextStandard.Role.BODY,{"outlined":true})
-	box.add_child(_waypoint_readout)
-	var footer := Label.new()
-	footer.text = "Click to set a waypoint   ·   Drag to pan   ·   Scroll to zoom   ·   M / Esc to close"
-	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITextStandard.attach(footer,UITextStandard.Role.BODY,{"outlined":true})
-	box.add_child(footer)
+	_map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.add_child(_map_view)
+
+	_map_status = VBoxContainer.new()
+	_map_status.name = "RochesterMapStatus"
+	_map_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map_status.add_theme_constant_override("separation",5)
+	_overlay.add_child(_map_status)
+	var title := Label.new()
+	title.text = "ROCHESTER"
+	title.add_theme_color_override("font_color",Color("#bceef2"))
+	UITextStandard.attach(title,UITextStandard.Role.HEADER)
+	_map_status.add_child(_map_chip(title))
 	_readout = Label.new()
-	UITextStandard.attach(_readout,UITextStandard.Role.BODY,{"outlined":true})
-	box.add_child(_readout)
+	_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_readout.clip_text = true
+	UITextStandard.attach(_readout,UITextStandard.Role.BODY)
+	_map_status.add_child(_map_chip(_readout))
+
+	_map_tools = HBoxContainer.new()
+	_map_tools.name = "RochesterMapTools"
+	_map_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map_tools.add_theme_constant_override("separation",6)
+	_overlay.add_child(_map_tools)
+	_map_tools.add_child(_map_button("−","Zoom out",_zoom_button.bind(1.0)))
+	_map_tools.add_child(_map_button("+","Zoom in",_zoom_button.bind(-1.0)))
+	_map_tools.add_child(_map_button("Center on me","Center the world map on your location.",_map_view.center_on_player,34.0))
+	_map_tools.add_child(_map_button("Close  ·  Esc","Return to the game.",close_map,34.0))
+
+	_map_actions = HBoxContainer.new()
+	_map_actions.name = "RochesterMapActions"
+	_map_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map_actions.add_theme_constant_override("separation",6)
+	_overlay.add_child(_map_actions)
+	_playtest_button = _map_button("Playtest  ▴","Choose a featured location.",_toggle_playtest_menu,44.0)
+	_map_actions.add_child(_playtest_button)
+	_clear_waypoint_button = _map_button("Clear Waypoint","Remove the selected location.",clear_waypoint,44.0)
+	_map_actions.add_child(_clear_waypoint_button)
+	_fast_travel_button = _map_button("Fast Travel","Dev Build Mode only. Leaves any vehicle behind.",_fast_travel,44.0)
+	_map_actions.add_child(_fast_travel_button)
+
+	_map_guidance = VBoxContainer.new()
+	_map_guidance.name = "RochesterMapGuidance"
+	_map_guidance.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(_map_guidance)
+	_waypoint_readout = Label.new()
+	_waypoint_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_waypoint_readout.clip_text = true
+	UITextStandard.attach(_waypoint_readout,UITextStandard.Role.BODY)
+	_route_chip = _map_chip(_waypoint_readout)
+	_route_chip.hide()
+	_map_guidance.add_child(_route_chip)
+	_waypoint_readout.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
+
+	_playtest_menu = PanelContainer.new()
+	_playtest_menu.name = "RochesterPlaytestMenu"
+	_playtest_menu.add_theme_stylebox_override("panel",_map_style(Color(0.027,0.054,0.077,0.97),Color("#548d95")))
+	_playtest_choices = VBoxContainer.new()
+	_playtest_choices.add_theme_constant_override("separation",4)
+	_playtest_menu.add_child(_playtest_choices)
+	_playtest_choices.add_child(_map_button("I-490 Light Pilot","Mark the upper deck at the I-590 / S-590 interchange.",
+		_pick_playtest.bind(_choose_light_pilot),44.0))
+	_playtest_choices.add_child(_map_button("West Main Playtest","Mark West Main and Fitzhugh.",
+		_pick_playtest.bind(_choose_named_pilot.bind(playtest_point,"West Main Playtest")),44.0))
+	_playtest_choices.add_child(_map_button("Park Ave Playtest","Mark the Park Avenue and Oxford Street building pilot.",
+		_pick_playtest.bind(_choose_named_pilot.bind(PARK_AVENUE_PILOT,"Park Ave Playtest")),44.0))
+	_playtest_choices.add_child(_map_button(SOUTH_BROAD_LABEL,"Mark the South Avenue approach to East Broad.",
+		_pick_playtest.bind(_choose_named_pilot.bind(SOUTH_BROAD_PAINT_PILOT,SOUTH_BROAD_LABEL)),44.0))
+	_playtest_menu.hide()
+	_overlay.add_child(_playtest_menu)
+	_overlay.resized.connect(_layout_map_chrome)
+	_map_tools.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
+	_map_actions.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
+	_map_guidance.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
+	_layout_map_chrome()
 	get_viewport().size_changed.connect(_layout_hud)
 	_layout_hud()
+
+
+func _zoom_button(steps: float) -> void:
+	_map_view.zoom_at(steps,_map_view.size*0.5)
+
+
+func _map_style(ink: Color, edge: Color, radius := 8) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = ink
+	style.border_color = edge
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = 9.0
+	style.content_margin_right = 9.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	return style
+
+
+func _map_chip(label: Label) -> PanelContainer:
+	var chip := PanelContainer.new()
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_theme_stylebox_override("panel",_map_style(Color(0.035,0.08,0.10,0.84),Color(0.30,0.59,0.63,0.39)))
+	chip.add_child(label)
+	return chip
+
+
+func _map_button(title: String, help: String, action: Callable, height := 38.0) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.tooltip_text = help
+	button.custom_minimum_size = Vector2(34.0,height)
+	button.add_theme_stylebox_override("normal",_map_style(Color(0.045,0.095,0.116,0.91),Color(0.26,0.52,0.56,0.8)))
+	button.add_theme_stylebox_override("hover",_map_style(Color(0.105,0.24,0.27,0.96),Color("#6ddbe8")))
+	button.add_theme_stylebox_override("pressed",_map_style(Color(0.14,0.34,0.38,0.96),Color("#99f4f7")))
+	button.add_theme_stylebox_override("disabled",_map_style(Color(0.042,0.07,0.08,0.77),Color(0.16,0.26,0.29,0.80)))
+	var focus := _map_style(Color.TRANSPARENT,Color("#abeeef"))
+	focus.set_border_width_all(2)
+	button.add_theme_stylebox_override("focus",focus)
+	UITextStandard.attach(button,UITextStandard.Role.BODY)
+	button.pressed.connect(action)
+	return button
+
+
+func _layout_map_chrome() -> void:
+	if not is_instance_valid(_map_guidance):
+		return
+	var viewport := _overlay.size
+	var inset := clampf(viewport.x*0.021,10.0,24.0)
+	var top_right_size := _map_tools.get_combined_minimum_size()
+	_map_tools.size = top_right_size
+	_map_tools.position = Vector2(maxf(inset,viewport.x-inset-top_right_size.x),inset)
+	var available_status := _map_tools.position.x-inset-10.0
+	_map_status.position = Vector2(inset,inset)
+	_map_status.size = Vector2(clampf(available_status,22.0,360.0),0)
+	var action_size := _map_actions.get_combined_minimum_size()
+	_map_actions.size = action_size
+	_map_actions.position = Vector2(maxf(inset,viewport.x-inset-action_size.x),viewport.y-inset-action_size.y)
+	var has_route_text := not _waypoint_readout.text.is_empty()
+	_route_chip.visible = has_route_text
+	if has_route_text:
+		# A clipped Label does not contribute natural width. Ask its font, keep
+		# one line, and use the next row only if a long pin and actions collide.
+		var font := _waypoint_readout.get_theme_font("font")
+		var point_size := _waypoint_readout.get_theme_font_size("font_size")
+		var style := _route_chip.get_theme_stylebox("panel")
+		var text_width := ceilf(font.get_string_size(_waypoint_readout.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point_size).x) \
+			+ style.get_minimum_size().x + 2.0
+		var chip_size := _route_chip.get_combined_minimum_size()
+		chip_size.x = minf(text_width,maxf(viewport.x-inset*2.0,0.0))
+		var y := viewport.y-inset-chip_size.y
+		if inset+chip_size.x+8.0>_map_actions.position.x:
+			y = _map_actions.position.y-chip_size.y-6.0
+		_map_guidance.size = chip_size
+		_map_guidance.position = Vector2(inset,y)
+
+	var exclusions := [Rect2(_map_status.position,_map_status.size),Rect2(_map_tools.position,_map_tools.size),
+		Rect2(_map_actions.position,_map_actions.size)]
+	if has_route_text:
+		exclusions.append(Rect2(_map_guidance.position,_map_guidance.size))
+	if _playtest_menu.visible:
+		var menu_size := _playtest_menu.get_combined_minimum_size()
+		var trigger := _playtest_button.get_global_rect()
+		_playtest_menu.size = menu_size
+		_playtest_menu.position = Vector2(
+			clampf(trigger.position.x,inset,maxf(inset,viewport.x-inset-menu_size.x)),
+			maxf(inset,_map_actions.position.y-menu_size.y-6.0))
+		exclusions.append(Rect2(_playtest_menu.position,_playtest_menu.size))
+	_map_view.set_chrome_exclusions(exclusions)
+
+
+func _toggle_playtest_menu() -> void:
+	if _playtest_menu.visible:
+		_close_playtest_menu()
+	else:
+		_playtest_menu.show()
+		_layout_map_chrome()
+		_playtest_choices.get_child(0).grab_focus()
+
+
+func _close_playtest_menu(restore_focus := true) -> void:
+	if not _playtest_menu.visible:
+		return
+	_playtest_menu.hide()
+	_layout_map_chrome()
+	if restore_focus:
+		_playtest_button.grab_focus()
+
+
+func _pick_playtest(action: Callable) -> void:
+	_close_playtest_menu()
+	action.call()
 
 
 func update_navigation(pos: Vector3, heading: Vector2, district: String, street: String, show_hud: bool = true) -> void:
 	_hud_allowed = show_hud
 	_layout_hud()
 	_district.text = district
+	_position_3d=pos
+	_update_gps_position(pos)
 	var p := Vector2(pos.x,pos.z)
 	_minimap.set_marker(p,heading)
 	_map_view.set_marker(p,heading)
@@ -215,6 +356,7 @@ func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:
 	_waypoint_name = label
 	_upper_deck = upper_deck
 	_travel_message = ""
+	_recalculate_route()
 	_update_waypoint_readout()
 	return true
 
@@ -224,26 +366,143 @@ func clear_waypoint() -> void:
 	_waypoint_name = ""
 	_upper_deck = false
 	_travel_message = ""
+	_reset_gps()
 	_update_waypoint_readout()
+
+
+func attach_gps_banner() -> void:
+	_gps_banner=PanelContainer.new()
+	_gps_banner.name="RochesterNextTurn"
+	_gps_banner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var box:=StyleBoxFlat.new()
+	box.bg_color=Color(0.02,0.06,0.085,0.83)
+	box.border_color=Color(0.20,0.62,0.78,0.9)
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(6)
+	box.content_margin_left=8.0
+	box.content_margin_right=8.0
+	box.content_margin_top=5.0
+	box.content_margin_bottom=5.0
+	_gps_banner.add_theme_stylebox_override("panel",box)
+	_gps_text=Label.new()
+	_gps_text.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_gps_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_gps_text.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	_gps_text.max_lines_visible=2
+	UITextStandard.attach(_gps_text,UITextStandard.Role.CAPTION)
+	_gps_banner.add_child(_gps_text)
+	_gps_banner.hide()
+	add_child(_gps_banner)
+
+
+func _update_gps_banner(distance_text:String) -> void:
+	if not is_instance_valid(_gps_banner):
+		return
+	var show:=_minimap.visible and not _open and _route_status=="ok" and not _arrived
+	_gps_banner.visible=show
+	if not show:
+		return
+	var rect:=_minimap.get_global_rect()
+	var bottom:=maxf(rect.end.y,_drive_hint.get_global_rect().end.y) if _drive_hint.visible else rect.end.y
+	_gps_banner.position=Vector2(rect.position.x,bottom+8.0)
+	_gps_banner.size=Vector2(rect.size.x,0.0)
+	_gps_text.text="%s  ·  %s"%[_route_progress.cue(),distance_text]
+
+
+func _reset_gps() -> void:
+	_route_progress.assign({})
+	_route_status=""
+	_route_render_at=-INF
+	_route_result_origin=Vector3.INF
+	_off_route_since=-1
+	_arrived=false
+	_near_pin=false
+	_route_route_m=0.0
+	_sync_route_lines(PackedVector2Array())
+
+
+func _recalculate_route() -> void:
+	_reset_gps()
+	if _waypoint==Vector2.INF or not get_parent().has_method("route_to_waypoint"):
+		return
+	var origin:=_position_3d
+	if origin==Vector3.INF and MapContext.instance and is_instance_valid(MapContext.instance.player):
+		origin=MapContext.instance.player.global_position
+	if not origin.is_finite():
+		return
+	_route_result_origin=origin
+	var result:Dictionary=get_parent().route_to_waypoint(origin,_waypoint,_upper_deck)
+	_route_status=str(result.get("status","no_route"))
+	if _route_status!="ok":
+		return
+	_route_progress.assign(result)
+	_route_route_m=_route_progress.length_m
+	var end:Vector2=result.get("end_snap",_waypoint)
+	_near_pin=end.distance_to(_waypoint)>10.0
+	_sync_route_lines(_route_progress.points)
+
+
+func _update_gps_position(position:Vector3)->void:
+	if _waypoint==Vector2.INF or _arrived:
+		return
+	if _route_status=="ok":
+		var update:=_route_progress.sample(position)
+		if update.off_route:
+			var now:=Time.get_ticks_msec()
+			if _off_route_since<0:
+				_off_route_since=now
+			if now-_off_route_since>=REROUTE_DELAY_MS and (position.distance_to(_route_result_origin)>8.0 \
+					or absf(position.y-_route_result_origin.y)>RouteProgress.OFF_ROUTE_HEIGHT_M):
+				_recalculate_route()
+			return
+		_off_route_since=-1
+		_route_route_m=float(update.remaining)
+		_arrived=bool(update.arrived)
+		if _arrived:
+			_route_route_m=0.0
+			_sync_route_lines(PackedVector2Array())
+		elif float(update.traveled)-_route_render_at>=ROUTE_REFRESH_METRES:
+			_route_render_at=float(update.traveled)
+			_sync_route_lines(_route_progress.remaining_points())
+	elif _route_status!="" and position.distance_to(_route_result_origin)>ROUTE_RETRY_AFTER_M:
+		_recalculate_route()
+
+
+func _sync_route_lines(points:PackedVector2Array)->void:
+	if _map_view.has_method("set_route"):
+		_map_view.set_route(points)
+	if _minimap.has_method("set_route"):
+		_minimap.set_route(points)
 
 
 func _update_waypoint_readout() -> void:
 	var distance_text := ""
-	if _waypoint != Vector2.INF:
-		var miles := _waypoint.distance_to(current_map_position())/1609.344
+	if _waypoint!=Vector2.INF and _route_status=="ok" and not _arrived:
+		var miles := _route_route_m/1609.344
 		distance_text = "%.2f mi" % miles if miles < 0.95 else "%.1f mi" % miles
 	_map_view.set_waypoint(_waypoint,distance_text)
 	_minimap.set_waypoint(_waypoint,distance_text)
-	_clear_waypoint_button.disabled = _waypoint == Vector2.INF or _travel_busy
+	_update_gps_banner(distance_text)
+	_clear_waypoint_button.visible = _waypoint != Vector2.INF
+	_clear_waypoint_button.disabled = _travel_busy
 	_fast_travel_button.visible = get_parent().can_dev_fast_travel()
 	_fast_travel_button.disabled = _waypoint == Vector2.INF or _travel_busy
 	if not _travel_message.is_empty():
 		_waypoint_readout.text = _travel_message
-	elif _waypoint == Vector2.INF:
-		_waypoint_readout.text = "No waypoint"
+	elif _waypoint==Vector2.INF:
+		_waypoint_readout.text = ""
+	elif _arrived:
+		_waypoint_readout.text="Nearest road to pin" if _near_pin else "Arrived"
+	elif _route_status=="ok":
+		var title:=_route_progress.cue() if _waypoint_name.is_empty() else _waypoint_name
+		_waypoint_readout.text="%s  ·  %s"%[title,distance_text]
+	elif _route_status=="off_network":
+		_waypoint_readout.text=("%s  ·  "%_waypoint_name if not _waypoint_name.is_empty() else "")+"No nearby road"
 	else:
-		var title := "Waypoint" if _waypoint_name.is_empty() else _waypoint_name
-		_waypoint_readout.text = "%s  ·  %s straight-line" % [title,distance_text]
+		_waypoint_readout.text=("%s  ·  "%_waypoint_name if not _waypoint_name.is_empty() else "")+"No connected road route"
+	if _open and _route_layout_text!=_waypoint_readout.text:
+		_route_layout_text=_waypoint_readout.text
+		_layout_map_chrome()
 
 
 func _fast_travel() -> void:
@@ -301,6 +560,7 @@ func open_map() -> bool:
 	_street.hide()
 	_map_view.center_on_player()
 	_update_waypoint_readout()
+	_layout_map_chrome()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	return true
@@ -310,6 +570,7 @@ func close_map() -> void:
 	if not _open:
 		return
 	_open = false
+	_close_playtest_menu(false)
 	_overlay.hide()
 	_map_view.reset_gesture()
 	_layout_hud()
@@ -324,6 +585,18 @@ func _input(event: InputEvent) -> void:
 	if _travel_busy:
 		get_viewport().set_input_as_handled()
 		return
+	if _playtest_menu.visible:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			_close_playtest_menu()
+			return
+		var outside_press: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+			or (event is InputEventScreenTouch and event.pressed)
+		if outside_press and not _playtest_menu.get_global_rect().has_point(event.position) \
+				and not _playtest_button.get_global_rect().has_point(event.position):
+			_close_playtest_menu(false)
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("toggle_map") or event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close_map()

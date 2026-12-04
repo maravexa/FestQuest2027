@@ -4,7 +4,7 @@ From the full FestQuest title screen, select **Enter the Overworld**. The first 
 the existing Character Creator; select **Start Game**. A new game starts on the west
 approach to **West Main Street and Fitzhugh**, facing the junction with the sedan and
 motorcycle within a few steps. Existing saves keep their saved positions; use
-**M → West Main Playtest** to mark the block, or enable **B** first to fast-travel
+**M → Playtest → West Main Playtest** to mark the block, or enable **B** first to fast-travel
 there on foot. Look for the corner street signs and the working streetlights at night.
 Walk beside either vehicle and press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space** for the
 handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
@@ -49,9 +49,21 @@ then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** c
 Gameplay pauses only while this map is open. The nearby street remains a separate
 top-of-screen label and distinguishes stacked road decks by elevation.
 
-Click the map to set a waypoint, or choose **I-490 Light Pilot** to mark the upper
-westbound deck. The purple minimap marker gives a bearing and straight-line distance,
-not street routing. **Clear Waypoint** removes it. Dragging still pans the map.
+The map fills the viewport; status, controls and playtest shortcuts float above
+it on translucent overlays. Click a destination to route along the game's
+connected streets. The main map and minimap share the route, actual road
+distance and a next-turn prompt. As you move it trims the part already
+traveled. After a sustained wrong turn it recalculates from the current road.
+The router connects compatible same-grade endpoints, respects the imported
+one-way and authored lane directions, and doesn't connect two decks merely
+because they share an X/Z point. It uses distance, not live traffic or
+real-world signed turn restrictions.
+
+An off-road pin can snap to a nearby road while keeping its original marker
+and Dev travel location. If nothing connects, the pin remains without a
+fake route or mileage. Pick **Playtest → I-490 Light Pilot** to select the known upper
+deck at I-590/S-590; use **Clear** for the pin and guidance. Pan and zoom never
+change the destination.
 
 With **B** Dev Mode active and its other panels closed, select a pin and use
 **Fast Travel (On Foot)**. This checks for a safe landing and leaves your vehicle
@@ -95,7 +107,7 @@ West Main × Fitzhugh now runs the [first traffic signal pilot](rochester-traffi
 using the same stop line the road paints and a signal clock that survives tile
 streaming. A protected conflicting movement is never admitted; the pilot does
 not spawn traffic or enforce fines. [South & Broad](rochester-lane-use.md) adds an
-authored left-turn lane and adjacent through/right lane; use its **M** waypoint
+authored left-turn lane and adjacent through/right lane; use **M → Playtest → South & Broad**
 to inspect the paint and approach.
 
 The city-core and east-side sidewalk profiles include Park and Oxford Street.
@@ -128,7 +140,7 @@ Known zones inform the template palette, not exact reconstructions:
 [official zoning](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/zoning-map)
 for use and mass, and the [City's 2019 corridor study, p. 28](https://www.cityofrochester.gov/sites/default/files/2025-11/2019%20Commercial%20Corridor%20Study%20FINAL.pdf#page=28)
 for local character. Downtown gets Center City office and civic shells.
-**M → Park Ave Playtest** marks Park Avenue and Oxford Street, where houses with
+**M → Playtest → Park Ave Playtest** marks Park Avenue and Oxford Street, where houses with
 gable roofs dominate the test lots alongside a small storefront pocket. These
 are independently authored, deterministic game lots and building dimensions;
 no City parcel, footprint, or zoning geometries are redistributed. Several

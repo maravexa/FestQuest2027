@@ -2,6 +2,7 @@
 extends OverworldMap
 
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
+const RoadRouter = preload("res://ff27/scripts/rochester/rochester_router.gd")
 const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
@@ -116,6 +117,7 @@ var _occupied: CharacterBody3D
 var _drive_prompt: Label
 var _drive_readout: PanelContainer
 var _west_main_signals: Node
+var _road_router := RoadRouter.new()
 var _posted_limits := PostedLimits.new()
 var _speed_policy := SpeedPolicy.new()
 var _hud_tick: float = 0.0
@@ -192,7 +194,11 @@ func _ready() -> void:
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
 	add_child(_navigation)
-	_navigation.prepare(_roads, DISTRICTS, DOWNTOWN_SPAWN, _drive_prompt)
+	# Build once while the map loading veil is still up; no routing work per frame
+	# until the player requests directions.
+	_road_router.build(_roads,_deck_height,20.0)
+	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt)
+	_navigation.attach_gps_banner()
 	_ready_tiles = true
 
 
@@ -330,6 +336,13 @@ func open_rochester_map() -> bool:
 
 func valid_rochester_map_target(point: Vector2) -> bool:
 	return is_finite(point.x) and is_finite(point.y) and absf(point.x) < DX-0.75 and absf(point.y) < DZ-0.75
+
+
+func route_to_waypoint(origin:Vector3,destination:Vector2,upper_deck:bool=false)->Dictionary:
+	if not valid_rochester_map_target(destination):
+		return {"status":"off_network"}
+	var wanted_y:=_deck_height(destination,1.0,"I-490") if upper_deck else INF
+	return _road_router.route(origin,destination,wanted_y)
 
 
 func can_dev_fast_travel() -> bool:
