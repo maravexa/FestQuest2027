@@ -14,7 +14,7 @@ extends Node3D
 
 ## How many cloud puffs populate the layer.
 const POOL: int = 16
-## Altitude of the cloud layer, clear of the tallest terrain.
+## Clearance above the map’s cloud-height datum. Legacy sea-level maps use zero.
 const ALTITUDE: float = 140.0
 ## Side length of the wrap region the puffs drift through (centred on the player).
 const REGION: float = 520.0
@@ -30,6 +30,7 @@ var _puffs: Array[MeshInstance3D] = []
 var _base: PackedVector2Array = PackedVector2Array()   # per-puff (x, z) home within the region
 var _material: StandardMaterial3D = null
 var _drift: float = 0.0
+var _map_cloud_datum: float = 0.0
 
 
 func _ready() -> void:
@@ -61,7 +62,17 @@ func _ready() -> void:
 		_puffs.append(puff)
 		_base.append(Vector2(rng.randf() * REGION, rng.randf_range(-REGION * 0.5, REGION * 0.5)))
 
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_sync_map_datum)
+		_sync_map_datum()
 	_apply_clouds_enabled()
+
+
+## Keep driving, flying and jumping independent of sky altitude. GIS-based maps can
+## declare their own ground ceiling in world metres; legacy maps keep their sky unchanged.
+func _sync_map_datum() -> void:
+	var active := MapContext.instance.active_map if MapContext.instance else null
+	_map_cloud_datum = float(active.get_meta(&"sky_cloud_ground_ceiling_m", 0.0)) if active else 0.0
 
 
 ## Shows/hides the low-poly puff layer and skips _process while it is hidden (no drift / tint work
@@ -88,7 +99,7 @@ func _process(delta: float) -> void:
 		_day_night = get_tree().get_first_node_in_group("day_night")
 
 	var p: Vector3 = _player.global_position
-	global_position = Vector3(p.x, 0.0, p.z)
+	global_position = Vector3(p.x, _map_cloud_datum, p.z)
 	_drift += DRIFT_SPEED * delta
 	for i in range(_puffs.size()):
 		var lx: float = fposmod(_base[i].x + _drift, REGION) - REGION * 0.5

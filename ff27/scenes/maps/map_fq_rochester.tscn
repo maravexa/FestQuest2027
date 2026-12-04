@@ -8,6 +8,7 @@
 script = ExtResource("1")
 map_id = &"fq_rochester"
 display_name = "Rochester"
+metadata/sky_cloud_ground_ceiling_m = 226.0
 
 [node name="RoadLightingPilot" type="Node3D" parent="."]
 script = ExtResource("2_lights")
