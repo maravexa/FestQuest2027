@@ -1,0 +1,255 @@
+## Directed street routing over the actual loaded, authored Rochester network.
+## A grade tag identifies a port; it is not a physical deck elevation.
+extends RefCounted
+
+const Topology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
+const BUCKET_M := 128.0
+const START_SNAP_M := 45.0
+const DESTINATION_SNAP_M := 72.0
+const MAX_SEGMENTS := 60000
+const MAX_FRAGMENT_M := 1024.0
+const GRADE_WEIGHT := 4.0
+const END_EPSILON_M := 0.005
+
+var _graph := AStar2D.new()
+var _ports: Dictionary = {}
+var _segments: Array[Dictionary] = []
+var _spatial: Dictionary = {}
+var _arcs: Dictionary = {}
+var _height: Callable
+var _ready := false
+
+
+## Build once after map/editor overrides. Rebuild only when that network changes.
+## When provided, height(point, grade_tag, route) resolves the actual deck for snaps.
+func build(tile_rows: Dictionary, height: Callable = Callable()) -> bool:
+	_graph.clear()
+	_ports.clear()
+	_segments.clear()
+	_spatial.clear()
+	_arcs.clear()
+	_height = height
+	_ready = false
+	for tile: Variant in tile_rows:
+		if not tile_rows[tile] is Array:
+			continue
+		for row: Variant in tile_rows[tile]:
+			if not row is Array or row.size() < 10:
+				continue
+			if _segments.size() >= MAX_SEGMENTS:
+				_graph.clear()
+				_ports.clear()
+				_segments.clear()
+				_spatial.clear()
+				_arcs.clear()
+				return false
+			_add_segment(row)
+	_ready = not _segments.is_empty()
+	return _ready
+
+
+func route(start: Vector3, waypoint: Vector2, waypoint_y: float = INF) -> Dictionary:
+	if not _ready:
+		return _failure("no_network")
+	if not start.is_finite() or not waypoint.is_finite():
+		return _failure("off_network")
+	var origin := Vector2(start.x,start.z)
+	var from := _nearest(origin,start.y,START_SNAP_M)
+	var to := _nearest(waypoint,waypoint_y,DESTINATION_SNAP_M)
+	if from.is_empty() or to.is_empty():
+		var why := "start" if from.is_empty() else "destination"
+		var off_network := _failure("off_network")
+		off_network["off_network_end"] = why
+		return off_network
+
+	# Temporary points are real projections onto the selected segments. Their
+	# access arcs only face legal travel directions. AStar2D uses Euclidean
+	# cost/heuristic; graph size is capped and no map streaming runs in search.
+	var source := _ports.size()
+	var target := source+1
+	_graph.add_point(source,from.point)
+	_graph.add_point(target,to.point)
+	_connect_start(source,from)
+	_connect_destination(target,to)
+	if from.segment == to.segment:
+		var segment := _segments[int(from.segment)]
+		if is_equal_approx(float(from.t),float(to.t)) 				or (bool(segment.forward) and float(from.t)<float(to.t)) 				or (bool(segment.reverse) and float(from.t)>float(to.t)):
+			_graph.connect_points(source,target,false)
+
+	var path := _graph.get_id_path(source,target)
+	var result: Dictionary
+	if path.is_empty():
+		result = _failure("no_route")
+		result["start_snap"] = from.point
+		result["end_snap"] = to.point
+	else:
+		result = _route_result(path,from,to,source,target)
+	_graph.remove_point(source)
+	_graph.remove_point(target)
+	return result
+
+
+func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
+		source: int, target: int) -> Dictionary:
+	var points := PackedVector2Array([from.point])
+	var heights := PackedFloat32Array([_segment_height(_segments[int(from.segment)],from.point)])
+	var names := PackedStringArray()
+	var length := 0.0
+	for i in range(1,path.size()):
+		var u := path[i-1]
+		var v := path[i]
+		var here := _graph.get_point_position(u)
+		var there := _graph.get_point_position(v)
+		var metres := here.distance_to(there)
+		if metres<=0.0001:
+			continue # Exact endpoint snap requires a zero-cost virtual arc.
+		var segment_id: int
+		if u==source:
+			segment_id=int(from.segment)
+		elif v==target:
+			segment_id=int(to.segment)
+		else:
+			segment_id=int(_arcs[Vector2i(u,v)])
+		var segment := _segments[segment_id]
+		points.append(there)
+		heights.append(_segment_height(segment,there))
+		names.append(str(segment.name))
+		length += metres
+	return {"status":"ok","points":points,"heights":heights,"road_names":names,
+		"length_m":length,"start_snap":from.point,"end_snap":to.point}
+
+
+func _segment_height(seg: Dictionary, point: Vector2) -> float:
+	if not _height.is_valid():
+		return INF
+	var ab := Vector2(seg.b)-Vector2(seg.a)
+	var t := clampf((point-Vector2(seg.a)).dot(ab)/ab.length_squared(),0.0,1.0)
+	var y := float(_height.call(point,lerpf(float(seg.za),float(seg.zb),t),seg.name))
+	return y if is_finite(y) else INF
+
+
+func _add_segment(row: Array) -> void:
+	var a := Vector2(float(row[0]),float(row[1]))
+	var b := Vector2(float(row[2]),float(row[3]))
+	var za := float(row[4])
+	var zb := float(row[5])
+	var length := a.distance_to(b)
+	if not a.is_finite() or not b.is_finite() or not is_finite(za) or not is_finite(zb) 			or maxf(a.abs().length(),b.abs().length())>1_000_000.0 			or absf(za)>100.0 or absf(zb)>100.0 or length<=Topology.MIN_LEG_M or length>MAX_FRAGMENT_M:
+		return
+
+	var direction := str(row[8]).strip_edges().to_upper()
+	var forward := direction in ["","FT"]
+	var reverse := direction in ["","TF"]
+	if row.size()>10 and row[10] is Dictionary:
+		var spec: Dictionary = row[10]
+		forward = int(spec.get("lanes_forward",int(forward)))>0
+		reverse = int(spec.get("lanes_reverse",int(reverse)))>0
+	if not forward and not reverse:
+		return
+
+	var u := _port(a,za)
+	var v := _port(b,zb)
+	if u==v:
+		return
+	var segment_id := _segments.size()
+	if forward:
+		_link(u,v,segment_id)
+	if reverse:
+		_link(v,u,segment_id)
+	_segments.append({"a":a,"b":b,"za":za,"zb":zb,"length":length,"u":u,"v":v,
+		"forward":forward,"reverse":reverse,"name":str(row[7])})
+	var lo := _bucket(a.min(b))
+	var hi := _bucket(a.max(b))
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var bin: PackedInt32Array = _spatial.get_or_add(Vector2i(x,y),PackedInt32Array())
+			bin.append(segment_id)
+			_spatial[Vector2i(x,y)]=bin
+
+
+func _link(u: int, v: int, segment_id: int) -> void:
+	var pair := Vector2i(u,v)
+	if not _arcs.has(pair):
+		_graph.connect_points(u,v,false)
+		_arcs[pair]=segment_id
+
+
+func _port(point: Vector2, grade: float) -> int:
+	# Same quantized XY/grade contract as the welded pavement endpoints;
+	# never infer connectivity solely from crossings, names or height.
+	var key := Topology._key(point,grade)
+	if _ports.has(key):
+		return int(_ports[key])
+	var id := _ports.size()
+	_ports[key] = id
+	_graph.add_point(id,point)
+	return id
+
+
+func _nearest(point: Vector2, deck_y: float, max_distance: float) -> Dictionary:
+	var lo := _bucket(point-Vector2.ONE*max_distance)
+	var hi := _bucket(point+Vector2.ONE*max_distance)
+	var seen := {}
+	var best := {}
+	var score := INF
+	var best_grade := INF
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var ids: PackedInt32Array = _spatial.get(Vector2i(x,y),PackedInt32Array())
+			for id: int in ids:
+				if seen.has(id):
+					continue
+				seen[id]=true
+				var seg := _segments[id]
+				var a: Vector2 = seg.a
+				var ab := Vector2(seg.b)-a
+				var t := clampf((point-a).dot(ab)/ab.length_squared(),0.0,1.0)
+				var projected := a+ab*t
+				var distance := point.distance_squared_to(projected)
+				if distance>max_distance*max_distance:
+					continue
+				var grade := lerpf(float(seg.za),float(seg.zb),t)
+				var candidate := distance
+				if is_finite(deck_y) and _height.is_valid():
+					var surface := float(_height.call(projected,grade,seg.name))
+					if is_finite(surface):
+						var gap := surface-deck_y
+						candidate += gap*gap*GRADE_WEIGHT
+				# At an exact tie with no height hint, prefer the ground-tag
+				# segment. Otherwise never guess an overpass connection.
+				if candidate<score-0.0001 or (absf(candidate-score)<0.0001 and absf(grade)<best_grade):
+					best={"segment":id,"point":projected,"t":t}
+					score=candidate
+					best_grade=absf(grade)
+	return best
+
+
+func _connect_start(id: int, snap: Dictionary) -> void:
+	var seg := _segments[int(snap.segment)]
+	var distance_from_a := float(snap.t)*float(seg.length)
+	var distance_from_b := (1.0-float(snap.t))*float(seg.length)
+	# At an actual junction one may choose any legal outgoing road. A snap
+	# in the interior can't run against the selected street's direction.
+	if bool(seg.reverse) or distance_from_a<END_EPSILON_M:
+		_graph.connect_points(id,int(seg.u),false)
+	if bool(seg.forward) or distance_from_b<END_EPSILON_M:
+		_graph.connect_points(id,int(seg.v),false)
+
+
+func _connect_destination(id: int, snap: Dictionary) -> void:
+	var seg := _segments[int(snap.segment)]
+	var distance_from_a := float(snap.t)*float(seg.length)
+	var distance_from_b := (1.0-float(snap.t))*float(seg.length)
+	if bool(seg.forward) or distance_from_a<END_EPSILON_M:
+		_graph.connect_points(int(seg.u),id,false)
+	if bool(seg.reverse) or distance_from_b<END_EPSILON_M:
+		_graph.connect_points(int(seg.v),id,false)
+
+
+static func _bucket(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x/BUCKET_M),floori(point.y/BUCKET_M))
+
+
+static func _failure(status: String) -> Dictionary:
+	return {"status":status,"points":PackedVector2Array(),"heights":PackedFloat32Array(),
+		"road_names":PackedStringArray(),"length_m":0.0,"start_snap":Vector2.INF,"end_snap":Vector2.INF}
