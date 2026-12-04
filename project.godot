@@ -201,11 +201,11 @@ environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 
 roc_pavement_page={
 "type": "sampler2D",
-"value": null
+"value": "res://ff27/assets/rochester_surfaces/pavement_atlas_empty.tres"
 }
 roc_pavement_atlas={
 "type": "sampler2D",
-"value": null
+"value": "res://ff27/assets/rochester_surfaces/pavement_atlas_empty.tres"
 }
 roc_pavement_grid={
 "type": "vec4",

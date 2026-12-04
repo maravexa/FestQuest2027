@@ -2,6 +2,7 @@
 ## atlas plus one page table; do not add render objects or lights per fixture.
 extends Node
 
+const EMPTY:=preload("res://ff27/assets/rochester_surfaces/pavement_atlas_empty.tres")
 const CELL_M := 64.0
 const SAMPLES := 24
 const STEP_M := CELL_M/float(SAMPLES)
@@ -17,10 +18,71 @@ const SPAN_CROSS_M := 4.8
 const INVALID_SLOT := Vector4(0,0,0,0)
 const NEAR_GLOBAL := [&"roc_pavement_near_a",&"roc_pavement_near_b",&"roc_pavement_near_c"]
 
+## The frame callback retains this independent CPU job until its id is
+## reaped, even after the outgoing Node (and its world) have been freed.
+## A rendered texture is only ever created by the currently attached owner.
+class BakeJob extends RefCounted:
+	var _receiver: WeakRef
+	var _tree: WeakRef
+	var _generation := 0
+	var _id := -1
+	var _cancelled := false
+	var _lock := Mutex.new()
+	var _result: Dictionary = {}
+
+	func start(receiver: Node, tree: SceneTree,
+			generation: int, rows: Array[Dictionary], raster:Callable) -> void:
+		_receiver=weakref(receiver)
+		_tree=weakref(tree)
+		_generation=generation
+		_id=WorkerThreadPool.add_task(_work.bind(rows,raster),false,"Rochester pavement lightfield")
+		_schedule(tree)
+
+	func _work(rows: Array[Dictionary],raster:Callable) -> void:
+		_result=raster.call(rows,_is_cancelled)
+
+	func cancel() -> void:
+		_receiver=null
+		_lock.lock()
+		_cancelled=true
+		_lock.unlock()
+
+	func _is_cancelled() -> bool:
+		_lock.lock()
+		var stop:=_cancelled
+		_lock.unlock()
+		return stop
+
+	func _schedule(tree:SceneTree)->void:
+		# A lambda explicitly retains this RefCounted until the next frame.
+		# Connecting a weak Object method directly does not guarantee that.
+		var keep:=self
+		tree.process_frame.connect(func()->void:keep._poll(),CONNECT_ONE_SHOT)
+
+	func _poll() -> void:
+		if _id<0:
+			return
+		if not WorkerThreadPool.is_task_completed(_id):
+			var tree:SceneTree=_tree.get_ref()
+			if is_instance_valid(tree):
+				_schedule(tree)
+			return
+		# Reap only *after* the pool reports completion: no scene-thread
+		# join on the VR transition or when the world is replaced.
+		WorkerThreadPool.wait_for_task_completion(_id)
+		_id=-1
+		var receiver: Node=null
+		if _receiver!=null:
+			receiver=_receiver.get_ref()
+		if is_instance_valid(receiver):
+			receiver.call(&"_publish",self,_generation,_result)
+		_result={}
+
+
 static var _owner := 0
-var _task := -1
+var _generation := 0
+var _job: BakeJob
 var _ready_to_render := false
-var _baked := {}
 var _near := [INVALID_SLOT,INVALID_SLOT,INVALID_SLOT]
 var _strength := -1.0
 var _view := -1.0
@@ -28,56 +90,77 @@ var metrics: Dictionary = {}
 
 
 func prepare(fixtures: Array[Dictionary],map: Node3D) -> void:
+	if not is_inside_tree():
+		return
+	_cancel()
+	var frame_tree:=get_tree()
+	var generation:=_generation
 	_owner=get_instance_id()
+	_ready_to_render=false
+	metrics={}
+	_near=[INVALID_SLOT,INVALID_SLOT,INVALID_SLOT]
 	for parameter: StringName in NEAR_GLOBAL:
 		RenderingServer.global_shader_parameter_set(parameter,INVALID_SLOT)
 	_push_state(0.0,420.0)
 	var rows: Array[Dictionary]=[]
 	var slice_started:=Time.get_ticks_usec()
 	for fixture: Dictionary in fixtures:
-		if not is_inside_tree() or not is_instance_valid(map):
+		if not _owns(generation) or not is_instance_valid(map):
 			return
 		var shape: Dictionary=_receiver(fixture,map)
 		if not shape.is_empty():
 			rows.append(shape)
 		if Time.get_ticks_usec()-slice_started>=SAMPLE_BUDGET_USEC:
-			await get_tree().process_frame
+			# Cache the tree before the first yield. During VR handoff the
+			# coroutine may resume one last time after this Node is detached.
+			await frame_tree.process_frame
 			slice_started=Time.get_ticks_usec()
-	if rows.is_empty() or not is_inside_tree():
+	if rows.is_empty() or not _owns(generation):
 		return
-	# Only CPU-owned arrays and Image resources enter the worker; all scene,
-	# terrain and RenderingServer interaction stays on the main thread.
-	var answer: Dictionary={}
-	_task=WorkerThreadPool.add_task(func()->void:
-		answer.result=bake(rows),false,"Rochester pavement lightfield")
-	while not WorkerThreadPool.is_task_completed(_task):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(_task)
-	_task=-1
-	if not is_inside_tree() or _owner!=get_instance_id():
+	# Worker receives no Nodes, Callable to Nodes, or RenderingServer access.
+	_job=BakeJob.new()
+	_job.start(self,frame_tree,generation,rows,_raster_call())
+
+
+## Creating the callback in a static method prevents it retaining a
+## scene instance. The pool only sees plain rows and this pure function.
+static func _raster_call()->Callable:
+	return func(rows:Array[Dictionary],cancel:Callable)->Dictionary:
+		return bake(rows,cancel)
+
+
+func _owns(generation:int)->bool:
+	return _generation==generation and is_inside_tree() and _owner==get_instance_id()
+
+
+func _publish(job:BakeJob,generation:int,result:Dictionary)->void:
+	if job!=_job or not _owns(generation):
 		return
-	_baked=answer.result
-	if _baked.is_empty():
+	_job=null
+	if result.is_empty():
 		return
-	metrics=_baked.metrics
-	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",ImageTexture.create_from_image(_baked.lookup))
-	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",ImageTexture.create_from_image(_baked.atlas))
-	RenderingServer.global_shader_parameter_set(&"roc_pavement_grid",_baked.grid)
+	metrics=result.metrics
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",ImageTexture.create_from_image(result.lookup))
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",ImageTexture.create_from_image(result.atlas))
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_grid",result.grid)
 	_ready_to_render=true
-	# Images are only needed until uploading; the RenderingServer holds
-	# the textures and metrics are lightweight. No second CPU atlas.
-	_baked={}
+
+
+func _cancel()->void:
+	_generation+=1
+	if _job!=null:
+		_job.cancel()
+		_job=null
+
 
 func _exit_tree()->void:
-	if _task>=0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task=-1
+	_cancel()
 	if _owner!=get_instance_id():
 		return
 	_owner=0
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_state",Vector2.ZERO)
-	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",null)
-	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",null)
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",EMPTY)
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",EMPTY)
 	for parameter: StringName in NEAR_GLOBAL:
 		RenderingServer.global_shader_parameter_set(parameter,INVALID_SLOT)
 
@@ -142,12 +225,15 @@ static func _energy(f:Dictionary,p:Vector2)->float:
 	return falloff*falloff*(1.0+0.12*clampf(-a/9.0,-1.0,1.0))*float(f.strength)
 
 
-static func bake(rows:Array[Dictionary])->Dictionary:
+static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 	var begin:=Time.get_ticks_msec()
 	var pages:Dictionary={}
 	var minimum:=Vector2i(10000,10000)
 	var maximum:=Vector2i(-10000,-10000)
-	for f:Dictionary in rows:
+	for source_index in rows.size():
+		if source_index%32==0 and cancel.is_valid() and cancel.call():
+			return {}
+		var f:Dictionary=rows[source_index]
 		var center:Vector2=f.center
 		var border:float=maxf(f.cross,f.long)+STEP_M # affected gutter samples too
 		var low:=Vector2i(((center-Vector2.ONE*border)/CELL_M).floor())
@@ -173,6 +259,8 @@ static func bake(rows:Array[Dictionary])->Dictionary:
 	var max_candidates:=0
 	var upper_pages:=0
 	for i in order.size():
+		if i%8==0 and cancel.is_valid() and cancel.call():
+			return {}
 		var key:Vector3i=order[i]
 		var x:=i%ATLAS_COLUMNS
 		var y:=int(float(i)/ATLAS_COLUMNS)

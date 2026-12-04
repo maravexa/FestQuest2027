@@ -28,7 +28,10 @@ or a substitute for the actual lamps or car lights.
   a local attenuation where the real spotlight already illuminates the ground.
   Camera look direction, remapped HUD controls and vehicle code are unchanged.
 - Project shader parameters are consumed only by Rochester-specific pavement
-  materials and reset when leaving this world. The stadium, Overworld interior
+  materials and reset when leaving this world. A texture build owns only its
+  CPU input and may be cancelled independently of the scene; recycling an
+  outgoing map never waits for that worker. Results publish only to the
+  current map generation. Both idle samplers share a one-pixel fallback. The stadium, Overworld interior
   and VR materials do not use them; the shader configuration is independent
   of the launcher's renderer restart settings.
 
@@ -55,3 +58,10 @@ source-linked/authored fixtures in 2,644 pages (~6.88 MiB combined, including
 five elevated pages); the isolated worker bake took 1.18 s. The camera's
 7×7 sample averaged +0.021 at 131 m, +0.010 at 177 m, +0.008 at 264 m,
 and +0.005 at 367 m, with the physical spotlights off in both frames.
+
+Run `res://tools/verify_rochester_pavement_lifetime.tscn` headlessly for a
+deterministic teardown test. It deliberately holds a live worker, removes the
+outgoing world, then verifies cancellation/reaping and prevents the outgoing
+shader owner from clearing a replacement atlas. A separate case removes a
+world while it is still sampling grade on the main thread. The production
+loading test covers the actual VR round trip and return to title.
