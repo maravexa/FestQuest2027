@@ -20,6 +20,20 @@ then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** c
 Gameplay pauses only while this map is open. The nearby street remains a separate
 top-of-screen label and distinguishes stacked road decks by elevation.
 
+Click the map to set a waypoint, or choose **I-490 Light Pilot** to mark the upper
+westbound deck. The purple minimap marker gives a bearing and straight-line distance,
+not street routing. **Clear Waypoint** removes it. Dragging still pans the map.
+
+With **B** Dev Mode active and its other panels closed, select a pin and use
+**Fast Travel (On Foot)**. This checks for a safe landing and leaves your vehicle
+behind; land and stop first if mounted. The lighting pilot lands on the upper deck,
+not the road below. To see it at night, open the Overworld console with backtick
+and enter `clockset midnight`.
+
+While mounted in Dev Mode, **Space** toggles flight, **R/F** changes altitude,
+and **Shift** boosts. Turn off flight to land, or leave Dev Mode to return to
+ordinary driving. In normal play **Space** remains the handbrake.
+
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL
 mini-game launcher. The apartment remains usable from the dedicated FestQuest title button.
