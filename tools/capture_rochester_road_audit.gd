@@ -25,6 +25,11 @@ func _run() -> void:
 
 	var clock := tree.current_scene.get_node("DayNightCycle") as DayNightCycle
 	clock.set_time_paused(true)
+	var configured_shadows := OS.get_environment("FQ_ART_SHADOWS")
+	if configured_shadows in ["0","1","2"]:
+		VideoSettings.set_value(&"shadow_quality",int(configured_shadows))
+	if OS.get_environment("FQ_ART_MSAA") == "2":
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	VideoSettings.set_value(&"object_shadows", true)
 	VideoSettings.apply_object_shadows_to_tree(tree)
 	clock.skip_to_phase(&"noon")
@@ -38,6 +43,9 @@ func _run() -> void:
 	camera.current = true
 	# name, eye XZ, look-at XZ, name, grade, height above eye deck, target height offset, time
 	var shots := [
+		["arrival",Vector2(-114.8,-272.8),Vector2(-104.0,-282.5),"West Main Street",0,2.05,-1.75,"noon"],
+		["rear-west-main",Vector2(-119.7,-265.8),Vector2(-111.0,-277.5),"West Main Street",0,1.2,-1.4,"noon"],
+		["curb-park-low",Vector2(2124.5,384.8),Vector2(2150.5,390.5),"Park Avenue",0,2.08,-1.1,"noon"],
 		["01-sidewalk", Vector2(-126,-268), Vector2(-91,-279), "West Main Street",0,1.65,-2.5,"noon"],
 		["02-four-way", Vector2(-119,-276), Vector2(-75,-288), "West Main Street",0,2.3,-1,"noon"],
 		["03-junction-oblique", Vector2(-116,-259), Vector2(-86,-286), "West Main Street",0,13,-12.7,"noon"],
@@ -98,7 +106,7 @@ func _run() -> void:
 		tree.quit(1)
 		return
 	var report := FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
-	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(), "engine":Engine.get_version_info().string}, "  "))
+	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(),"shadow_quality":VideoSettings.shadow_quality(),"msaa_3d":int(get_viewport().msaa_3d), "engine":Engine.get_version_info().string}, "  "))
 	report.close()
 	tree.quit(0)
 # Scripted camera along the actual Plymouth ramp and I-490 centerline. The player
