@@ -174,6 +174,7 @@ func _verify_river_and_exclusion(map:Node3D)->void:
 	var river:RefCounted=map._pilot_river
 	var shore_errors:=0
 	var water_tiles:=0
+	var full:bool=map._genesee.ready
 	for key:Vector2i in [Vector2i(0,-1),Vector2i(1,-1)]:
 		var root:Node3D=map._loaded.get(key)
 		if root==null:
@@ -194,7 +195,9 @@ func _verify_river_and_exclusion(map:Node3D)->void:
 				if river.contains(plant.position):
 					shore_errors+=1
 	_check("one river surface crosses both loaded aqueduct tiles, with banks outside",water_tiles==2
-		and river.contains(Vector2(260,-188.52)) and not river.contains(Vector2(404,-200)))
+		and river.contains(Vector2(260,-188.52)) and not river.contains(Vector2(404,-200)) if not full else (
+		map._genesee.wet(Vector2(260,-188.52)) and not map._genesee.wet(Vector2(404,-200))
+		and not get_tree().get_nodes_in_group("rochester_genesee_water").is_empty()))
 	_check("aqueduct river polygon contains no generated foliage or building collision center (%d wrong)"%shore_errors,shore_errors==0)
 
 func _verify_full_span_grades(map:Node3D)->void:

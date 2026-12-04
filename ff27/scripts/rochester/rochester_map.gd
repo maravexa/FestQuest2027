@@ -12,6 +12,7 @@ const RoadDocumentStore = preload("res://ff27/scripts/roads/road_graph_document_
 const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const TrafficSignals = preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
 const TurnMarkings = preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
+const SignalNetwork := preload("res://ff27/scripts/roads/rochester_signal_network.gd")
 const NetRoadTopology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const NetRoadJunctions = preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
@@ -33,6 +34,9 @@ const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbon
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
+const BuildingCoverage := preload("res://ff27/scripts/rochester/rochester_building_coverage.gd")
+const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
+const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
 const Waterfront := preload("res://ff27/scripts/rochester/rochester_waterfront.gd")
 const TrafficModel := preload("res://ff27/scripts/rochester/rochester_traffic_model.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
@@ -59,7 +63,7 @@ const DISTRICTS := [
 	[Vector2(444, -254), 590.0, "Central Business District"],
 	[Vector2(-226, 417), 480.0, "Corn Hill"],
 	[Vector2(905, -560), 610.0, "East End"],
-	[Vector2(-580, -878), 420.0, "High Falls"],
+	[Vector2(-175, -1040), 420.0, "High Falls"],
 	[Vector2(1460, 1260), 790.0, "South Wedge"],
 	[Vector2(-570, -1680), 880.0, "Brown Square"],
 	[Vector2(722, -1280), 790.0, "Upper Falls"],
@@ -87,6 +91,9 @@ var _west_main_streetscape: Dictionary = {}
 var _heights: PackedByteArray
 var _roads: Dictionary
 var _waterfront := Waterfront.new()
+var _genesee := Genesee.new()
+var _high_falls := HighFalls.new()
+var _signal_network: Node
 var _north_tiles := 24
 var _traffic_model: RefCounted
 var _loaded: Dictionary = {}
@@ -114,6 +121,7 @@ var _ground_cover_dirty := false
 var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
 var _building_pilot := BuildingPilot.new()
+var _building_coverage := BuildingCoverage.new()
 var _pilot_river := PilotRiver.new()
 var _city_massing := Massing.new()
 var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").new()
@@ -149,6 +157,12 @@ func _ready() -> void:
 	_speed_policy.load_for_pack(_road_base_sha256)
 	if _waterfront.merge(_road_base_sha256,_roads):
 		_north_tiles=int(Waterfront.NORTH/TILE)
+	# Pont de Rennes is a walking bridge. Leave the frozen USGS/NYS source
+	# pack intact, but suppress the exact seven car rows in the live graph.
+	for tile_key:String in _roads:
+		var road_rows:Array=_roads[tile_key]
+		_roads[tile_key]=road_rows.filter(func(r:Array)->bool:return not _high_falls.replaces_road(r))
+	_genesee.load_pack(_high_falls.crest_z_at)
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
@@ -175,6 +189,9 @@ func _ready() -> void:
 	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
 	_grade.build(_roads,elevation_at,_deck_height,true,_vertical_alignment)
+	_signal_network=SignalNetwork.new()
+	_signal_network.configure(_network_junctions,_deck_height,_sample_production_sections)
+	add_child(_signal_network)
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	var corridor := _vertical_alignment.pilot_manifest()
 	_pilot_river.setup(corridor)
@@ -182,13 +199,15 @@ func _ready() -> void:
 		var city_plan := CorridorParcels.compile(corridor, _road_base_sha256, _roads,
 			_sample_production_sections, _network_junctions.by_tile, LANDMARKS, _grade.sample)
 		_building_pilot.add_corridor_lots(city_plan)
+	_building_coverage.prepare(_roads)
 	if not _west_main_patch.is_empty():
 		_west_main_signals=TrafficSignals.new()
 		_west_main_signals.name="RochesterTrafficSignals"
 		_west_main_signals.configure(_roads.get(_key(JunctionPatch.TILE),[]),_west_main_patch,_deck_height)
 		add_child(_west_main_signals)
 	_make_far_ground()
-	_waterfront.mount(self)
+	_genesee.mount(self)
+	_waterfront.mount(self,_genesee.material() if _genesee.ready else null,_genesee.ready)
 	_make_landmarks()
 	add_child(WindowLightBus.new())
 	_requeue(DOWNTOWN_SPAWN)
@@ -206,9 +225,28 @@ func _ready() -> void:
 	# until the player requests directions.
 	_road_router.build(_roads,_deck_height,20.0)
 	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt)
-	_navigation.set_landmarks(LANDMARKS)
+	var nav_landmarks:=LANDMARKS.duplicate()
+	if _genesee.ready:
+		nav_landmarks.append([Vector2(-816,-4030),Vector3.ZERO,"Genesee River"])
+		nav_landmarks.append([Vector2(-10,-905),Vector3.ZERO,"High Falls"])
+		nav_landmarks.append([Vector2(-204,-1085),Vector3.ZERO,"Pont de Rennes"])
+		nav_landmarks.append([Vector2(-1130,-2670),Vector3.ZERO,"Middle Falls"])
+		nav_landmarks.append([Vector2(-1105,-2968),Vector3.ZERO,"Lower Falls"])
+	_navigation.set_landmarks(nav_landmarks)
+	_navigation.set_high_falls_view(Vector2(-320,-954))
+	var map_water:Array=[]
+	var pedestrian_landmarks:Array=_waterfront.pier_lines.duplicate() if _waterfront.complete else []
+	var west:Vector3=HighFalls.bridge_at(0.0)
+	var east:Vector3=HighFalls.bridge_at(1.0)
+	pedestrian_landmarks.append(PackedVector2Array([Vector2(west.x,west.z),Vector2(east.x,east.z)]))
 	if _waterfront.complete:
-		_navigation.set_waterfront(_waterfront.water,_waterfront.places,_waterfront.spot,Rect2(-DX,-_north_tiles*TILE,2.0*DX,_north_tiles*TILE+DZ),_waterfront.pier_lines)
+		map_water.append_array(_waterfront.lake_outlines() if _genesee.ready else _waterfront.water)
+	if _genesee.ready:
+		map_water.append_array(_genesee.map_meshes())
+	if not map_water.is_empty():
+		_navigation.set_waterfront(map_water,_waterfront.places if _waterfront.complete else [],
+			_waterfront.spot,Rect2(-DX,-_north_tiles*TILE,2.0*DX,_north_tiles*TILE+DZ),
+			pedestrian_landmarks)
 	_navigation.attach_gps_banner()
 	_ready_tiles = true
 
@@ -482,10 +520,10 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 				continue
 			for local: Transform3D in child.get_meta("authored_blocks", []):
 				var pos: Vector3 = child.to_global(local.origin)
-				var size := local.basis.get_scale()
-				var extent := Vector2(size.x,size.z)*0.5+Vector2.ONE*radius
-				var center := Vector2(pos.x,pos.z)
-				if Rect2(center-extent,extent*2.0).has_point(point):
+				var form_basis := child.global_transform.basis*local.basis
+				var size := form_basis.get_scale().abs()
+				var relative := form_basis.orthonormalized().inverse()*Vector3(point.x-pos.x,0.0,point.y-pos.z)
+				if absf(relative.x)<=size.x*0.5+radius and absf(relative.z)<=size.z*0.5+radius:
 					return false
 	return true
 
@@ -525,6 +563,7 @@ func _in_bounds(tile: Vector2i) -> bool:
 func _process(delta: float) -> void:
 	if not _ready_tiles or _travel_pending:
 		return
+	_genesee.update_material(delta,get_viewport().get_camera_3d(),get_tree().get_first_node_in_group("day_night") as DayNightCycle)
 	var ctx := MapContext.instance
 	if ctx == null or not is_instance_valid(ctx.player):
 		return
@@ -722,6 +761,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 	if not is_instance_valid(root):
 		return
 	_vertical_alignment.corridor.mount_structures(root,tile,ground_sampler.sample,_roads)
+	_vertical_alignment.repairs.mount_structures(root,tile,ground_sampler.sample,_roads)
 	if paced:
 		await _yield_if_budget()
 		if not is_instance_valid(root) or not _allow_stream_publish(tile):
@@ -734,9 +774,14 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_make_streetscape(root,origin)
 		if is_instance_valid(_west_main_signals):
 			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample)
+	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
-	_pilot_river.mount_tile(root,tile)
-	_make_city_blocks(root, tile, origin)
+	_high_falls.mount_tile(root,tile,ground_sampler.sample)
+	if not _genesee.ready:
+		_pilot_river.mount_tile(root,tile)
+	if not _building_coverage.mount_tile(root,tile,ground_sampler.sample,_building_pilot.reserved_for_generated,
+			_reserve_rochester_landmark,_rochester_building_water):
+		_make_city_blocks(root,tile,origin)
 	_building_pilot.mount_tile(root, tile)
 	var t3 := Time.get_ticks_usec() if sample_perf else 0
 	if paced:
@@ -745,7 +790,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		return -INF if (_pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
+		return -INF if (_genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
 	if paced:
@@ -782,7 +827,7 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int, paced: bool
 			var local := Vector2(x,z)*spacing
 			var wp := origin+local
 			var frame: Vector4 = _grade.vertex_frame(tile,x,z,divisions)
-			var y := frame.w
+			var y := _genesee.submerged_terrain(wp,frame.w)
 			v.append(Vector3(local.x,y,local.y))
 			n.append(Vector3(frame.x,frame.y,frame.z))
 			c.append(_terrain_color(y,wp))
@@ -831,7 +876,7 @@ func _make_far_ground() -> void:
 		for x in range(pitch):
 			var p := Vector2(x,z)*128.0
 			var wp := p-Vector2(DX,_north_tiles*TILE)
-			var y := elevation_at(wp.x,wp.y)
+			var y := _genesee.submerged_terrain(wp,elevation_at(wp.x,wp.y))
 			v.append(Vector3(p.x,y-6.0,p.y))
 			n.append(Vector3.UP)
 			colors.append(_terrain_color(y,wp))
@@ -1094,6 +1139,21 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 	return instance
 
 
+func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
+	return center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
+		or BuildingPilot.reserved_for_landmark(center,extent,LANDMARKS) \
+		or _high_falls.reserves(center,extent)
+
+
+func _rochester_building_water(footprint:PackedVector2Array)->bool:
+	if _pilot_river.overlaps(footprint) or _genesee.overlaps(footprint):
+		return true
+	for point:Vector2 in footprint:
+		if _waterfront.open_lake(point):
+			return true
+	return false
+
+
 func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 	if (origin + Vector2(128,128)).distance_to(Vector2(350,-350)) > 1500.0:
 		return
@@ -1120,13 +1180,12 @@ func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 		var bounds := Rect2(world-extent,extent*2.0)
 		if world.distance_to(DOWNTOWN_SPAWN) < 42.0:
 			continue
-		if _building_pilot.reserved_for_generated(world,extent) or BuildingPilot.reserved_for_pilot(world, extent) \
-				or BuildingPilot.reserved_for_landmark(world, extent, LANDMARKS):
+		if _building_pilot.reserved_for_generated(world,extent) or _reserve_rochester_landmark(world,extent):
 			continue
 		if placed.any(func(other: Rect2) -> bool: return bounds.intersects(other,true)):
 			continue
 		var corners := BuildingPilot.corners(world, extent*2.0, 0.0)
-		if _pilot_river.overlaps(corners):
+		if _rochester_building_water(corners):
 			continue
 		var blocked := false
 		for row: Array in nearby:

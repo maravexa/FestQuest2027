@@ -78,6 +78,26 @@ func _run() -> void:
 			["south-brick-frontages",Vector2(375.4,-297.45),Vector2(393.94,-302.8),"",-1,2.6,0.4,"noon"],
 			["east-broad-commercial",Vector2(473.78,-205.03),Vector2(478.03,-186.27),"",-1,2.6,1.0,"noon"],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_CIVIC")=="1":
+		shots=[
+			["veterans-arch",Vector2(-480,-4473),Vector2(-491,-4431.6),"",-1,23.0,5.5,"noon"],
+			["park-ave-footprints",Vector2(2120,393),Vector2(2190,407),"Park Avenue",0,9.1,-4.9,"noon"],
+			["charlotte-buildings",Vector2(618,-11524),Vector2(652,-11583),"Lake Avenue",0,2.4,-1.0,"noon"],
+			["park-night-streetscape",Vector2(2119,384),Vector2(2170,392),"Park Avenue",0,2.4,-1.0,"midnight"],
+		]
+		var signals:Node=map._signal_network
+		if is_instance_valid(signals) and not signals.sites.is_empty():
+			var sites:Array=signals.sites.values()
+			sites.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+				return Vector2(a.center.x,a.center.z).distance_squared_to(Vector2.ZERO)<Vector2(b.center.x,b.center.z).distance_squared_to(Vector2.ZERO))
+			var sample:Dictionary=sites[0]
+			var center:Vector3=sample.center
+			var stop:Array=sample.stops.values()[0]
+			var mid:Vector3=(stop[0]+stop[1])*0.5
+			var approach:=Vector2(mid.x-center.x,mid.z-center.z).normalized()
+			var lateral:=Vector2(approach.y,-approach.x)
+			var target:=Vector2(center.x,center.z)
+			shots.append(["verified-city-signal",target+approach*32.0+lateral*2.2,target,"",-1,2.2,-1.1,"midnight"])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
