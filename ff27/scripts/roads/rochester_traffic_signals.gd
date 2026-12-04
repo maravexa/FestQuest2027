@@ -1,0 +1,288 @@
+## Fixed simulated clock + visual/stop geometry for the West Main/Fitzhugh
+## first pilot. Data is keyed by NYS approach segment, not mutable street label.
+## Never interpreted as Rochester's actual legal signal timing.
+extends Node
+
+const Junction := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const STOP_BAR_M := 4.72 # West Main's painted stop-bar station, measured from trimmed port
+const PHASES := [
+	{"axis":0,"lamp":"green","duration":26.0},
+	{"axis":0,"lamp":"yellow","duration":3.0},
+	{"axis":-1,"lamp":"red","duration":1.5},
+	{"axis":1,"lamp":"green","duration":20.0},
+	{"axis":1,"lamp":"yellow","duration":3.0},
+	{"axis":-1,"lamp":"red","duration":1.5},
+]
+const CYCLE_S := 55.0
+const COLORS := [Color(0.84,0.023,0.015),Color(1.0,0.55,0.028),Color(0.019,0.70,0.17)]
+const ACTIVE_LEVELS := [1.35,1.25,1.08]
+const VIEW_M := 245.0
+
+var approaches: Dictionary = {}
+var _clock := 0.0
+var _index := 0
+var _elapsed_in_phase := 0.0
+var _lenses: Array = []
+var _mesh_library: Dictionary = {}
+
+
+func configure(rows: Array, patch: Dictionary, deck_at: Callable) -> void:
+	approaches.clear()
+	var cuts: Dictionary = patch.get("cuts",{})
+	if cuts.size()!=4:
+		set_process(false)
+		return
+	for index: int in cuts:
+		var cut: Dictionary = cuts[index]
+		var id := str(cut.source_id)
+		if not Junction.ARMS.has(id) or approaches.has(id):
+			approaches.clear()
+			set_process(false)
+			return
+		var row: Array=rows[index]
+		var end := Vector2(row[2],row[3]) if cut.from_center else Vector2(row[0],row[1])
+		var port: Vector2 = cut.point
+		var axis := port.direction_to(end)
+		var right := Vector2(axis.y,-axis.x) # approaching the intersection
+		var width_m: float = minf((cut.left as Vector3).distance_to(cut.right)*0.5,float(row[6]))
+		var line_center := port+axis*STOP_BAR_M
+		var lane_edge := line_center+right*maxf(0.7,width_m-0.70)
+		var route: String = row[7]
+		approaches[id]={"id":id,"axis":int(route!="West Main Street"),"direction":axis,
+			"right":right,"port":port,"width":width_m,"route":route,
+			"stop_from":_xyz(line_center,float(deck_at.call(line_center,0.0,route))),
+			"stop_to":_xyz(lane_edge,float(deck_at.call(lane_edge,0.0,route)))}
+	for item: Dictionary in approaches.values():
+		var best: Dictionary={}
+		var lowest:=0.0
+		for other: Dictionary in approaches.values():
+			var dot: float=item.direction.dot(other.direction)
+			if dot<lowest and other.axis==item.axis:
+				lowest=dot
+				best=other
+		if lowest > -0.86:
+			approaches.clear()
+			set_process(false)
+			return
+		item["opposite"]=best.id
+	_prepare_materials()
+	set_process(true)
+
+
+func _process(dt: float)->void:
+	advance(dt)
+
+
+## Simulated game time. The persistent controller is not parented to the
+## tile or driven by draw/visibility; map pause naturally stops _process.
+func advance(seconds: float)->void:
+	if approaches.is_empty() or not is_finite(seconds) or seconds<0:
+		return
+	_clock=fposmod(_clock+seconds,CYCLE_S)
+	_elapsed_in_phase=_clock
+	var next:=0
+	while next<PHASES.size()-1 and _elapsed_in_phase>=float(PHASES[next].duration):
+		_elapsed_in_phase-=float(PHASES[next].duration)
+		next+=1
+	if next!=_index:
+		_index=next
+		_refresh_lenses()
+
+
+func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:
+	var arm: Dictionary=approaches.get(str(approach_id),{})
+	if arm.is_empty() or turn not in [&"through",&"right",&"left"]:
+		return {"permission":"unknown","may_enter":false}
+	var phase: Dictionary=PHASES[_index]
+	var same: bool=phase.axis==arm.axis
+	var lamp: String=phase.lamp if same else "red"
+	var permission: String="stop"
+	if lamp=="green":
+		permission="yield" if turn==&"left" else "proceed"
+	elif lamp=="yellow":
+		permission="clear"
+	return {"junction":Junction.ID,"approach_id":approach_id,"lamp":lamp,"permission":permission,
+		"may_enter":permission=="proceed", "may_clear":permission in ["proceed","yield","clear"],
+		"stop_from":arm.stop_from,"stop_to":arm.stop_to,"heading":_xyz(-arm.direction,0.0),
+		"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
+
+
+func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
+	if approaches.size()!=4:
+		return
+	var visual:=Node3D.new()
+	visual.name="WestMainTrafficSignals"
+	# Instance and range centers are near the real junction, not a distant
+	# 256 m tile corner. World stop-line/aim data is unchanged.
+	visual.position=_xyz(Junction.CENTER-origin,0.0)
+	var local_origin:=Junction.CENTER
+	root.add_child(visual)
+	_prepare_meshes()
+	var frames: Dictionary={}
+	var lenses:=[ [[],[],[]], [[],[],[]] ]
+	var heads: Array[Dictionary]=[]
+	var shafts:=StaticBody3D.new()
+	shafts.name="TrafficSignalMasts"
+	shafts.collision_layer=1
+	shafts.collision_mask=0
+	shafts.add_to_group("rochester_signal_pole")
+	visual.add_child(shafts)
+	var mast_shape:=CylinderShape3D.new()
+	mast_shape.radius=0.16
+	mast_shape.height=6.9
+	for item: Dictionary in approaches.values():
+		var other: Dictionary=approaches[item.opposite]
+		var right: Vector2=item.right
+		var approach: Vector2=item.direction
+		var far: Vector2=other.port+other.direction*2.65
+		var curb: Vector2=far+right*(float(other.width)+1.08)
+		var foot: float=sample_ground.call(curb)
+		var y := foot+6.80
+		var stem:=_xyz(curb-local_origin,foot)
+		var shape:=CollisionShape3D.new()
+		shape.shape=mast_shape
+		shape.position=stem+Vector3.UP*(mast_shape.height*0.5)
+		shafts.add_child(shape)
+		var beam_end:=_xyz(far-right*1.80-local_origin,y)
+		var span_begin:=_xyz(curb-local_origin,y)
+		_add_geometry(frames,"pole",Transform3D(Basis.IDENTITY,stem+Vector3.UP*3.45))
+		_add_geometry(frames,"base",Transform3D(Basis.IDENTITY,stem+Vector3.UP*0.12))
+		_add_geometry(frames,"brace",_bar(span_begin,beam_end))
+		for lateral:float in [float(item.width)*0.47,-0.75]:
+			var q:=_xyz(far+right*lateral-local_origin,y-0.82)
+			var b:=Basis.looking_at(_xyz(-approach,0.0))
+			var pose:=Transform3D(b,q)
+			_add_geometry(frames,"back",pose)
+			_add_geometry(frames,"shell",pose.translated_local(Vector3(0.0,0.0,0.075)))
+			_add_geometry(frames,"hanger",pose.translated_local(Vector3(0.0,0.70,0.0)))
+			for i in 3:
+				var at:=pose.translated_local(Vector3(0.0,0.36-i*0.36,0.18))
+				_add_geometry(frames,"hood",at)
+				lenses[item.axis][i].append(at.translated_local(Vector3(0.0,0.0,0.028)))
+			heads.append({"id":item.id,"axis":item.axis,"out":approach,
+				"face":pose.basis.z,"position":q+_xyz(local_origin,0.0),"pole":stem+_xyz(local_origin,0.0)})
+	for key: String in frames:
+		_batch(visual,_mesh_library[key],frames[key],key)
+	for axis in 2:
+		for i in 3:
+			_batch(visual,_lenses[axis][i].mesh,lenses[axis][i],"Lens_%d_%d"%[axis,i])
+	visual.set_meta("heads",heads)
+
+
+func _prepare_materials()->void:
+	if not _lenses.is_empty():
+		return
+	for axis in 2:
+		var group: Array=[]
+		for i in 3:
+			var material:=StandardMaterial3D.new()
+			material.roughness=0.56
+			material.emission_enabled=true
+			material.emission=COLORS[i]
+			var glass:=SphereMesh.new()
+			glass.radial_segments=16
+			glass.rings=5
+			glass.radius=0.150
+			glass.height=0.3
+			glass.material=material
+			group.append({"material":material,"mesh":glass})
+		_lenses.append(group)
+	_refresh_lenses()
+
+
+func _refresh_lenses()->void:
+	for axis in _lenses.size():
+		var lamp: String=PHASES[_index].lamp if PHASES[_index].axis==axis else "red"
+		for i in 3:
+			var material: StandardMaterial3D=_lenses[axis][i].material
+			var lit: bool=["red","yellow","green"][i]==lamp
+			material.albedo_color=COLORS[i].darkened(0.33 if lit else 0.86)
+			material.emission_energy_multiplier=ACTIVE_LEVELS[i] if lit else 0.0
+
+
+func _prepare_meshes()->void:
+	if not _mesh_library.is_empty():
+		return
+	var steel:=_solid(Color(0.37,0.39,0.38),0.33)
+	var body:=_solid(Color(0.115,0.125,0.111))
+	var shade:=_solid(Color(0.045,0.05,0.041))
+	_mesh_library={
+		"pole":_tube(0.10,0.20,6.90,steel),"base":_tube(0.25,0.28,0.36,steel),
+		"brace":_tube(0.083,0.12,1.0,steel),"back":_box(Vector3(0.57,1.26,0.08),shade),
+		"shell":_box(Vector3(0.42,1.12,0.14),body),"hanger":_box(Vector3(0.10,0.38,0.12),steel),
+		"hood":_visor(shade)}
+
+
+func _solid(color:Color,metal:float=0.0)->StandardMaterial3D:
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=color
+	mat.roughness=0.63
+	mat.metallic=metal
+	return mat
+
+
+func _tube(top:float,bottom:float,length_m:float,mat:Material)->CylinderMesh:
+	var mesh:=CylinderMesh.new()
+	mesh.top_radius=top
+	mesh.bottom_radius=bottom
+	mesh.height=length_m
+	mesh.radial_segments=14
+	mesh.rings=0
+	mesh.material=mat
+	return mesh
+
+
+func _box(size_m:Vector3,mat:Material)->BoxMesh:
+	var mesh:=BoxMesh.new()
+	mesh.size=size_m
+	mesh.material=mat
+	return mesh
+
+
+func _visor(mat:Material)->ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(mat)
+	for i in 12:
+		var a:=lerpf(-0.30,PI+0.30,float(i)/12.0)
+		var b:=lerpf(-0.30,PI+0.30,float(i+1)/12.0)
+		var p:=Vector3(cos(a)*0.175,sin(a)*0.175,-0.02)
+		var q:=Vector3(cos(b)*0.175,sin(b)*0.175,-0.02)
+		var f:=Vector3(0,0,0.12+sin(a)*0.22)
+		var g:=Vector3(0,0,0.12+sin(b)*0.22)
+		for v:Vector3 in [p,p+f,q,p+f,q+g,q,q,p+f,p,q,q+g,p+f]:
+			st.set_normal(Vector3(v.x,v.y,0.0).normalized())
+			st.add_vertex(v)
+	return st.commit()
+
+
+func _batch(parent:Node3D,mesh:Mesh,items:Array,label:String)->void:
+	if items.is_empty():
+		return
+	var multi:=MultiMesh.new()
+	multi.transform_format=MultiMesh.TRANSFORM_3D
+	multi.mesh=mesh
+	multi.instance_count=items.size()
+	for i in items.size():
+		multi.set_instance_transform(i,items[i])
+	var batch:=MultiMeshInstance3D.new()
+	batch.name=label
+	batch.multimesh=multi
+	batch.visibility_range_end=VIEW_M
+	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(batch)
+
+
+func _add_geometry(batches:Dictionary,key:String,form:Transform3D)->void:
+	var instances: Array = batches.get_or_add(key,[])
+	instances.append(form)
+
+
+func _bar(a:Vector3,b:Vector3)->Transform3D:
+	var direction:=a.direction_to(b)
+	var rotation:=Basis(Quaternion(Vector3.UP,direction))
+	return Transform3D(rotation.scaled_local(Vector3(1.0,a.distance_to(b),1.0)),(a+b)*0.5)
+
+
+func _xyz(p:Vector2,y:float)->Vector3:
+	return Vector3(p.x,y,p.y)
