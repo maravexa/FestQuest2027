@@ -36,6 +36,8 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	# Both arms use the same height even if a named, hand-shaped bridge ends here.
 	var start_y := _terminal_height(ends[0],deck) if first==0.0 and ends[0].kind=="through" else INF
 	var end_y := _terminal_height(ends[1],deck) if last==1.0 and ends[1].kind=="through" else INF
+	var correction_a:=start_y-float(deck.call(a,row[4],row[7])) if is_finite(start_y) else 0.0
+	var correction_b:=end_y-float(deck.call(b,row[5],row[7])) if is_finite(end_y) else 0.0
 	var n := maxi(1,ceili((last-first)*length/(2.0 if not pilot.is_empty() else 4.8)))
 	var result: Array = []
 	var span := (last-first)*length
@@ -63,10 +65,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			side=lat1
 		var level := lerpf(row[4],row[5],t)
 		var h := float(deck.call(p,level,row[7]))
-		if is_finite(start_y):
-			h+=(start_y-float(deck.call(a,row[4],row[7])))*blend_a
-		if is_finite(end_y):
-			h+=(end_y-float(deck.call(b,row[5],row[7])))*blend_b
+		h+=correction_a*blend_a+correction_b*blend_b
 		var crown := RATE*section_width
 		var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
 		var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
@@ -85,6 +84,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			right=pilot.left if pilot_a else pilot.right
 			center=(left+right)*0.5
 		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,
+			"paint_clearance":clampf((from_a if pilot_a else from_b)/8.0,0.0,1.0) if pilot_a or pilot_b else 1.0,
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
 			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
@@ -120,6 +120,7 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			var side_i:int = band+(idx%2)
 			var section:Dictionary=fresh if at_b else old
 			var lk:float=1.0-side_i
+			tool.set_color(Color(float(section.get("paint_clearance",1.0)),1.0,1.0))
 			tool.set_uv(Vector2(lk*float(section.width),float(section.station)))
 			tool.set_uv2(Vector2(float(section.width),code))
 			tool.set_normal(normal)
