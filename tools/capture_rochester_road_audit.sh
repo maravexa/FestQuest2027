@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Linux, Godot 4.7 and KWin. A PRIVATE virtual compositor, never the interactive session.
+# Each run gets a temporary Godot profile, save and captures. GPU sharing with the real
+# session is possible. Present intervals are diagnostic, NOT GPU time or live game FPS.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
+test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
+for tool in dbus-run-session kwin_wayland timeout; do command -v "$tool" > /dev/null || exit 2; done
+p=$(mktemp -d "${TMPDIR:-/tmp}/fq-road-audit.XXXXXX")
+mkdir -m 700 "$p"/{runtime,config,cache,data,compositor}
+echo "Audit screenshots and counters: $p"
+cp "$repo/tools/capture_rochester_road_audit.gd" "$p/capture.gd"
+cat > "$p/bootstrap.gd" <<'GD'
+extends SceneTree
+func _initialize() -> void:
+	call_deferred("_start")
+func _start() -> void:
+	var script: Script = load(OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/capture.gd")
+	if not script or not script.can_instantiate():
+		quit(2)
+		return
+	root.add_child(script.new())
+GD
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY \
+  XDG_RUNTIME_DIR="$p/runtime" XDG_CURRENT_DESKTOP=KDE \
+  dbus-run-session -- bash -s "$p" "$repo" "$godot" >"$p/session.log" 2>&1 <<'INNER'
+set -eu
+p=$1; repo=$2; godot=$3
+XDG_CONFIG_HOME="$p/compositor" XDG_DATA_HOME="$p/compositor" XDG_CACHE_HOME="$p/compositor" \
+  kwin_wayland --virtual --no-lockscreen --socket=wayland-fq-audit --width=1980 --height=1160 >"$p/compositor.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+for ((i=0; i<70; i++)); do
+  [[ -S "$XDG_RUNTIME_DIR/wayland-fq-audit" ]] && break
+  kill -0 "$pid"; sleep 0.15
+done
+test -S "$XDG_RUNTIME_DIR/wayland-fq-audit"
+WAYLAND_DISPLAY=wayland-fq-audit XDG_DATA_HOME="$p/data" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" \
+ FQ_CONTRACT_USER_ROOT="$p" timeout 480s "$godot" --display-driver wayland --rendering-method gl_compatibility \
+ --audio-driver Dummy --path "$repo" --script "$p/bootstrap.gd" >"$p/run.log" 2>&1
+test -s "$p/result.json"
+INNER
+cat "$p/result.json"

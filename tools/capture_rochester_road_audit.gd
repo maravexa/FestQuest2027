@@ -1,0 +1,171 @@
+extends Node
+## Render from the shipped menu and character selection, with real streamed cells, on a
+## private display. Never run against a player's save. These are repeatable inspection
+## positions, *not* a test of steering physics or actual-device FPS. See the runner.
+func _ready() -> void:
+	call_deferred("_run")
+func _run() -> void:
+	var tree := get_tree()
+	var scratch := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	if scratch.is_empty() or not OS.get_user_data_dir().begins_with(scratch+"/"):
+		tree.quit(2)
+		return
+	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
+	await tree.scene_changed
+	_press("Enter the Overworld")
+	await tree.scene_changed
+	_press("Start Game")
+	await tree.scene_changed
+	var router: MapRouter = tree.current_scene.get_node("MapRouter")
+	var controller := tree.current_scene.get_node("OverworldController")
+	while router._transitioning or router.current_map_id != &"fq_rochester" or controller._booting:
+		await tree.process_frame
+	var map: Node3D = MapContext.instance.active_map
+	var player: CharacterBody3D = MapContext.instance.player
+
+	var clock := tree.current_scene.get_node("DayNightCycle") as DayNightCycle
+	clock.set_time_paused(true)
+	VideoSettings.set_value(&"object_shadows", true)
+	VideoSettings.apply_object_shadows_to_tree(tree)
+	clock.skip_to_phase(&"noon")
+	clock.set_fog_enabled(false)
+
+	player.set_physics_process(false)
+	var camera := Camera3D.new()
+	map.add_child(camera)
+	camera.fov = 62.0
+	camera.near = 0.12
+	camera.current = true
+	# name, eye XZ, look-at XZ, name, grade, height above eye deck, target height offset, time
+	var shots := [
+		["01-sidewalk", Vector2(-126,-268), Vector2(-91,-279), "West Main Street",0,1.65,-2.5,"noon"],
+		["02-four-way", Vector2(-119,-276), Vector2(-75,-288), "West Main Street",0,2.3,-1,"noon"],
+		["03-junction-oblique", Vector2(-116,-259), Vector2(-86,-286), "West Main Street",0,13,-12.7,"noon"],
+		["04-residential", Vector2(2119,382), Vector2(2162,397), "Park Avenue",0,2.3,-1.2,"noon"],
+		["05-ramp-merge", Vector2(-27,148), Vector2(31,166), "to Interstate 490 Eastbound",0,2.6,-1.2,"noon"],
+		["06-overpass-upper", Vector2(5296.48,1229.01), Vector2(5340,1244), "I-490",1,1.7,-0.7,"noon"],
+		["07-overpass-lower", Vector2(5292.57,1237.45), Vector2(5329,1229.7), "S-590",0,1.7,0.45,"noon"],
+		["08-highway-curve", Vector2(5430,1296), Vector2(5520,1337), "I-490",0,3,-1.9,"noon"],
+		["09-streetlight",Vector2(-126,-268),Vector2(-85,-285),"West Main Street",0,1.7,-1.2,"midnight"],
+		["10-lamp-pool",Vector2(-107,-271.5),Vector2(-106.3,-283.3),"West Main Street",0,2.6,-2.25,"midnight"],
+	]
+	var summary := []
+	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
+	for shot: Array in shots:
+		if not wanted.is_empty() and not wanted.has(str(shot[0])):
+			continue
+		var pt: Vector2 = shot[1]
+		var at: Vector2 = shot[2]
+		clock.skip_to_phase(StringName(shot[7]))
+		var h := float(map._deck_height(pt,shot[4],shot[3]))
+		player.global_position = Vector3(pt.x,h+0.9,pt.y)
+		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
+		camera.look_at(Vector3(at.x,camera.global_position.y+float(shot[6]),at.y))
+		camera.make_current()
+		for i in range(500):
+			await RenderingServer.frame_post_draw
+			if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(pt):
+				break
+		if not map._queue.is_empty() or map._center != map._tile_for(pt) or get_viewport().get_camera_3d() != camera:
+			print("FQ_CAMERA_FAIL ",shot[0]," ready=",map._queue.size()," camera=",get_viewport().get_camera_3d())
+			tree.quit(1)
+			return
+		var us: Array[float] = []
+		var last := Time.get_ticks_usec()
+		for frame in range(120):
+			await RenderingServer.frame_post_draw
+			var now := Time.get_ticks_usec()
+			us.append((now-last)*0.001)
+			last = now
+		us.sort()
+		var img := get_viewport().get_texture().get_image()
+		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
+			tree.quit(1)
+			return
+		var row := {"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
+		summary.append(row)
+		print("FQ_CAMERA ",JSON.stringify(row))
+	if summary.is_empty():
+		push_error("No capture anchors matched")
+		tree.quit(2)
+		return
+	var drive := {}
+	if OS.get_environment("FQ_ROAD_AUDIT_SKIP_DRIVE") != "1":
+		drive = await _stream_corridor(map, player, camera, clock)
+	if OS.get_environment("FQ_ROAD_AUDIT_SKIP_DRIVE") != "1" and drive.is_empty():
+		tree.quit(1)
+		return
+	var report := FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
+	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(), "engine":Engine.get_version_info().string}, "  "))
+	report.close()
+	tree.quit(0)
+# Scripted camera along the actual Plymouth ramp and I-490 centerline. The player
+# anchors production streaming; no steering, crash, collision, or input claim.
+func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, clock: DayNightCycle) -> Dictionary:
+	clock.skip_to_phase(&"noon")
+	var route := PackedVector2Array([Vector2(-164.4,107.2),Vector2(-154.8,110.6),Vector2(-101,125.7),Vector2(-50.2,139.9),Vector2(-36.5,145.2),Vector2(20.2,162.8),Vector2(99.3,182.9),Vector2(137.6,190.3),Vector2(173.3,195.4),Vector2(211.5,200.1),Vector2(256,204.6),Vector2(279.2,206.8),Vector2(360.5,213.8),Vector2(397.9,217.8),Vector2(427.7,223.1),Vector2(453.8,231.9),Vector2(478.1,243.2),Vector2(498.8,256)])
+	var lengths := PackedFloat32Array([0.0])
+	for i in range(1, route.size()):
+		lengths.append(lengths[-1] + route[i-1].distance_to(route[i]))
+	var position_camera := func(point: Vector2, heading: Vector2) -> void:
+		var h := float(map._deck_height(point,0.0,"I-490"))
+		player.global_position = Vector3(point.x,h+0.9,point.y)
+		camera.global_position = Vector3(point.x,h+1.75,point.y)
+		camera.look_at(camera.global_position + Vector3(heading.x,-0.014,heading.y))
+	position_camera.call(route[0],route[0].direction_to(route[1]))
+	for i in range(500):
+		await RenderingServer.frame_post_draw
+		if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(route[0]):
+			break
+	if not map._queue.is_empty() or map._center != map._tile_for(route[0]):
+		return {}
+	var frame_ms: Array[float] = []
+	var centers := {}
+	var max_queue := 0
+	var missing_center_frames := 0
+	var peak_draws := 0
+	var peak_tris := 0
+	var stalls: Array[Dictionary] = []
+	var start := Time.get_ticks_usec()
+	var last := start
+	var leg := 1
+	while true:
+		var dist_m := minf((Time.get_ticks_usec()-start)*0.000001*24.5872,lengths[-1]) # 55 mph
+		while leg+1 < route.size() and lengths[leg] < dist_m:
+			leg += 1
+		var point := route[leg-1].lerp(route[leg],inverse_lerp(lengths[leg-1],lengths[leg],dist_m))
+		var preceding_center: Vector2i = map._center
+		var preceding_queue: int = map._queue.size()
+		position_camera.call(point,route[leg-1].direction_to(route[leg]))
+		await RenderingServer.frame_post_draw
+		var tick := Time.get_ticks_usec()
+		var present_ms := (tick-last)*0.001
+		frame_ms.append(present_ms)
+		if present_ms >= 33.333:
+			stalls.append({"present_ms":present_ms,"m":snappedf(dist_m,0.1),"center":str(map._center),
+				"changed_center":preceding_center!=map._center,"queue_before":preceding_queue,"queue_after":map._queue.size(),
+				"process_ms":1000*Performance.get_monitor(Performance.TIME_PROCESS),"physics_ms":1000*Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)})
+		last = tick
+		centers[str(map._center)] = true
+		max_queue = maxi(max_queue,map._queue.size())
+		if not map.ready_for_motion(player.global_position):
+			missing_center_frames += 1
+		peak_draws = maxi(peak_draws,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		peak_tris = maxi(peak_tris,int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+		if dist_m >= lengths[-1]:
+			break
+	frame_ms.sort()
+	var n := frame_ms.size()
+	var result := {"meters":lengths[-1],"mph":55.0,"samples":n,"centers":centers.size(),"center_not_loaded_frames":missing_center_frames,"peak_queued_tiles":max_queue,"peak_draw_calls":peak_draws,"peak_primitives":peak_tris,"present_p50_ms":frame_ms[ceili(n*0.50)-1],"present_p95_ms":frame_ms[ceili(n*0.95)-1],"present_p99_ms":frame_ms[ceili(n*0.99)-1],"present_max_ms":frame_ms[-1]}
+	stalls.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.present_ms>b.present_ms)
+	result["intervals_over_33ms"] = stalls.size()
+	result["slowest_over_33ms"] = stalls.slice(0,mini(5,stalls.size()))
+	print("FQ_DRIVE ",JSON.stringify(result))
+	return result
+
+func _press(name: String) -> void:
+	for node in get_tree().current_scene.find_children("*","Button",true,false):
+		if node.text == name and node.visible and not node.disabled:
+			node.pressed.emit()
+			return
+	get_tree().quit(1)
