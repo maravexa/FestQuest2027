@@ -2,7 +2,12 @@
 ## The seat, grips and pegs are contacts on the vehicle scene, not render clones or colliders.
 extends SkeletonModifier3D
 
-const TORSO_LEAN := -0.42
+# Pivot the rider around the saddle. IK still owns both hands and feet.
+const TORSO_LEAN := -0.59
+# Local bike-space bend directions: keep knees clear of the tank and
+# elbows low beside the torso without changing the four contact endpoints.
+const KNEE_BEND := Vector3(0.24,-0.25,-0.70)
+const ELBOW_BEND := Vector3(0.21,-0.62,0.26)
 const HIP_ABOVE_SADDLE := 0.108
 const BIKE_YAW := PI # Playable overworld humanoids face +Z; the motorcycle faces -Z.
 const TARGETS := [
@@ -163,12 +168,12 @@ func _solve(rig: Skeleton3D, chain: Dictionary, contact: Vector3, bike: Basis, s
 	var tip: int = chain.tip
 	var end_basis: Basis = standing * chain.bind
 	var side: float = chain.side
-	var pole := bike*Vector3(side*0.58,-0.29,-0.62)
+	var pole := bike*Vector3(side*KNEE_BEND.x,KNEE_BEND.y,KNEE_BEND.z)
 	if chain.is_hand:
 		var current: Vector3 = standing*chain.hand_axis
 		var grip_axis := (bike*Vector3(-side*0.10,-0.13,-1.0)).normalized()
 		end_basis = Basis(Quaternion(current.normalized(),grip_axis))*end_basis
-		pole = bike*Vector3(side*0.58,-0.47,0.16)
+		pole = bike*Vector3(side*ELBOW_BEND.x,ELBOW_BEND.y,ELBOW_BEND.z)
 	var end_offset: Vector3 = end_basis*chain.offset
 	var goal := contact-end_offset
 	var first := rig.get_bone_global_pose(root)
@@ -178,7 +183,7 @@ func _solve(rig: Skeleton3D, chain: Dictionary, contact: Vector3, bike: Basis, s
 	var a: float = chain.a
 	var b: float = chain.b
 	var distance := clampf(raw_goal.length(),absf(a-b)+0.002,a+b-0.002)
-	# A pole fixes the bend plane: knees forward/out, elbows down/out.
+	# Project the chosen bend direction off the contact axis, then solve the joint.
 	var bend := (pole-dir*dir.dot(pole)).normalized()
 	if bend.length_squared() < 0.01:
 		var side_dir := bike.x*side

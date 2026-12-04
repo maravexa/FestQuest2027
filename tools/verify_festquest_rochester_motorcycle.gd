@@ -118,6 +118,15 @@ func _check_rider(player: CharacterBody3D, bike: CharacterBody3D, model: Node3D,
 		if modifier.contact_errors().size() == 4:
 			break
 		await get_tree().process_frame
+	var pose: Array[Vector3] = []
+	modifier.modification_processed.connect(func() -> void:
+		pose.assign(_sample_rider_pose(bike._chassis,animator.get_skeleton()))
+	,CONNECT_ONE_SHOT)
+	for frame in 12:
+		if not pose.is_empty():
+			break
+		await get_tree().process_frame
+	_check_posture(pose)
 	var errors: Dictionary = modifier.contact_errors()
 	var worst := 0.0
 	for value: float in errors.values():
@@ -125,6 +134,32 @@ func _check_rider(player: CharacterBody3D, bike: CharacterBody3D, model: Node3D,
 	_check("same PlayerModel and skeleton solve four physical grip/peg contacts within 4cm (%s)" % [str(errors)],
 		model.get_parent() == player and modifier.get_parent() == animator.get_skeleton()
 		and errors.size() == 4 and worst < 0.04 and is_instance_valid(bike._rider_model))
+
+
+func _check_posture(pose: Array[Vector3]) -> void:
+	if pose.size() != 7:
+		_check("mounted riding posture sampled during the actual skeleton modifier",false)
+		return
+	var shoulders := (pose[1]+pose[2])*0.5
+	var knees := absf(pose[5].x-pose[6].x)
+	var elbows := absf(pose[3].x-pose[4].x)
+	var reach := pose[0].z-shoulders.z
+	# Bike-local meters, measured on the built-in MakeHuman preview rider.
+	# This catches the previous wide knee and elbow planes, not just a changed constant.
+	_check("riding posture has tucked knees (%.0f cm), low elbows (%.0f cm apart), and forward shoulders (%.0f cm)" %
+		[knees*100.0,elbows*100.0,reach*100.0],
+		knees > 0.39 and knees < 0.56 and elbows < 0.61 and reach > 0.30
+		and pose[1].y-pose[3].y > 0.19 and pose[2].y-pose[4].y > 0.19)
+
+
+func _sample_rider_pose(chassis: Node3D, rig: Skeleton3D) -> Array[Vector3]:
+	var pose: Array[Vector3] = []
+	for bone: String in ["pelvis","upperarm_l","upperarm_r","lowerarm_l","lowerarm_r","calf_l","calf_r"]:
+		var at := rig.find_bone(bone)
+		if at < 0:
+			return []
+		pose.append(chassis.to_local(rig.to_global(rig.get_bone_global_pose(at).origin)))
+	return pose
 
 
 func _verify_model(bike: CharacterBody3D, visual: Node3D) -> void:
