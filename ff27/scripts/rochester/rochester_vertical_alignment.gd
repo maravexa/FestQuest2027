@@ -42,6 +42,7 @@ var _city_ties := Vector2.ZERO
 var corridor := CorridorPilot.new()
 var repairs := DeckRepairs.new()
 var ordinary := OrdinaryAlignment.new()
+var monroe_cut := preload("res://ff27/scripts/rochester/rochester_monroe_cut.gd").new()
 var network_fit := preload("res://ff27/scripts/rochester/rochester_network_alignment.gd").new()
 
 
@@ -49,6 +50,7 @@ func prepare(roads: Dictionary, imported: Callable) -> void:
 	_prepare_existing(roads,imported)
 	ordinary.prepare(roads,imported,intersects_segment)
 	network_fit.prepare(roads)
+	monroe_cut.prepare(roads)
 
 
 func _prepare_existing(roads: Dictionary, imported: Callable) -> void:
@@ -125,6 +127,10 @@ func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:floa
 
 
 func height(p: Vector2, route: String, original: float, level:float=0.0) -> float:
+	return monroe_cut.height(p,route,level,_base_height(p,route,original,level))
+
+
+func _base_height(p: Vector2, route: String, original: float, level:float) -> float:
 	var pilot_height:=corridor.height_at(p,level,route)
 	if is_finite(pilot_height):
 		return pilot_height

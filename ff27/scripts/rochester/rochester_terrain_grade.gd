@@ -4,6 +4,7 @@
 extends RefCounted
 const NetFit = preload("res://ff27/scripts/rochester/rochester_network_alignment.gd")
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const MonroeCut = preload("res://ff27/scripts/rochester/rochester_monroe_cut.gd")
 const TerrainDetail = preload("res://ff27/scripts/rochester/rochester_terrain_detail.gd")
 # The cut tapers at the city boundary; it does not move authored bridge decks.
 const CITY_CUT_M := 0.48
@@ -125,11 +126,12 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			if a.distance_squared_to(b) < 0.01:
 				continue
 			var width := float(row[6])
+			var monroe: bool = alignment!=null and alignment.monroe_cut.matches_segment(a,b,route,row[4],row[5])
 			# Include elevated decks and all route types in the protection index.
 			# The fine survey may be newer than frozen engineered deck heights.
 			if _terrain_detail.quality>0:
-				_add_detail_guard(a,b,width)
-			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5])
+				_add_detail_guard(a,b,width,monroe)
+			var fitted: bool = monroe or (alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5]))
 			var ordinary: bool = alignment!=null and alignment.ordinary.matches_segment(a,b,route,row[4],row[5])
 			var fitted_curve:PackedInt32Array=alignment.network_fit.row_curve(a,b,route,row[4],row[5]) if alignment!=null else PackedInt32Array()
 			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
@@ -147,7 +149,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			# Resolve route identity once when reading the GIS, not per projection.
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
 				not _protected_route(route),route=="I-490" or fitted or ordinary,
-				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b)]
+				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b),monroe]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -158,7 +160,9 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 					_buckets[bucket_key].append(hint)
 
 
-func _add_detail_guard(a: Vector2, b: Vector2, width: float) -> void:
+func _add_detail_guard(a: Vector2, b: Vector2, width: float, measured_cut := false) -> void:
+	# Rebound bank detail sooner only where the lower pavement and survey
+	# agree. NY-31, ramps and all other pavement retain their broad guards.
 	var radius := width+DETAIL_RELEASE_M
 	var lower := a.min(b)-Vector2.ONE*radius
 	var upper := a.max(b)+Vector2.ONE*radius
@@ -175,6 +179,8 @@ func _add_detail_guard(a: Vector2, b: Vector2, width: float) -> void:
 	if not relevant:
 		return
 	var guard := [a,b,pow(width+DETAIL_GUARD_M,2.0),radius*radius]
+	if measured_cut:
+		guard.append_array([pow(width+3.0,2.0),pow(width+16.0,2.0)])
 	var start := _cell(lower)
 	var end := _cell(upper)
 	for x: int in range(start.x,end.x+1):
@@ -192,10 +198,16 @@ func _survey_refinement(p: Vector2) -> float:
 	var multiplier := 1.0
 	for guard: Array in _detail_protection.get(_cell(p),[]):
 		var distance := p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,guard[0],guard[1]))
-		if distance <= float(guard[2]):
+		var guarded := float(guard[2])
+		var released := float(guard[3])
+		if guard.size()>4:
+			var w := MonroeCut.weight_at(p.x)
+			guarded=lerpf(guarded,guard[4],w)
+			released=lerpf(released,guard[5],w)
+		if distance <= guarded:
 			return 0.0
-		if distance < float(guard[3]):
-			multiplier=minf(multiplier,smoothstep(guard[2],guard[3],distance))
+		if distance < released:
+			multiplier=minf(multiplier,smoothstep(guarded,released,distance))
 	return residual*multiplier
 
 
@@ -257,6 +269,12 @@ func sample(p: Vector2) -> float:
 				continue
 		var extent := 1.0-smoothstep(width+SHOULDER_FULL,width+SHOULDER_FEATHER,distance)
 		var clearance := FITTED_ROAD_CLEARANCE if hint[12] else ROAD_CLEARANCE
+		if hint[15]:
+			# Bank toes meet the pavement seat, then rise over a shorter cut
+			# shoulder. Do not flatten 8 m of the hillside past the edge.
+			var w := MonroeCut.weight_at(closest.x)
+			extent=1.0-smoothstep(width+lerpf(SHOULDER_FULL,1.5,w),width+lerpf(SHOULDER_FEATHER,14.0,w),distance)
+			clearance=ROAD_CLEARANCE
 		if is_street:
 			extent=1.0-smoothstep(width+5.0,width+12.0,distance)
 			clearance=lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
