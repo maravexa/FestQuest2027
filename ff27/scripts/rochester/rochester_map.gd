@@ -5,9 +5,12 @@ const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd
 const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
+const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const Streetscape = preload("res://ff27/scripts/roads/rochester_streetscape.gd")
 const RoadDocumentStore = preload("res://ff27/scripts/roads/road_graph_document_store.gd")
 const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const TrafficSignals = preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
+const TurnMarkings = preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const NetRoadTopology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const NetRoadJunctions = preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
@@ -112,7 +115,9 @@ var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
 var _drive_readout: PanelContainer
+var _west_main_signals: Node
 var _posted_limits := PostedLimits.new()
+var _speed_policy := SpeedPolicy.new()
 var _hud_tick: float = 0.0
 var _navigation: CanvasLayer
 var _current_street: String = ""
@@ -133,6 +138,8 @@ func _ready() -> void:
 		return
 	_roads = data.roads
 	_posted_limits.load_for_pack(packed)
+	_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
+	_speed_policy.load_for_pack(_road_base_sha256)
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
@@ -148,7 +155,6 @@ func _ready() -> void:
 	_grade.prepare_cut_transitions(_roads)
 	_vertical_alignment.prepare(_roads,_imported_deck_height)
 	if enable_west_main_junction_proof:
-		_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
 		if _road_core_store == null:
 			_road_core_store = RoadDocumentStore.new("fq_rochester", _road_base_sha256)
 		var read: Dictionary = _road_core_store.load_core()
@@ -164,9 +170,14 @@ func _ready() -> void:
 	var corridor := _vertical_alignment.pilot_manifest()
 	_pilot_river.setup(corridor)
 	if not corridor.is_empty():
-		var city_plan := CorridorParcels.compile(corridor, FileAccess.get_sha256(GIS_PATH), _roads,
+		var city_plan := CorridorParcels.compile(corridor, _road_base_sha256, _roads,
 			_sample_production_sections, _network_junctions.by_tile, LANDMARKS, _grade.sample)
 		_building_pilot.add_corridor_lots(city_plan)
+	if not _west_main_patch.is_empty():
+		_west_main_signals=TrafficSignals.new()
+		_west_main_signals.name="RochesterTrafficSignals"
+		_west_main_signals.configure(_roads.get(_key(JunctionPatch.TILE),[]),_west_main_patch,_deck_height)
+		add_child(_west_main_signals)
 	_make_far_ground()
 	_make_landmarks()
 	add_child(WindowLightBus.new())
@@ -261,7 +272,7 @@ func _street_match(feet: Vector3, previous: String = "") -> Dictionary:
 	var tile := _tile_for(p)
 	var least := INF
 	var best := {}
-	var driving_candidates: Array[Vector2] = []
+	var driving_candidates: Array[Vector3] = []
 	for a in range(-1,2):
 		for b in range(-1,2):
 			for row: Array in _roads.get(_key(tile+Vector2i(a,b)),[]):
@@ -278,22 +289,29 @@ func _street_match(feet: Vector3, previous: String = "") -> Dictionary:
 				if elevation_error > 1.65:
 					continue
 				var score := offset + elevation_error*3.0 - (1.8 if same else 0.0)
-				var on_road := offset <= float(row[6])+0.25 and elevation_error <= 1.25
+				var on_road := offset <= JunctionPatch.half_width_at(row,t)+0.25 and elevation_error <= 1.25
 				var source_id := str(row[9]) if row.size() > 9 else ""
-				var mph := _posted_limits.mph_for(source_id) if on_road else 0
+				var posted := _posted_limits.mph_for(source_id) if on_road else 0
+				var limit := _speed_policy.for_row(row,posted) if on_road else {"mph":0,"source":"","class":""}
 				if on_road:
-					driving_candidates.append(Vector2(score,mph))
+					driving_candidates.append(Vector3(score,int(limit.mph),posted))
 				if score < least:
 					least = score
 					best = {"name": name if name != "Connecting Road" else "",
-						"source_id": source_id,"on_road": on_road,"posted_mph": mph}
-	# At a close merge or transition several physically plausible surfaces can
-	# overlap. Do not borrow one lane's limit when the winning match is uncertain.
-	if best.get("posted_mph",0) > 0:
-		for candidate in driving_candidates:
-			if candidate.x <= least+0.85 and int(candidate.y) != best.posted_mph:
-				best.posted_mph = 0
-				break
+						"source_id":source_id,"on_road":on_road,"posted_mph":posted,
+						"speed_mph":limit.mph,"speed_source":limit.source,"road_class":limit["class"]}
+	# Don't pick a cap between competing corridors/decks when their rules differ.
+	# Equal gameplay speeds remain usable, even if posted evidence is ambiguous.
+	for candidate in driving_candidates:
+		if candidate.x > least+0.85:
+			continue
+		if int(candidate.z) != int(best.get("posted_mph",0)):
+			best.posted_mph=0
+			if best.get("speed_source","")=="posted":
+				best.speed_source="default"
+		if int(candidate.y) != int(best.get("speed_mph",0)):
+			best.speed_mph=0
+			best.speed_source="ambiguous"
 	return best
 
 
@@ -552,9 +570,9 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_prompt.text = ""
 		_drive_readout.visible = map_closed
 		var on_road := bool(road.get("on_road",false))
-		var posted_mph := int(road.get("posted_mph",0))
-		_occupied.set_cruise_road_limit(on_road,posted_mph)
-		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),on_road,posted_mph)
+		var effective_mph := int(road.get("speed_mph",0))
+		_occupied.set_cruise_road_limit(on_road,effective_mph)
+		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),on_road,effective_mph,str(road.get("speed_source","")))
 		_drive_readout.update_cruise(_occupied.cruise_cap_status())
 		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
 	else:
@@ -665,6 +683,8 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_west_main_streetscape=Streetscape.bake(rows,_west_main_patch,_deck_height,ground_sampler.sample)
 		if not _west_main_streetscape.is_empty():
 			_make_streetscape(root,origin)
+		if is_instance_valid(_west_main_signals):
+			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
 	_pilot_river.mount_tile(root,tile)
 	_make_city_blocks(root, tile, origin)
@@ -875,6 +895,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	var pavement := _add_mesh(root,asphalt.commit(),_road_material,true,true)
 	pavement.name="RochesterRoadDeck"
 	pavement.set_meta("junctions",patches.size())
+	TurnMarkings.mount(root,rows,cuts,_sample_production_sections,_road_topology)
 	if paced:
 		await _yield_if_budget()
 		if not is_instance_valid(root):

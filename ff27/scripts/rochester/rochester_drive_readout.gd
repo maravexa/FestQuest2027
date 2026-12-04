@@ -90,7 +90,7 @@ func update_cruise(status: Dictionary) -> void:
 			_cruise.text = "Cruise suspended: airborne"
 			_cruise.add_theme_color_override("font_color",Color(0.98,0.83,0.50))
 		_:
-			_cruise.text = "Cruise waiting: no verified limit"
+			_cruise.text = "Cruise waiting: no road limit"
 			_cruise.add_theme_color_override("font_color",Color(0.98,0.83,0.50))
 
 
@@ -120,17 +120,17 @@ func _reset_movement_card_width(foot_mode: bool) -> void:
 		offset_left = -244 if foot_mode else -396
 
 
-func update_speed(mph: int, vehicle: String, on_mapped_road: bool, posted_mph: int) -> void:
+func update_speed(mph: int, vehicle: String, on_mapped_road: bool, limit_mph: int, source: String = "posted") -> void:
 	_set_foot_mode(false)
 	actual.text = "%d MPH" % mph
 	vehicle_name.text = vehicle
-	limit_caption.text = "MAP LIMIT"
+	limit_caption.text = str({"default":"DEFAULT LIMIT","override":"CUSTOM LIMIT"}.get(source,"MAP LIMIT"))
 	if not on_mapped_road:
 		limit_value.text = "Off road"
-	elif posted_mph <= 0:
+	elif limit_mph <= 0:
 		limit_value.text = "Unknown"
 	else:
-		limit_value.text = "%d MPH" % posted_mph
+		limit_value.text = "%d MPH" % limit_mph
 
 
 func _label(parent: Control, value: String, role: UITextStandard.Role) -> Label:

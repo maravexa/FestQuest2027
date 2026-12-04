@@ -159,6 +159,15 @@ func _exercise() -> void:
 	_check("Core reload with DEV TOOLS off rebakes the actual streamed road collider, preserving source topology",
 		applied.applied_revision == saved.revision and applied.cuts.size() == 4 and altered.size() == 4
 		and new_shape.shape.get_faces() != original_faces)
+	var live_limit:Dictionary={}
+	for row:Array in altered:
+		var p:Vector2=Vector2(row[0],row[1]).lerp(Vector2(row[2],row[3]),0.5)
+		var y:float=loaded._deck_height(p,0.0,str(row[7]))
+		var at:Dictionary=loaded._street_match(Vector3(p.x,y,p.y))
+		if at.get("speed_source","")=="override" and at.get("speed_mph",0)==20:
+			live_limit=at
+			break
+	_check("normal re-entry uses the saved custom speed in the live street lookup",not live_limit.is_empty())
 	for row: Array in altered:
 		var outer := 1.0 if row[10].from_center else 0.0
 		_check("source arm %s receives width/paint and reconnects at original imported width" % row[9],

@@ -217,16 +217,17 @@ func _test_posted_limits(map: Node3D) -> void:
 	var d: Dictionary = map._street_match(east+Vector3.UP*10)
 	_check("two actual I-490 road segments can have different verified posted limits",
 		a.get("on_road",false) and b.get("on_road",false) and a.get("posted_mph",0) == 40
-		and b.get("posted_mph",0) == 55 and a.get("name","") == "I-490" and b.get("name","") == "I-490")
-	_check("unreviewed mapped road stays unknown without borrowing a route-wide value", c.get("on_road",false)
-		and c.get("posted_mph",0) == 0 and c.get("name","") == "I-490")
-	_check("off-deck location has no map speed limit", not d.get("on_road",false) and d.get("posted_mph",0) == 0)
+		and b.get("posted_mph",0) == 55 and a.get("speed_mph",0)==40 and b.get("speed_mph",0)==55 and a.get("name","") == "I-490" and b.get("name","") == "I-490")
+	_check("unreviewed I-490 uses its game default without claiming a posted value", c.get("on_road",false)
+		and c.get("posted_mph",0)==0 and c.get("speed_mph",0)==55 and c.get("speed_source","")=="default")
+	_check("off-deck location has no map speed limit", not d.get("on_road",false) and d.get("posted_mph",0)==0 and d.get("speed_mph",0)==0)
 	var readout: PanelContainer = map._drive_readout
 	readout.update_speed(26,"Sedan",true,a.get("posted_mph",0))
 	_check("known limit is presented as MAP LIMIT separate from current speed", readout.actual.text == "26 MPH"
 		and readout.limit_caption.text == "MAP LIMIT" and readout.limit_value.text == "40 MPH")
-	readout.update_speed(26,"Sedan",true,c.get("posted_mph",0))
-	_check("unreviewed mapped-road card explicitly says Unknown", readout.limit_value.text == "Unknown")
+	readout.update_speed(26,"Sedan",true,c.get("speed_mph",0),"default")
+	_check("game defaults are explicitly labeled apart from posted limits",
+		readout.limit_value.text=="55 MPH" and readout.limit_caption.text=="DEFAULT LIMIT")
 	readout.update_speed(26,"Sedan",false,0)
 	_check("unmapped road card explicitly says Off road", readout.limit_value.text == "Off road")
 	var decoder: RefCounted = map._posted_limits.get_script().new()

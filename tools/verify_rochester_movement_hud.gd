@@ -56,13 +56,14 @@ func _exercise()->void:
 	map._update_drive_hud(player)
 	_check("mount replaces the walking display with the regular vehicle panel",card.visible
 		and card.vehicle_name.text=="Sedan" and card._signpost.visible
-		and card.limit_caption.text=="MAP LIMIT" and card._help.visible)
+		and card.limit_caption.text=="DEFAULT LIMIT" and card._help.visible)
 	_check("cruise hint exposes the configured action",card._help.text.contains(
 		KeybindManager.get_key_label(&"rochester_cruise_cap")+" cap"))
 	var parking:Transform3D=ride.global_transform
 	await _action("rochester_cruise_cap")
 	map._update_drive_hud(player)
-	_check("unknown cap is explicit",card._cruise.visible and card._cruise.text.contains("no verified limit"))
+	_check("cruise uses the local road default without relabeling it posted",
+		card._cruise.visible and card._cruise.text=="Cruise cap: 30 MPH" and card.limit_value.text=="25 MPH")
 	var signed_point:=_mid_of_road_id(map,"437632775")
 	ride.global_position=signed_point+Vector3.UP*0.38
 	player.global_position=ride.global_position+Vector3.UP*1.0

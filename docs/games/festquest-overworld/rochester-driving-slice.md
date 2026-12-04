@@ -18,16 +18,20 @@ Rochester's ordinary walk and run target about **3.0 and 9.0 MPH** before effect
 such as stamina; other maps keep their own movement profiles.
 
 **J** toggles the remappable **Rochester Cruise Cap** for the current ride. It
-limits forward throttle to the matched posted speed **plus 5 MPH** without
+limits forward throttle to the applicable game limit **plus 5 MPH** without
 holding speed or pressing the brakes. When a lower limit is acquired it rolls
-off speed smoothly. The cap waits on unreviewed, ambiguous or off-road surfaces
-rather than using the last number. It suspends during flight, and dismounting
-turns it off. Ground boost does not bypass an active cap.
+off speed smoothly. Between conflicting road surfaces or off road it waits.
+It suspends during flight, and dismounting turns it off. Ground boost does not
+bypass an active cap.
 
-**Map Limit** comes from the verified map snapshot. Unreviewed road segments
-show **Unknown**, and unmapped ground shows **Off road**. The number is distinct
-from measured MPH and the optional cruise cap. The system does not add fines or
-represent live or legal navigation guidance.
+**Map Limit** is a verified posted value; **Default Limit** is a game rule;
+**Custom Limit** is an explicit authored override and wins over both. Defaults
+are 15 MPH service/parking, 20 unpaved, 25 local, 30 collector/ramp, 35 numbered
+arterial and 55 freeway. Legacy rows do not preserve the original full
+functional-class field: retained ramp metadata, route shields and conservative
+local defaults cover the import, with authored class metadata taking priority.
+These numbers are gameplay defaults, not representations of Rochester traffic
+law. The system does not add fines.
 The occupied sedan casts two forward beams; the motorcycle casts one. Both have a
 dim red rear light that brightens while braking and dims again when the brake releases.
 
@@ -59,6 +63,15 @@ While mounted in Dev Mode, **Space** toggles flight, **R/F** changes altitude,
 and **Shift** boosts. Turn off flight to land, or leave Dev Mode to return to
 ordinary driving. In normal play **Space** remains the handbrake.
 
+Both ground vehicles can launch from a crest when speed and actual tire
+support allow it. They keep planar momentum and fall at 9.81 m/s² until
+recontact; no normal-play jump key or midair forward thrust. For the shipped
+test, start near **State Street × Allen Street**, take the southwest-bound Allen
+carriageway along the south side of I-490 toward the west connection, and keep
+cruise off in-game. Both vehicles stayed grounded at about 25 MPH. In the
+validated faster runs the sedan left the pavement around 62 MPH and the bike
+around 72 MPH; those are observations on that crest, not universal thresholds.
+
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL
 mini-game launcher. The apartment remains usable from the dedicated FestQuest title button.
@@ -78,6 +91,13 @@ short source pieces can share a junction approach. The packaged graph generates
 junction. Near-collinear, sharply angled, folded, or too-short approaches retain
 conservative fallback coverage. Grades on stacked interchanges remain approximate.
 
+West Main × Fitzhugh now runs the [first traffic signal pilot](rochester-traffic-signals.md),
+using the same stop line the road paints and a signal clock that survives tile
+streaming. A protected conflicting movement is never admitted; the pilot does
+not spawn traffic or enforce fines. [South & Broad](rochester-lane-use.md) adds an
+authored left-turn lane and adjacent through/right lane; use its **M** waypoint
+to inspect the paint and approach.
+
 The city-core and east-side sidewalk profiles include Park and Oxford Street.
 Concrete expansion joints follow the road rather than the world axes. On
 supported rounded corners the sidewalk, curb and driveable junction share the
@@ -87,8 +107,9 @@ there is no overlapping paint collider. Markings and lanes are game profiles,
 not a survey. Generated streetscape assets never imply municipal fixture positions.
 
 **Editing a drivable junction:** With DEV TOOLS enabled, press **B**, **Tab**,
-then **Roads**. West Main × Fitzhugh exposes the four approaches’ shared lane width
-and markings. **Preview** changes only the diagram. **Save My Draft** stores an
+then **Roads**. West Main × Fitzhugh exposes the four approaches’ shared lane width,
+markings, and a speed override (0 inherits, 5–85 MPH overrides). **Preview**
+changes only the diagram. **Save My Draft** stores an
 explicitly reloadable personal draft; other players and normal map loads ignore
 it. In the Godot editor, **Save Roads to Core** writes the versioned project
 asset. Leave and re-enter the map to drive that revision, without replacing a
@@ -96,6 +117,12 @@ collider under a moving vehicle. The surrounding imported roads keep their
 original connections. Invalid files, mismatched import revisions and unsupported
 topology edits fall back to the shipped geometry. This is *not* a map-wide
 freehand road or parking-lot editor.
+
+Other individual source roads can override their speed in
+[rochester-speed-overrides.json](../../../ff27/data/rochester/rochester-speed-overrides.json).
+In `mph_by_source_id`, use the NYS semantic road ID (as a string) and a whole
+number 5–85; delete an entry to inherit. The file binds to the packaged road
+digest, so a stale map will not silently repurpose a different ID.
 
 Known zones inform the template palette, not exact reconstructions:
 [official zoning](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/zoning-map)
