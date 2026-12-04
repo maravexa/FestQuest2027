@@ -59,24 +59,27 @@ hardware.
 
 ## Production fixture
 
-The December 4 Xena headless check fitted **20.68 km** of divider across
-I-490 (11.05 km), I-390 (2.97 km), I-590 (2.80 km), NY 390 (1.64 km)
+The December 4 Xena headless check fitted **20.70 km** of divider across
+I-490 (11.07 km), I-390 (2.97 km), I-590 (2.80 km), NY 390 (1.64 km)
 and NY 590 (2.21 km). These are single barrier lengths, not summed
 per direction or total verified coverage. The placements include
-17.63 km unspecified, 1.05 km semi-rigid and 2.00 km rigid, and four
+17.65 km unspecified, 1.05 km semi-rigid and 2.00 km rigid, and four
 eligible square terminal stations. There were 92 joined tile crossings;
 maximum measured base-position seam error was under 0.5 mm. All
 three types passed lateral physics rays; no accepted lane-side base fell
 through the aligned pavement or encroached on the travel width in the
-fixture. CPU planning for the 185 candidate tiles had p50 8.6 ms / p95
-16.0 ms aggregated per tile while other Xena work was active. These
+fixture. CPU planning for the 185 candidate tiles had p50 9.2 ms / p95
+19.7 ms aggregated per tile while other Xena work was active. These
 numbers exclude visual submission and are not native frame times; the
 runtime budget callback yields between owner sections.
 
 Examples: I-490 near Exchange uses NYSDOT type 4 on both sides of the
-unbroken documented inventory. The game can withhold portions there
-when neighboring pavement height/width or crossing envelopes do not
-pass; a visible break there is not a documented physical terminal.
+unbroken documented inventory. The wider modeled shape
+originally failed the 0.256 m game pavement gap and 0.352 m inner
+shoulder near Exchange. The slimmer 0.30 m non-surveyed type-4
+silhouette fits each of the five measured fixture cross-sections
+without moving either deck or adding a false terminal. The unchanged
+rigid and steel families retain their original widths.
 NY 590 near modeled world `(5690.97, -3937.56)` is an accepted
 semi-rigid-to-unprotected transition. Shape and hardware offsets at
 this site are representative, not surveyed.

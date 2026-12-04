@@ -6,10 +6,12 @@ const STEEL := Color(0.62,0.64,0.64)
 const GALVANIZED_TRACK := Color(0.52,0.56,0.58)
 const END_REFLECTOR := Color(0.89,0.67,0.17)
 const STEEL_POST_STEP := 3.81
+# Type 4 has no source material/shape. Use a slim modeled silhouette
+# that leaves a genuine shoulder even at the Exchange beam pinch.
 const SOLID_GENERIC := [
-	Vector2(-0.24,0.00),Vector2(-0.22,0.33),Vector2(-0.14,0.83),
-	Vector2(-0.09,0.96),Vector2(0.09,0.96),Vector2(0.14,0.83),
-	Vector2(0.22,0.33),Vector2(0.24,0.00),
+	Vector2(-0.15,0.00),Vector2(-0.14,0.33),Vector2(-0.09,0.83),
+	Vector2(-0.056,0.96),Vector2(0.056,0.96),Vector2(0.09,0.83),
+	Vector2(0.14,0.33),Vector2(0.15,0.00),
 ]
 const SOLID_RIGID := [
 	Vector2(-0.24,0.00),Vector2(-0.24,0.21),Vector2(-0.15,0.41),
@@ -26,7 +28,7 @@ const STEEL_BEAM := [
 
 
 static func half_width(kind:int)->float:
-	return 0.12 if kind==6 else 0.24
+	return 0.12 if kind==6 else 0.15 if kind==4 else 0.24
 
 
 static func material()->StandardMaterial3D:

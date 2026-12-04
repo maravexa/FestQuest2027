@@ -15,6 +15,8 @@ func _ready()->void:
 	var per_route:Dictionary={}
 	var per_type:Dictionary={}
 	var eligible:=0
+	var exchange_knots:=[84.5,86.72,88.32,89.91,91.7]
+	var exchange_placed:Dictionary={}
 	var termini:=0
 	var sample:Dictionary={}
 	var port_index:Dictionary={}
@@ -67,8 +69,12 @@ func _ready()->void:
 						bad_shoulders+=1
 					if absf(float(nominal.y)-float(edge.inside.y)+Dividers.BASE_BELOW_DECK)>0.50:
 						bad_grade+=1
-				if row[7]=="I-490" and nominal.x>77.0 and nominal.x<88.0 and nominal.z>150.0 and nominal.z<192.0:
-					print("DIVIDER_EXCHANGE xzy=",nominal," facing=",run.course," row=",stringify_row(row))
+				if row[7]=="I-490" and str(row[9])=="442396633" and nominal.z>150.0 and nominal.z<192.0:
+					var lo:=minf(a.p.x,b.p.x)
+					var hi:=maxf(a.p.x,b.p.x)
+					for target:float in exchange_knots:
+						if target>=lo and target<=hi:
+							exchange_placed[target]=true
 				if Vector3(a.p).distance_to(b.p)>2.0 and not sample.has(kind):
 					sample[kind]=[a,b,origin,stringify_row(row)]
 					proof_tiles[tile]=[origin,runs]
@@ -119,6 +125,8 @@ func _ready()->void:
 	check(seams>=30 and worst_gap<0.03 and bad_terminal_seams==0,
 		"cross-tile road cuts preserve exact continuum and never add false hardware")
 	check(termini>0,"square endcaps at known positive-to-unprotected inventory transitions")
+	check(exchange_placed.size()==exchange_knots.size(),
+		"narrow generic divider fits the measured Exchange pinch without fake ends (%d/%d)"%[exchange_placed.size(),exchange_knots.size()])
 	var finish:=Shape.material()
 	for tile:String in proof_tiles:
 		var origin:Vector2=proof_tiles[tile][0]
