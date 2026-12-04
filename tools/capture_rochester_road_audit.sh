@@ -4,13 +4,18 @@
 # session is possible. Present intervals are diagnostic, NOT GPU time or live game FPS.
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
+case "${1:-}" in
+  "") capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
+  --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
+  *) echo "Usage: $0 [--celestials]" >&2; exit 2 ;;
+esac
 godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
 test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
 for tool in dbus-run-session kwin_wayland timeout; do command -v "$tool" > /dev/null || exit 2; done
 p=$(mktemp -d "${TMPDIR:-/tmp}/fq-road-audit.XXXXXX")
 mkdir -m 700 "$p"/{runtime,config,cache,data,compositor}
 echo "Audit screenshots and counters: $p"
-cp "$repo/tools/capture_rochester_road_audit.gd" "$p/capture.gd"
+cp "$repo/$capture" "$p/capture.gd"
 cat > "$p/bootstrap.gd" <<'GD'
 extends SceneTree
 func _initialize() -> void:
@@ -39,6 +44,10 @@ test -S "$XDG_RUNTIME_DIR/wayland-fq-audit"
 WAYLAND_DISPLAY=wayland-fq-audit XDG_DATA_HOME="$p/data" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" \
  FQ_CONTRACT_USER_ROOT="$p" timeout 480s "$godot" --display-driver wayland --rendering-method gl_compatibility \
  --audio-driver Dummy --path "$repo" --script "$p/bootstrap.gd" >"$p/run.log" 2>&1
-test -s "$p/result.json"
 INNER
-cat "$p/result.json"
+test -s "$p/$required"
+if [[ "$required" == result.json ]]; then
+  cat "$p/result.json"
+else
+  grep '^FQ_CELESTIAL' "$p/run.log"
+fi

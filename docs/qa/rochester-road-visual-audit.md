@@ -17,3 +17,9 @@ Each invocation prints a fresh, private artifact directory (PNG frames, logs and
 - [Godot: optimizing 3D performance](https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html). Bound visible geometry spatially and choose LOD where it changes cost, not simply because a mesh is detailed.
 - [Godot: MultiMesh](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html). Instance repeated props by spatial cell: a single citywide batch cannot cull its individual lamp poles.
 - [Godot: mesh LOD](https://docs.godotengine.org/en/stable/tutorials/3d/mesh_lod.html). Automatic LOD on asset import is not guaranteed for runtime-generated ArrayMesh ribbons. Verify the actual topology, draw calls and rendered silhouette before adopting manual LOD.
+
+## Dusk and night sky regression
+
+    FQ_AUDIT_GODOT=/path/to/godot tools/capture_rochester_road_audit.sh --celestials
+
+Inspect the before/after-horizon rooftop pair: the Sun should illuminate from above and stop casting geometry shadows after it crosses the horizon while the twilight sky remains. The second post-sunset frame hides the directional light and should show the same illumination. The test checks dawn/dusk boundary values, Off/Low/High shadow settings while paused, restoration of the legacy shader, and real 1920×1080 sunset and moon views (normal 62° and zoomed 18° cameras). It does not test weather masking, actual lunar phases, or the phone renderer.
