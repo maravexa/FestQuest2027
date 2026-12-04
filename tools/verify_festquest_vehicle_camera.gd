@@ -130,10 +130,15 @@ func _exercise() -> void:
 	_check("Rochester car HUD advertises the actual V action",map._drive_readout._help.text.contains("V view"))
 	var start := sedan.global_position
 	Input.action_press("move_forward")
+	# Observe both the launch and continued throttle. A 5.5 m requirement
+	# after only 83 ticks assumed faster pickup than the tuned sedan.
 	await _frames(83)
+	var launch_distance:=sedan.global_position.distance_to(start)
+	var launch_speed:float=sedan.speed_kmh()
+	await _frames(27)
 	Input.action_release("move_forward")
 	_check("normal throttle, floor collision and measured speed work in cockpit",
-		sedan.global_position.distance_to(start) > 5.5 and sedan.speed_kmh() > 20
+		launch_distance>3.5 and launch_speed>20.0 and sedan.global_position.distance_to(start)>7.0 and sedan.speed_kmh()>launch_speed
 		and sedan.is_on_floor() and sedan.is_cockpit_view() and sedan.collision_mask == 1)
 	Input.action_press("jump")
 	await _frames(110)
