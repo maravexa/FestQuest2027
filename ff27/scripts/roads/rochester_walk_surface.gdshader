@@ -1,13 +1,15 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://ff27/scripts/roads/rochester_pavement_light.gdshaderinc"
 #include "res://ff27/scripts/roads/rochester_finish_fields.gdshaderinc"
 uniform sampler2D scan : source_color,filter_linear_mipmap_anisotropic,repeat_enable;
 uniform bool curb = false;
 uniform vec4 poured_dark : source_color = vec4(0.44,0.435,0.41,1.0);
 uniform vec4 poured_light : source_color = vec4(0.64,0.635,0.608,1.0);
-varying vec2 world_xz;
-void vertex(){ world_xz=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz; }
+varying vec3 pavement_world;
+void vertex(){ pavement_world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
 void fragment() {
+ vec2 world_xz=pavement_world.xz;
  // Project the unjointed grain continuously across adjoining corner triangles.
  // Only slab cuts are road-local, so they stay parallel to each sidewalk run.
  // Vertical curbs use their longitudinal/height frame (XZ would stretch vertically).
@@ -30,6 +32,7 @@ void fragment() {
  aged*=mix(vec3(0.85,0.87,0.91),vec3(1.06,1.045,1.01),mellow);
  aged*=1.0-0.11*damp;
  ALBEDO=aged*dark_edge*(1.0-0.30*score);
+ EMISSION=roc_pavement_emit(pavement_world,CAMERA_POSITION_WORLD,ALBEDO,OUTPUT_IS_SRGB);
  ROUGHNESS=mix(.97,.87,grit)-0.04*damp;
  SPECULAR=.21;
 }

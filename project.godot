@@ -196,3 +196,34 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+
+[shader_globals]
+
+roc_pavement_page={
+"type": "sampler2D",
+"value": null
+}
+roc_pavement_atlas={
+"type": "sampler2D",
+"value": null
+}
+roc_pavement_grid={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+roc_pavement_state={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+roc_pavement_near_a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+roc_pavement_near_b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+roc_pavement_near_c={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

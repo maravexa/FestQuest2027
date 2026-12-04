@@ -1,0 +1,57 @@
+# Rochester night pavement
+
+Rochester's fixture system keeps three nearby real spotlights for car/building
+interaction, with actual City-linked fixtures driving a separate visual
+lightfield for the paved receiving surface. Their warm, broad footprints show
+up on asphalt, lane/junction paint, concrete curbs, and sidewalks without
+adding real lights or geometry. The projected contribution is diffuse, not GI
+or a substitute for the actual lamps or car lights.
+
+## How it scales
+
+- Every existing fixture supplies its head coordinates, orientation, height,
+  and street-vs-elevated type. The city and upper-deck footprint have separate
+  size, strength, and receiver lanes in the atlas. Two map-sampled slopes
+  follow non-flat pavement; model fit tapers to zero at 2.15 m from the expected
+  receiver height. Underpasses and upper roads use independent atlas channels
+  even when their world XZ coordinates coincide. A gutter duplicates the
+  world-space analytic footprint across page joins, so there is no seam.
+- A bounded 64 m page index only refers to populated 26×26 physical pages
+  covering 2.67 m world texels. Texture upload uses two shared textures in memory:
+  a compact RGBA8 page table and a linear RG16F atlas. Build sampling is paced
+  and the CPU raster runs once on a background worker. Both day and night reuse
+  one uploaded field; no per-frame texture uploads or projection objects.
+- Current renderer controls fade by the graphics setting (300/420/620 m;
+  final 115 m fades smoothly). Daylight exits before any texture sampling;
+  twilight fades based on Rochester solar elevation. Surface lookup uses one
+  nearest page sample, one filtered sample for each present height band, and
+  a local attenuation where the real spotlight already illuminates the ground.
+  Camera look direction, remapped HUD controls and vehicle code are unchanged.
+- Project shader parameters are consumed only by Rochester-specific pavement
+  materials and reset when leaving this world. The stadium, Overworld interior
+  and VR materials do not use them; the shader configuration is independent
+  of the launcher's renderer restart settings.
+
+## Reproduce the proof
+
+Use a disposable user-data path (all Godot and profile files are isolated):
+
+```bash
+scratch="$(mktemp -d)"
+FQ_CONTRACT_USER_ROOT="$scratch" XDG_DATA_HOME="$scratch/data" \
+  XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+  godot --headless --path . res://tools/verify_rochester_pavement_lighting.tscn
+```
+
+For native proof run the same scene in a working graphics session with
+`FQ_PAVEMENT_CAPTURE=1`. The two identical Jefferson Avenue camera views
+have **all real spotlights switched off**. The test records drawn-object
+counters, captures the pavement A/B, measures lower-pavement pixel differences
+at source-identified fixtures beyond the real-light radius, and checks the
+daylight zero-state. On Xena (Godot 4.7.2, Compatibility, 1920×1080), both render states
+submitted 243 draw calls. This stationary run is mostly display-paced and is
+not a GPU microbenchmark or handheld certification. The field held 1,660
+source-linked/authored fixtures in 2,644 pages (~6.88 MiB combined, including
+five elevated pages); the isolated worker bake took 1.18 s. The camera's
+7×7 sample averaged +0.021 at 131 m, +0.010 at 177 m, +0.008 at 264 m,
+and +0.005 at 367 m, with the physical spotlights off in both frames.

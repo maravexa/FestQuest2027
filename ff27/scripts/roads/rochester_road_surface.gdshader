@@ -2,19 +2,21 @@
 // UV2.x full cross-section half-width; UV2.y signed packed game marking profile (see surface kit).
 shader_type spatial;
 render_mode cull_back;
+#include "res://ff27/scripts/roads/rochester_pavement_light.gdshaderinc"
 #include "res://ff27/scripts/roads/rochester_finish_fields.gdshaderinc"
 uniform sampler2D aggregate : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 white_paint : source_color = vec4(0.81,0.80,0.77,1.0);
 uniform vec4 yellow_paint : source_color = vec4(0.82,0.67,0.32,1.0);
 uniform vec4 binder : source_color = vec4(0.145,0.151,0.157,1.0);
 uniform vec4 worn_aggregate : source_color = vec4(0.315,0.322,0.327,1.0);
-varying vec2 world_xz;
-void vertex(){ world_xz=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz; }
+varying vec3 pavement_world;
+void vertex(){ pavement_world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
 // Difference of smooth edges, rather than an unbounded smoothstep: subpixel lines lose coverage.
 float stripe(float d,float halfw,float foot) {
  return clamp((halfw+0.5*foot-abs(d))/foot,0.0,1.0)*min(1.0,2.0*halfw/foot);
 }
 void fragment() {
+ vec2 world_xz=pavement_world.xz;
  float gray=dot(texture(aggregate,finish_rotate(world_xz)/2.3).rgb,vec3(0.2126,0.7152,0.0722));
  float macro=dot(texture(aggregate,world_xz/14.7+vec2(0.17,0.63)).rgb,vec3(0.2126,0.7152,0.0722));
  // Compatibility lights in display-space; Forward+/Mobile decode source_color.
@@ -109,6 +111,7 @@ void fragment() {
  float abrasion=(1.0-smoothstep(0.42,0.57,grain_luma))*micro_fade;
  float wear=clamp(0.82+0.07*macro_luma-0.19*abrasion-0.13*repaired-0.10*sealed,0.48,0.88);
  ALBEDO=mix(mix(base,white_paint.rgb,white*wear),yellow_paint.rgb,yellow*wear);
+ EMISSION=roc_pavement_emit(pavement_world,CAMERA_POSITION_WORLD,ALBEDO,OUTPUT_IS_SRGB);
  // Recover millimetre-scale light response from the filtered CC0 aggregate,
  // using view-space position derivatives (no tangent channel/textures needed).
  // Limit the slope at glancing angles where a small determinant is unstable.

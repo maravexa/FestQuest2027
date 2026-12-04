@@ -1,6 +1,7 @@
 ## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
 
+const PavementAtlas := preload("res://ff27/scripts/roads/rochester_pavement_light_atlas.gd")
 const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
 const Civic := preload("res://ff27/scripts/roads/rochester_civic_roadside_data.gd")
 const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
@@ -32,6 +33,8 @@ const REFRESH_SEC := 0.15
 const DOWNTOWN_SIGN := Vector2(-95.8,-274.5)
 const MAX_SIGN_LIGHTS := 12
 
+var _night_fill: Node
+var _night_fill_preview := -1.0
 var _cycle: DayNightCycle
 var _night := false
 var _elapsed := 0.0
@@ -56,8 +59,16 @@ func _ready() -> void:
 
 func _start() -> void:
 	var map := get_parent()
-	if not is_instance_valid(map) or not map.has_method("is_content_ready") or not map.is_content_ready():
+	if not is_instance_valid(map) or not map.has_method("is_content_ready"):
 		return
+	if not map.is_content_ready():
+		# The paced boot yields before the map is ready. A one-time await
+		# preserves both that path and immediate/raw editor boots.
+		if not map.has_signal(&"initial_content_ready"):
+			return
+		await Signal(map,&"initial_content_ready")
+		if not is_instance_valid(map) or not is_inside_tree() or not map.is_content_ready():
+			return
 	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
 	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
 	_load_curb_fixtures(map)
@@ -76,12 +87,16 @@ func _start() -> void:
 		light.spot_attenuation = 1.20
 		light.spot_angle_attenuation = 1.1
 		light.light_energy = SPOT_ENERGY
-		light.light_color = Color(1.0, 0.85, 0.65)
+		light.light_color = PavementAtlas.TINT
 		light.shadow_enabled = false
 		light.hide()
 		add_child(light)
 		_spots.append(light)
 		_assignments.append(-1)
+	_night_fill=PavementAtlas.new()
+	_night_fill.name="RochesterPavementLightAtlas"
+	add_child(_night_fill)
+	_night_fill.prepare(_fixtures,map)
 	_elapsed = REFRESH_SEC
 	_link_clock()
 
@@ -104,7 +119,7 @@ func _build_path(map: Node3D, path: Array, level: float, street: String, offset:
 				var base := target + outward*offset
 				var head := base + Vector3.UP*POLE_HEIGHT_M - outward*OUTREACH_M
 				var cell := Vector2i(floori(base.x/CELL_M), floori(base.z/CELL_M))
-				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street, "elevated": level > 0.1})
+				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street, "elevated": level > 0.1, "level":level})
 			station += LAMP_SPACING_M
 		traversed += length
 
@@ -305,6 +320,7 @@ func _on_phase(phase: String) -> void:
 	_lamp_material.emission_enabled = _night
 	if not _night:
 		_disable_spots()
+	_update_pavement()
 	_elapsed = REFRESH_SEC
 
 
@@ -321,6 +337,7 @@ func _process(delta: float) -> void:
 		_disable_spots()
 		return
 	_refresh(camera.global_position)
+	_update_pavement()
 
 
 func _refresh(world_observer: Vector3) -> void:
@@ -381,6 +398,21 @@ func _refresh(world_observer: Vector3) -> void:
 		_spots[slot].light_energy = SPOT_ENERGY if bridge else CITY_ENERGY
 		_spots[slot].position = _fixtures[id].head
 		_spots[slot].show()
+
+
+func _update_pavement() -> void:
+	if not is_instance_valid(_night_fill):
+		return
+	var blend:=0.0
+	if is_instance_valid(_cycle):
+		var sun:=_cycle.rochester_solar_elevation()
+		blend=(1.0-smoothstep(-7.0,-0.6,sun)) if is_finite(sun) else float(_night)
+	# Getter supplied by the graphics policy; same field on every quality
+	# level, only the far fade distance differs.
+	var quality:=int(VideoSettings.call("rochester_rendering")) if VideoSettings.has_method("rochester_rendering") else 1
+	var reach:float=[300.0,420.0,620.0][clampi(quality,0,2)]
+	_night_fill.update_state(_night_fill_preview if _night_fill_preview>=0.0 else blend,
+		reach,_assignments,_fixtures)
 
 
 func _disable_spots() -> void:
