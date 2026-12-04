@@ -20,6 +20,11 @@ const PILOT_COLOR := Color(1.0, 0.82, 0.43)
 const ROUTE_CASING := Color(0.035,0.08,0.10,0.97)
 const ROUTE_INK := Color("#40ecd9")
 const CLICK_DRAG_PX := 6.0
+const MIN_MAP_SCALE := 0.72
+const ZOOM_STEP := 1.3
+const ZOOM_TAU_SEC := 0.052
+const ZOOM_SETTLE_LOG := 0.002
+const DRAW_TILE_MARGIN := 1
 
 signal location_selected(point: Vector2)
 
@@ -37,6 +42,10 @@ var _pan_button := MOUSE_BUTTON_NONE
 var _press_at := Vector2.ZERO
 var _press_center := Vector2.ZERO
 var _moved := false
+var _pan_last_at := Vector2.ZERO
+var _wheel_goal := 4.0
+var _wheel_anchor := Vector2.ZERO
+var _wheel_world := Vector2.ZERO
 var _waypoint := Vector2.INF
 var _waypoint_distance := ""
 var _route := PackedVector2Array()
@@ -54,6 +63,15 @@ var _water := []
 var _piers := []
 var _label_roads := {}
 var _drawn_mode := -1
+var _road_batch_tiles := Rect2i()
+var _road_batch_band := -1
+var _road_batches := []
+var _road_candidates := []
+var _road_batch_rebuilds := 0
+var _traffic_batch_tiles := Rect2i()
+var _traffic_batch_band := -1
+var _traffic_batches := []
+var _traffic_batch_rebuilds := 0
 
 
 static func create_cache(road_tiles: Dictionary) -> Dictionary:
@@ -92,6 +110,10 @@ static func create_cache(road_tiles: Dictionary) -> Dictionary:
 	return cache
 
 
+func _ready() -> void:
+	set_process(false)
+
+
 func configure(cache: Dictionary, districts: Array, small: bool) -> void:
 	_tiles = cache
 	_districts = districts
@@ -118,6 +140,7 @@ func center_on_player() -> void:
 
 
 func center_on(point: Vector2) -> void:
+	_cancel_zoom()
 	_center = point
 	_clamp_center()
 	queue_redraw()
@@ -126,7 +149,7 @@ func center_on(point: Vector2) -> void:
 func focus_on(point: Vector2, span: float) -> void:
 	if _small:
 		return
-	_meters_per_pixel = clampf(span/maxf(1.0,maxf(size.x,size.y*1.25)),0.72,_max_scale)
+	_meters_per_pixel = clampf(span/maxf(1.0,maxf(size.x,size.y*1.25)),MIN_MAP_SCALE,_max_scale)
 	center_on(point)
 
 
@@ -156,6 +179,7 @@ func set_world_bounds(bounds: Rect2) -> void:
 	if bounds.has_area() and bounds.is_finite() and bounds!=_world_bounds:
 		_world_bounds = bounds
 		_traffic.clear()
+		_traffic_batch_band = -1
 		_on_resize()
 
 
@@ -167,23 +191,40 @@ func set_landmarks(landmarks: Array) -> void:
 
 static func prepare_water(polygons: Array) -> Array:
 	var cached := []
-	for points: Variant in polygons:
-		if not points is PackedVector2Array or points.size()<3:
+	for item: Variant in polygons:
+		var points: PackedVector2Array
+		var indices := PackedInt32Array()
+		if item is PackedVector2Array and item.size()>=3:
+			points = item
+			indices = Geometry2D.triangulate_polygon(points)
+			if indices.is_empty():
+				continue
+		elif item is Dictionary and item.get("triangles") is PackedVector2Array:
+			points = item.triangles
+			# River groups already contain triangulated water-only faces;
+			# never retriangulate them into a polygon that fills islands.
+			if points.size()<3 or points.size()%3!=0:
+				continue
+		else:
 			continue
-		var indices := Geometry2D.triangulate_polygon(points)
-		if indices.is_empty():
+		var low: Vector2 = points[0]
+		var high := low
+		var valid := true
+		for point: Vector2 in points:
+			if not point.is_finite():
+				valid = false
+				break
+			low = low.min(point)
+			high = high.max(point)
+		if not valid:
 			continue
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = points
-		arrays[Mesh.ARRAY_INDEX] = indices
+		if not indices.is_empty():
+			arrays[Mesh.ARRAY_INDEX] = indices
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-		var low: Vector2 = points[0]
-		var high := low
-		for point: Vector2 in points:
-			low = low.min(point)
-			high = high.max(point)
 		cached.append([mesh,Rect2(low,high-low)])
 	return cached
 
@@ -205,6 +246,7 @@ func set_traffic_rows(rows: Array) -> void:
 	if _small:
 		return
 	_traffic = Carto.refresh_traffic(_traffic,rows,_world_bounds)
+	_traffic_batch_band = -1
 	queue_redraw()
 
 
@@ -214,6 +256,7 @@ func set_pilot(point: Vector2) -> void:
 
 
 func reset_gesture() -> void:
+	_cancel_zoom()
 	_dragging = false
 	_pan_button = MOUSE_BUTTON_NONE
 	_moved = false
@@ -221,20 +264,66 @@ func reset_gesture() -> void:
 
 
 func zoom_at(steps: float, anchor: Vector2) -> void:
+	# Buttons and named teleports should not wait on a stale wheel gesture.
 	if _small:
 		return
-	var relative := anchor - size*0.5
-	var world := _center + relative*_meters_per_pixel
-	_meters_per_pixel = clampf(_meters_per_pixel * pow(1.3, steps), 0.72, _max_scale)
-	_center = world - relative*_meters_per_pixel
+	_cancel_zoom()
+	_present_zoom(clampf(_meters_per_pixel*pow(ZOOM_STEP,steps),MIN_MAP_SCALE,_max_scale),
+		_to_world(anchor),anchor)
+
+
+func wheel_zoom_at(direction: float, factor: float, anchor: Vector2) -> void:
+	if _small or not anchor.is_finite() or not is_finite(direction):
+		return
+	var amount := clampf(factor,0.0,4.0) if is_finite(factor) and factor>0.0 else 1.0
+	var start := _wheel_goal if is_processing() else _meters_per_pixel
+	var wanted := clampf(start*pow(ZOOM_STEP,signf(direction)*amount),MIN_MAP_SCALE,_max_scale)
+	if is_equal_approx(wanted,_meters_per_pixel):
+		_cancel_zoom()
+		return
+	# Drawn transform, not the pending target: moving the pointer between
+	# wheel events never snaps the map to an unseen camera position.
+	_wheel_world = _to_world(anchor)
+	_wheel_anchor = anchor
+	_wheel_goal = wanted
+	if _dragging:
+		_moved = true
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		_cancel_zoom()
+		return
+	var now := log(_meters_per_pixel)
+	var goal := log(_wheel_goal)
+	var next := lerpf(now,goal,1.0-exp(-delta/ZOOM_TAU_SEC))
+	var settled := absf(goal-next)<ZOOM_SETTLE_LOG
+	_present_zoom(_wheel_goal if settled else exp(next),_wheel_world,_wheel_anchor)
+	if settled:
+		_cancel_zoom()
+
+
+func _present_zoom(scale: float, world: Vector2, anchor: Vector2) -> void:
+	_meters_per_pixel = scale
+	_center = world-(anchor-size*0.5)*scale
 	_clamp_center()
+	if _dragging:
+		# A real mouse drag always grabs the currently visible frame.
+		_press_at = _pan_last_at
+		_press_center = _center
 	queue_redraw()
+
+
+func _cancel_zoom() -> void:
+	set_process(false)
 
 
 func _on_resize() -> void:
 	if _small:
 		_meters_per_pixel = 660.0 / maxf(1.0, minf(size.x, size.y))
 		return
+	_cancel_zoom()
 	_max_scale = maxf(_world_bounds.size.x/maxf(1.0, size.x-26.0), _world_bounds.size.y/maxf(1.0, size.y-26.0))
 	if _initial_zoom:
 		_meters_per_pixel = minf(7.0, _max_scale)
@@ -256,13 +345,15 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			zoom_at(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0, event.position)
+			wheel_zoom_at(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0,event.factor,event.position)
 			accept_event()
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
 			if event.pressed and not _dragging:
+				_cancel_zoom()
 				_dragging = true
 				_pan_button = event.button_index
 				_press_at = event.position
+				_pan_last_at = event.position
 				_press_center = _center
 				_moved = false
 				mouse_default_cursor_shape = Control.CURSOR_DRAG
@@ -272,9 +363,11 @@ func _gui_input(event: InputEvent) -> void:
 					and Rect2(Vector2.ZERO, size).has_point(event.position)
 				reset_gesture()
 				if select:
-					location_selected.emit(_center+(event.position-size*0.5)*_meters_per_pixel)
+					location_selected.emit(_to_world(event.position))
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
+		_cancel_zoom()
+		_pan_last_at = event.position
 		var delta: Vector2 = event.position - _press_at
 		if _moved or delta.length_squared() > CLICK_DRAG_PX * CLICK_DRAG_PX:
 			_moved = true
@@ -286,6 +379,10 @@ func _gui_input(event: InputEvent) -> void:
 
 func _to_view(world: Vector2) -> Vector2:
 	return (world-_center)/_meters_per_pixel + size*0.5
+
+
+func _to_world(point: Vector2) -> Vector2:
+	return _center+(point-size*0.5)*_meters_per_pixel
 
 
 func _draw() -> void:
@@ -351,15 +448,42 @@ func _paint_water(world_bounds: Rect2, band: int) -> void:
 			draw_multiline(points,PIER_INK,2.0 if band==Carto.Zoom.DETAIL else 1.0,true)
 
 
+func _draw_batches_need_update(target: Rect2i, cached: Rect2i) -> bool:
+	# Overscan a tile around each viewport. Tiny wheel/pan updates reuse the
+	# geometry, but large zoom-in jumps don't retain a stale metropolitan set.
+	return not cached.encloses(target) or cached.get_area()>target.grow(DRAW_TILE_MARGIN).get_area()*2
+
+
+func _world_batch_transform() -> void:
+	draw_set_transform(_to_view(Vector2.ZERO),0.0,Vector2.ONE/_meters_per_pixel)
+
+
 func _paint_roads(world_bounds: Rect2, band: int) -> Array:
-	var lines := []
-	lines.resize(Carto.Road.size())
-	for i in range(lines.size()):
-		lines[i] = PackedVector2Array()
-	var candidates := []
+	var target := Carto.tile_bounds(world_bounds)
+	if _road_batch_band!=band or _draw_batches_need_update(target,_road_batch_tiles):
+		_rebuild_road_batches(target.grow(DRAW_TILE_MARGIN),band)
 	var low := Carto.lowest_road(band,_small)
-	var low_label := Carto.lowest_label(band)
-	var rect := Carto.tile_bounds(world_bounds)
+	# Move world-coordinate batches with a single transform. Keep road line
+	# widths measured in pixels, independent of that world-scale transform.
+	_world_batch_transform()
+	for rank in range(low,Carto.Road.size()):
+		var points: PackedVector2Array = _road_batches[rank]
+		if not points.is_empty():
+			draw_multiline(points,ROAD_INK[rank],ROAD_WIDTH[rank]*_meters_per_pixel,true)
+	draw_set_transform(Vector2.ZERO)
+	return _road_candidates
+
+
+func _rebuild_road_batches(rect: Rect2i, band: int) -> void:
+	_road_batch_band = band
+	_road_batch_tiles = rect
+	_road_batch_rebuilds += 1
+	_road_batches.clear()
+	for rank in range(Carto.Road.size()):
+		_road_batches.append(PackedVector2Array())
+	_road_candidates.clear()
+	var low := Carto.lowest_road(band,_small)
+	var lowest_label := Carto.lowest_label(band)
 	_viewport_road_count = 0
 	_visible_road_by_rank.resize(Carto.Road.size())
 	_visible_road_by_rank.fill(0)
@@ -370,32 +494,48 @@ func _paint_roads(world_bounds: Rect2, band: int) -> Array:
 				continue
 			for rank in range(low,Carto.Road.size()):
 				var path: PackedVector2Array = bucket[0][rank]
-				for i in range(0,path.size(),2):
-					if Carto.segment_in_rect(path[i],path[i+1],world_bounds):
-						lines[rank].append(_to_view(path[i]))
-						lines[rank].append(_to_view(path[i+1]))
+				_road_batches[rank].append_array(path)
+				_visible_road_by_rank[rank] += path.size()/2
+				_viewport_road_count += path.size()/2
 			if not _small:
 				for entry: Array in bucket[1]:
-					if int(entry[2])>=low_label and world_bounds.has_point(entry[0]):
-						candidates.append(entry)
-	for rank in range(low,Carto.Road.size()):
-		var points: PackedVector2Array = lines[rank]
-		_visible_road_by_rank[rank] = points.size()/2
-		_viewport_road_count += _visible_road_by_rank[rank]
-		if not points.is_empty():
-			draw_multiline(points,ROAD_INK[rank],ROAD_WIDTH[rank],true)
-	return candidates
+					if int(entry[2])>=lowest_label:
+						_road_candidates.append(entry)
+	# Nearby labels are tried first within a rank, but position/overlap and
+	# legibility are still checked in screen space during a camera gesture.
+	var lens := _center
+	_road_candidates.sort_custom(func(a: Array,b: Array) -> bool:
+		if a[2] != b[2]:
+			return a[2] > b[2]
+		var pa: float = lens.distance_squared_to(a[0])
+		var pb: float = lens.distance_squared_to(b[0])
+		return str(a[1])<str(b[1]) if is_equal_approx(pa,pb) else pa<pb)
 
 
 func _paint_traffic(world_bounds: Rect2, band: int) -> void:
 	_traffic_preview_count = 0
 	if not _traffic_visible or _traffic.is_empty():
 		return
-	var lines := []
-	for tone in Carto.TRAFFIC_INK:
-		lines.append(PackedVector2Array())
+	var target := Carto.tile_bounds(world_bounds)
+	if _traffic_batch_band!=band or _draw_batches_need_update(target,_traffic_batch_tiles):
+		_rebuild_traffic_batches(target.grow(DRAW_TILE_MARGIN),band)
+	_world_batch_transform()
+	for tone in range(Carto.TRAFFIC_INK.size()):
+		var points: PackedVector2Array = _traffic_batches[tone]
+		if not points.is_empty():
+			draw_multiline(points,Carto.TRAFFIC_INK[tone],lerpf(2.2,4.1,float(tone)/8.0)*_meters_per_pixel,true)
+			_traffic_preview_count += points.size()/2
+	draw_set_transform(Vector2.ZERO)
+
+
+func _rebuild_traffic_batches(rect: Rect2i, band: int) -> void:
+	_traffic_batch_band = band
+	_traffic_batch_tiles = rect
+	_traffic_batch_rebuilds += 1
+	_traffic_batches.clear()
+	for _tone in Carto.TRAFFIC_INK:
+		_traffic_batches.append(PackedVector2Array())
 	var seen := {}
-	var rect := Carto.tile_bounds(world_bounds)
 	var tiles: Dictionary = _traffic.tiles
 	var rows: Array = _traffic.rows
 	for x in range(rect.position.x,rect.end.x):
@@ -405,27 +545,21 @@ func _paint_traffic(world_bounds: Rect2, band: int) -> void:
 					continue
 				seen[id] = true
 				var row: Array = rows[id]
-				if Carto.traffic_in_band(row,band) and Carto.segment_in_rect(row[0],row[1],world_bounds):
+				if Carto.traffic_in_band(row,band):
 					var tone := Carto.traffic_intensity(row)
-					lines[tone].append(_to_view(row[0]))
-					lines[tone].append(_to_view(row[1]))
-					_traffic_preview_count += 1
-	for tone in range(Carto.TRAFFIC_INK.size()):
-		if not lines[tone].is_empty():
-			draw_multiline(lines[tone],Carto.TRAFFIC_INK[tone],lerpf(2.2,4.1,float(tone)/8.0),true)
+					_traffic_batches[tone].append(row[0])
+					_traffic_batches[tone].append(row[1])
 
 
 func _paint_route() -> void:
 	if _route.size()<2:
 		return
-	var points := PackedVector2Array()
-	points.resize(_route.size())
-	for i in range(_route.size()):
-		points[i] = _to_view(_route[i])
 	# The CanvasItem clips at the map bounds. No line between disconnected
 	# points is fabricated when the route engine returns no usable route.
-	draw_polyline(points,ROUTE_CASING,6.0 if _small else 8.0,true)
-	draw_polyline(points,ROUTE_INK,3.0 if _small else 4.0,true)
+	_world_batch_transform()
+	draw_polyline(_route,ROUTE_CASING,(6.0 if _small else 8.0)*_meters_per_pixel,true)
+	draw_polyline(_route,ROUTE_INK,(3.0 if _small else 4.0)*_meters_per_pixel,true)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _paint_waypoint() -> void:
@@ -477,17 +611,25 @@ func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 	capacity = mini(capacity,maxi(6,roundi(bounds.get_area()/18000.0)))
 	_visible_labels.clear()
 	_label_roads.clear()
-	# Lake Ontario is regional context, not a street-level POI. Its
-	# geographic anchor is supplied by the optional waterfront pack.
+	# Water bodies deserve context above city labels. Both geographic
+	# anchors come from supplied map data, never inferred from a road name.
 	for feature: Array in _landmarks:
-		if str(feature[2]) != "Lake Ontario":
+		var name := str(feature[2])
+		var label_size := 18 if name=="Lake Ontario" else 15
+		if name!="Lake Ontario" and (name!="Genesee River" or band==Carto.Zoom.METRO):
 			continue
 		var anchor := _to_view(feature[0])
 		for offset in [Vector2.ZERO,Vector2(0,24),Vector2(-58,20)]:
-			_label_if_clear(font,"Lake Ontario",anchor+offset,bounds,taken,18,WATER_LABEL)
-			if _visible_labels.has("Lake Ontario"):
+			_label_if_clear(font,name,anchor+offset,bounds,taken,label_size,WATER_LABEL)
+			if _visible_labels.has(name):
 				break
-		break
+	# Give the actual High Falls feature priority over the similarly named
+	# game district when both would appear in the detailed lens.
+	if band==Carto.Zoom.DETAIL:
+		for feature: Array in _landmarks:
+			var name := str(feature[2])
+			if name=="High Falls" or name=="Pont de Rennes":
+				_paint_place_label(feature,bounds,taken,font,WATER_LABEL)
 	if band<=Carto.Zoom.CITY:
 		for district: Array in _districts:
 			if (taken.size()-reserved)>=capacity/2:
@@ -495,23 +637,11 @@ func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 			_label_if_clear(font,str(district[2]),_to_view(district[0]),bounds,taken,14,ZONE)
 	if band==Carto.Zoom.DETAIL:
 		for landmark: Array in _landmarks:
-			if str(landmark[2])=="Lake Ontario":
+			if str(landmark[2]) in ["Lake Ontario","Genesee River","High Falls","Pont de Rennes"]:
 				continue
-			var point := _to_view(landmark[0])
 			if (taken.size()-reserved)>=capacity-8:
 				break
-			var count := taken.size()
-			_label_if_clear(font,str(landmark[2]),point+Vector2(0,-6),bounds,taken,12,PLACE_INK)
-			if taken.size()>count:
-				draw_circle(point,2.75,PLACE_INK)
-	# One label per name; rank first, then stable distance/name tie-break.
-	var lens := _center
-	candidates.sort_custom(func(a: Array,b: Array) -> bool:
-		if a[2] != b[2]:
-			return a[2] > b[2]
-		var pa: float = lens.distance_squared_to(a[0])
-		var pb: float = lens.distance_squared_to(b[0])
-		return str(a[1])<str(b[1]) if is_equal_approx(pa,pb) else pa<pb)
+			_paint_place_label(landmark,bounds,taken,font,PLACE_INK)
 	for entry: Array in candidates:
 		if taken.size()-reserved>=capacity:
 			break
@@ -521,6 +651,14 @@ func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 		_label_if_clear(font,str(entry[1]),_to_view(entry[0]),bounds,taken,12 if rank<=Carto.Road.CONNECTOR else 14,ink)
 		if taken.size()>count:
 			_label_roads[entry[1]] = rank
+
+
+func _paint_place_label(landmark: Array, bounds: Rect2, taken: Array[Rect2], font: Font, ink: Color) -> void:
+	var point := _to_view(landmark[0])
+	var count := taken.size()
+	_label_if_clear(font,str(landmark[2]),point+Vector2(0,-6),bounds,taken,12,ink)
+	if taken.size()>count:
+		draw_circle(point,2.75,ink)
 
 
 func _label_if_clear(font: Font, title: String, pt: Vector2, bounds: Rect2, taken: Array[Rect2], text_size: int, color: Color) -> void:

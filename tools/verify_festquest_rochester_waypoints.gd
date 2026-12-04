@@ -58,11 +58,13 @@ func _exercise() -> void:
 		and nav.waypoint_position() == chosen)
 	_click(view, at, Vector2(30,40),MOUSE_BUTTON_MIDDLE)
 	_check("middle pan and mouse-wheel zoom retain the waypoint", nav.waypoint_position() == chosen)
-	var scale: float = view._meters_per_pixel
-	_send_wheel(MOUSE_BUTTON_WHEEL_UP,view.get_global_rect().get_center())
-	await tree.process_frame
-	_check("zoom still changes the view lens without choosing a waypoint", view._meters_per_pixel < scale and nav.waypoint_position() == chosen)
+	await _check_pointer_camera(nav,chosen)
+	if OS.get_environment("FQ_ROCHESTER_CAPTURE")=="1":
+		await _capture_smooth_map_wheel(view)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,view.size*0.5,1.0)
 	await _key(KEY_M)
+	_check("closing the map cancels pending camera frames and leaves the minimap unchanged",
+		not view.is_processing() and not nav._minimap.is_processing())
 	_check("minimap preserves the waypoint without inventing a drivable distance when there is no route",
 		nav._minimap.visible and nav._minimap._waypoint == chosen
 		and (not nav._minimap._route.is_empty() or nav._minimap._waypoint_distance.is_empty()))
@@ -248,6 +250,123 @@ func _capture_waypoint(name: String) -> void:
 	_check("rendered production " + name + " at " + str(view.get_size()), view.save_png(path) == OK)
 
 
+func _check_pointer_camera(nav: CanvasLayer, chosen: Vector2) -> void:
+	var view: Control = nav._map_view
+	var initial: float = view._meters_per_pixel
+	var center: Vector2 = view._center
+	var anchor: Vector2 = view.size*0.5+Vector2(-186,-76)
+	var geographic: Vector2 = view._to_world(anchor)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,anchor,0.25)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,anchor,0.25)
+	var target := initial*pow(View.ZOOM_STEP,-0.5)
+	_check("fractional wheel pulses accumulate without jumping the rendered camera immediately",
+		view.is_processing() and is_equal_approx(view._meters_per_pixel,initial)
+		and is_equal_approx(view._wheel_goal,target))
+	view._process(1.0/60.0)
+	_check("wheel easing progresses continuously and holds the world point under an off-center pointer",
+		view._meters_per_pixel<initial and view._meters_per_pixel>target
+		and view._to_world(anchor).distance_to(geographic)<0.01)
+	_settle_camera(view)
+	_check("wheel settles at the exact requested scale, with no idle processing or waypoint changes",
+		not view.is_processing() and is_equal_approx(view._meters_per_pixel,target)
+		and view._to_world(anchor).distance_to(geographic)<0.01 and nav.waypoint_position()==chosen)
+
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,anchor,1.0)
+	view._process(1.0/60.0)
+	var grabbed: Vector2 = view._to_world(anchor)
+	var visible_scale: float = view._meters_per_pixel
+	_click(view,anchor,Vector2(21,14))
+	_check("drag grabs the current rendered map rather than the unseen zoom target",
+		not view.is_processing() and view._meters_per_pixel==visible_scale
+		and view._to_world(anchor+Vector2(21,14)).distance_to(grabbed)<0.01
+		and nav.waypoint_position()==chosen)
+
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_DOWN,anchor,1.0)
+	view._process(1.0/60.0)
+	var intended: Vector2 = view._to_world(anchor)
+	_click(view,anchor)
+	_check("a click during a pending wheel gesture uses the visible map transform exactly",
+		not view.is_processing() and nav.waypoint_position().distance_to(intended)<0.01)
+	nav.set_waypoint(chosen)
+	view.center_on(center)
+	view.zoom_at(log(initial/view._meters_per_pixel)/log(View.ZOOM_STEP),view.size*0.5)
+	view.center_on(center)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var prior_rebuilds: int = view._road_batch_rebuilds
+	for i in range(5):
+		_click(view,anchor,Vector2(9,-9) if i%2==0 else Vector2(-9,9))
+		await get_tree().process_frame
+	_check("sub-tile mouse drags reuse the base road batches instead of allocating projected geometry",
+		view._road_batch_rebuilds==prior_rebuilds)
+	view.center_on(center)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_DOWN,anchor,1.0)
+	view.focus_on(center,Nav.PORT_VIEW_SPAN_M)
+	_check("named focus cancels a pending wheel gesture and immediately uses the requested street lens",
+		not view.is_processing() and view._center.distance_to(center)<0.01
+		and Carto.zoom_band(view._meters_per_pixel,view.size)==Carto.Zoom.DETAIL)
+	view.zoom_at(log(initial/view._meters_per_pixel)/log(View.ZOOM_STEP),view.size*0.5)
+	view.center_on(center)
+
+
+func _capture_smooth_map_wheel(view: Control) -> void:
+	var scale: float = view._meters_per_pixel
+	var center: Vector2 = view._center
+	var location: Vector2 = view.size*0.5+Vector2(170,-22)
+	var world: Vector2 = view._to_world(location)
+	var target := scale/View.ZOOM_STEP
+	var start: Image = get_viewport().get_texture().get_image()
+	var intermediate: Image
+	var real_frames := 0
+	var farthest := 0.0
+	var last_scale := scale
+	var timely := true
+	var begin := Time.get_ticks_usec()
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,location,1.0)
+	for frame in range(80):
+		await RenderingServer.frame_post_draw
+		var next: float = view._meters_per_pixel
+		if next<last_scale-0.00005 and absf(next-target)>0.00005:
+			real_frames+=1
+		timely=timely and next<=last_scale+0.00005 and next>=target-0.00005
+		farthest=maxf(farthest,view._to_world(location).distance_to(world))
+		if intermediate==null and next < lerpf(scale,target,0.30) and next > lerpf(scale,target,0.88):
+			intermediate=get_viewport().get_texture().get_image()
+		last_scale=next
+		if not view.is_processing():
+			break
+	var elapsed := float(Time.get_ticks_usec()-begin)/1000.0
+	_check("native wheel draws %d intermediate frames in %.0f ms with %.4fm max cursor drift" %
+		[real_frames,elapsed,farthest],real_frames>=3 and timely and farthest<0.02 and absf(last_scale-target)<0.0001)
+	var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	var end: Image = get_viewport().get_texture().get_image()
+	_check("saved native start, intermediate and settled map frames from the real animation loop",
+		intermediate!=null and start.save_png(root+"/map-ease-start.png")==OK
+		and intermediate.save_png(root+"/map-ease-mid.png")==OK
+		and end.save_png(root+"/map-ease-end.png")==OK)
+	view.zoom_at(log(scale/view._meters_per_pixel)/log(View.ZOOM_STEP),view.size*0.5)
+	view.center_on(center)
+
+
+func _settle_camera(view: Control) -> void:
+	for i in range(36):
+		if not view.is_processing():
+			break
+		view._process(1.0/60.0)
+
+
+func _push_map_wheel(direction: MouseButton, point: Vector2, factor: float) -> void:
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index=direction
+	wheel.pressed=true
+	wheel.position=point
+	wheel.global_position=point
+	wheel.factor=factor
+	var viewport := get_viewport()
+	viewport.notify_mouse_entered()
+	viewport.push_input(wheel,true)
+
+
 func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 	var view: Control = nav._map_view
 	var original: float = view._meters_per_pixel
@@ -270,6 +389,16 @@ func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 		_check("Lake Ontario remains named at metro zoom when its shoreline is present",
 			view._visible_labels.has("Lake Ontario"))
 	await _capture_waypoint("map-metro-hierarchy")
+	for feature: Array in view._landmarks:
+		if str(feature[2]) != "Genesee River":
+			continue
+		view.focus_on(feature[0],7200.0)
+		for i in range(3):
+			await get_tree().process_frame
+		_check("Genesee River is named in the city lens when the river map is installed",
+			view._drawn_mode==Carto.Zoom.CITY and view._visible_labels.has("Genesee River"))
+		await _capture_waypoint("map-genesee-city")
+		break
 	if nav._waterfront_spot.is_finite():
 		_pick_playtest(nav,"Port & Waterfront")
 		await get_tree().process_frame
@@ -278,6 +407,15 @@ func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
 			nav.waypoint_position()==nav._waterfront_spot and view._center==nav._waterfront_spot
 			and view._drawn_mode==Carto.Zoom.DETAIL and not nav._fast_travel_button.visible)
 		await _capture_waypoint("map-port-waterfront-detail")
+		_pick_playtest(nav,Nav.SOUTH_BROAD_LABEL)
+	if nav._high_falls_spot.is_finite():
+		_pick_playtest(nav,"High Falls / Pont de Rennes")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_check("High Falls Playtest opens the nearby street-detail vista with the west-bank waypoint",
+			nav.waypoint_position()==nav._high_falls_spot and view._center==nav._high_falls_spot
+			and view._drawn_mode==Carto.Zoom.DETAIL and not nav._fast_travel_button.visible)
+		await _capture_waypoint("map-high-falls-pont-detail")
 		_pick_playtest(nav,Nav.SOUTH_BROAD_LABEL)
 	view.zoom_at(-20.0,view.size*0.5)
 	view.center_on(Nav.SOUTH_BROAD_PAINT_PILOT)
@@ -350,9 +488,15 @@ func _check_waterfront_math(nav: CanvasLayer) -> void:
 	var view: Control = nav._map_view
 	var shapes := View.prepare_water([PackedVector2Array([
 		Vector2(-20,-20),Vector2(200,-20),Vector2(200,200),Vector2(-20,200)]),
-		PackedVector2Array([Vector2.ZERO,Vector2.ONE])])
-	_check("water uses a single reusable triangulated mesh and discards invalid shapes",
-		shapes.size()==1 and shapes[0][0].get_surface_count()==1 and shapes[0][1].size==Vector2(220,220))
+		PackedVector2Array([Vector2.ZERO,Vector2.ONE]),
+		{"triangles":PackedVector2Array([Vector2.ZERO,Vector2(8,0),Vector2(8,6),
+			Vector2(2,12),Vector2(8,12),Vector2(8,20)])},
+		{"triangles":PackedVector2Array([Vector2.ZERO,Vector2.ONE,Vector2(0,2),Vector2(2,0)])}
+	])
+	_check("water uses reusable meshes per valid polygon and per pretriangulated river chunk",
+		shapes.size()==2 and shapes[0][0].get_surface_count()==1 and shapes[0][1].size==Vector2(220,220)
+		and shapes[1][0].get_surface_count()==1 and shapes[1][1].size==Vector2(8,20)
+		and (shapes[1][0].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]).size()==6)
 	var bounds: Rect2 = view._world_bounds
 	var center: Vector2 = view._center
 	var previous: float = view._meters_per_pixel
@@ -363,6 +507,12 @@ func _check_waterfront_math(nav: CanvasLayer) -> void:
 	var shown := Rect2(view._center-extent,extent*2.0)
 	_check("fit covers both the northern lake extent and southern city without symmetric clipping",
 		shown.encloses(test_bounds) and view._center.is_equal_approx(test_bounds.get_center()))
+	view.focus_on(test_bounds.position,1800.0)
+	var corner := Vector2(5,5)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_DOWN,corner,1.0)
+	_settle_camera(view)
+	_check("eased zoom out holds the asymmetric north and west map clamps without overshoot",
+		view._to_world(Vector2.ZERO).distance_to(test_bounds.position)<0.01 and not view.is_processing())
 	view.set_world_bounds(bounds)
 	var current: float = view._meters_per_pixel
 	view.zoom_at(log(previous/current)/log(1.3),view.size*0.5)
@@ -406,7 +556,7 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 	var selected: Vector2 = nav.waypoint_position()
 	await _click_ui(nav._playtest_button.get_global_rect().get_center())
 	await get_tree().process_frame
-	var expected_pilots := 4 if not nav._waterfront_spot.is_finite() else 5
+	var expected_pilots := 4+int(nav._waterfront_spot.is_finite())+int(nav._high_falls_spot.is_finite())
 	_check("compact Playtest keeps all available locations above the footer",
 		nav._playtest_menu.visible and nav._playtest_choices.get_child_count()==expected_pilots
 		and viewport.encloses(nav._playtest_menu.get_global_rect())

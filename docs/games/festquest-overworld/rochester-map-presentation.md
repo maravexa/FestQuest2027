@@ -5,7 +5,11 @@ selection use the cartography layer underneath translucent status chips and
 floating button groups. These overlays do not take height away from the map.
 Status and help do not intercept map input. Close with **M**, **Esc**, or the
 Close button. Use the on-screen **+ / −** controls or the scroll wheel to zoom;
-drag to pan and click/tap to choose a waypoint. **Playtest** opens a compact selector with the four existing named markers;
+Mouse-wheel and trackpad wheel pulses ease around the pointer, keeping its
+world location fixed unless the camera reaches the map edge. Dragging
+grabs the displayed map directly, with no inertial coast or waypoint placed
+on release. A click or named shortcut cancels pending wheel motion. Click/tap
+to choose a waypoint. **Playtest** opens a compact selector with the four existing named markers;
 **Clear Waypoint** is shown only when a waypoint exists, and **Fast Travel**
 is for Dev on-foot relocation. The selector closes on Escape or an outside
 press without replacing the selected destination. **Center on me** restores
@@ -51,9 +55,14 @@ The optional Lake Ontario extension uses separately supplied surveyed water
 and pier shapes and game POIs. Both maps share pre-triangulated water geometry;
 the world map fits the envelope of the city and optional north extension. The
 **Port & Waterfront** Playtest choice marks a land point and opens at street
-scale when the extension is installed; not all terrain or authored locations can be routed to.
+scale when the extension is installed. **High Falls / Pont de Rennes** opens
+the west-bank street-detail map when the river viewport fixture is available.
+Not all terrain or authored locations can be routed to.
 
 The progressive scale and feature ranking follow
 [MapLibre's layer and label guidance](https://maplibre.org/maplibre-style-spec/layers/);
-no external tile provider or client is used. Water batching uses
+no external tile provider or client is used. Road and traffic draw batches
+store world coordinates, reuse a one-tile margin through small camera moves,
+and apply a shared view transform rather than reprojecting every line vertex.
+Water batching uses
 [Godot CanvasItem meshes](https://docs.godotengine.org/en/stable/classes/class_canvasitem.html).

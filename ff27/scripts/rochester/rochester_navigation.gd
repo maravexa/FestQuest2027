@@ -5,6 +5,7 @@ const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 const Carto = preload("res://ff27/scripts/rochester/rochester_cartography.gd")
 const TRAFFIC_REFRESH_SEC := 0.5
 const PORT_VIEW_SPAN_M := 2200.0
+const HIGH_FALLS_VIEW_SPAN_M := 1560.0
 const RouteProgress = preload("res://ff27/scripts/rochester/rochester_route_progress.gd")
 const REROUTE_DELAY_MS := 750
 const ROUTE_RETRY_AFTER_M := 22.0
@@ -36,6 +37,8 @@ var _map_landmarks := []
 var _waterfront_landmarks := []
 var _waterfront_spot := Vector2.INF
 var _waterfront_button: Button
+var _high_falls_spot := Vector2.INF
+var _high_falls_button: Button
 var _playtest_button: Button
 var _playtest_menu: PanelContainer
 var _playtest_choices: VBoxContainer
@@ -237,6 +240,22 @@ func _choose_waterfront() -> void:
 	if _waterfront_spot.is_finite() and _open and not _travel_busy:
 		if set_waypoint(_waterfront_spot,"Port & Waterfront"):
 			_map_view.focus_on(_waterfront_spot,PORT_VIEW_SPAN_M)
+
+
+func set_high_falls_view(point: Vector2) -> void:
+	_high_falls_spot = point
+	if point.is_finite() and not is_instance_valid(_high_falls_button):
+		_high_falls_button = _map_button("High Falls / Pont de Rennes","Mark the High Falls view from the accessible west bank.",
+			_pick_playtest.bind(_choose_high_falls_view),44.0)
+		_playtest_choices.add_child(_high_falls_button)
+	if is_instance_valid(_high_falls_button):
+		_high_falls_button.visible = point.is_finite()
+
+
+func _choose_high_falls_view() -> void:
+	if _high_falls_spot.is_finite() and _open and not _travel_busy:
+		if set_waypoint(_high_falls_spot,"High Falls / Pont de Rennes"):
+			_map_view.focus_on(_high_falls_spot,HIGH_FALLS_VIEW_SPAN_M)
 
 
 func _make_traffic_key() -> PanelContainer:
@@ -747,5 +766,5 @@ func _input(event: InputEvent) -> void:
 		# Claim wheel here, before any GUI bubbling or the suspended drive camera.
 		var rect := _map_view.get_global_rect()
 		var anchor: Vector2 = event.position-rect.position if rect.has_point(event.position) else rect.size*0.5
-		_map_view.zoom_at(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0,anchor)
+		_map_view.wheel_zoom_at(-1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0,event.factor,anchor)
 		get_viewport().set_input_as_handled()
