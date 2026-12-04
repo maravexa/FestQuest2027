@@ -1,0 +1,99 @@
+# Rochester bridge framing from road geometry
+
+## Evidence and scope
+
+The game differentiates the *existence and class* of an inventory bridge
+from the *look and coordinates* of the generated framing.
+
+The [NYSDOT Structures feature service](https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0)
+provides BIN, facility carried, feature crossed, structure and material
+class, bridge length and reported span count. These are not as-built
+cross-sections, measured pier coordinates, bearings, clearance, or a model
+of structural behavior. See [NYSDOT's inventory definitions](https://www.dot.ny.gov/bridgedata).
+The December 4, 2026 bounded EPSG:26918 pull returned 397 point records in
+the area of the shipped base and northern map extensions. The bake only
+binds a compatible carried route or identifiable street name, a nearby
+road segment, and same-grade/heading-compatible continuation at exact
+known ports. It does not bind on nearest geometry alone, map location
+alone, or assume the lower crossed road is the carrier. The generated
+pack identifies the canonical public snapshot SHA‑256 and adds 132 candidate
+BINs on 562 exact fragments. No runtime GIS access is needed.
+
+Seven occupied or reviewed bespoke inventory assets keep their existing
+structure path. Of the remaining exclusions at bind time, 106 didn't
+match an eligible road, 74 were non-road or ambiguously identified ramps,
+73 were culverts or specialty families outside this build, and five were
+outside its dimensional guards. Rail bridges aren't a source of road
+deck geometry. Arch, truss, movable and exceptional spans need separate
+visual templates and surveyed controls; existing Broad/South corridor,
+Veterans, Fairport and Boxart support geometry is not replaced.
+
+## Geometry and guardrails
+
+- Every compiled section attaches to the same cross-sections the road
+  drew, including grade, crown and width. Standard families are a slab
+  underside, repeated stringers/plate-like beams, and an enclosed box
+  girder. Near bearings use tapered piers, crossheads or split concrete
+  abutment wings instead of new road surfaces. Their locations are fitted
+  approximations from an inventory span count, never surveyed centers.
+- A section outside the BIN atlas uses a distinct grade-crossing
+  evidence label only when the mapped level and a separated, materially
+  lower crossing agree with a real opening in the current terrain.
+  A high terrain sample, an unrecognized inventory code, and a nonzero
+  GIS level alone cannot place a support. This also modestly covers
+  unnamed branches when their real game geometry demonstrates clearance.
+- The lowest modeled understructure leaves at least 4.80 m above an
+  identified lower driveable envelope when it is placed. This is an
+  in-game check, **not** the real clearance of the named bridge. A lane
+  or an unresolved tight underpass wins over decoration: shallow
+  framing gets reduced or omitted, and original road collision is
+  unchanged. Piers and split foundations check a padded footprint
+  against nearby routes and their edge/sidewalk margins; at unknown
+  crossings, no midspan supports are invented over a named water or
+  railroad corridor. Xena's runtime checks against actual near-ground
+  triangles, including the Genesee, north waterfront and pilot water
+  extents supplied by the map. Unknown side paths, water channels, and
+  reach edges still require better input data or author review.
+- Bearings belong to one 256 m world tile and disappear with it. A
+  compiled tile reuses its already-drawn deck segments, consults a
+  bounded local neighbor index, and batches its visual framing into
+  one unshadowed mesh. Its separate support-only static body is batched
+  and does not double the road collider. The generation checks production
+  streaming budget between road rows; no draw calls per beam or pier and
+  no new active lighting pass.
+
+This is a network-wide pass, not a catalog of every Rochester bridge or
+asset. A tall gap, low road, shallow DEM, missing carrier route, or
+historically distinctive structure may still require an authored deck,
+a better terrain tile, exact crest/bearing evidence, or a custom asset.
+A future road-authoring option can use these same framing families by
+choosing the desired bridge type and span/seat controls explicitly; no
+new editor UI is added by this pass.
+
+## Verified Xena results
+
+The December 4 deterministic test used the frozen road files, real
+vertical alignment, and the same triangulated ground heights as rendering.
+It accepted **121 BINs** (3.480 km along directional sections), plus
+**0.241 km** of separately labeled grade-crossing framing. The generator
+placed 29 interior pier bents and 141 abutment stations in 92 tiles,
+covering 332 grounded individual feet. A pair of directional structures
+can both appear in distance totals. Twelve sampled cross-tile attachments
+had zero height difference at their pavement reference. The minimum
+protected lower-road envelope at accepted crossing structures was
+4.80 m. Both synthetic wet and lower-lane-overlap cases preserved the
+beams while suppressing the blocked support; the live physics fixture
+found a solid support without a second road collider.
+
+Planning across the candidate tiles measured 3.8 ms p50 / 19.0 ms p95
+aggregated CPU time per tile while other Xena work was active. This
+excludes mesh submission and is not a frame interval; the actual game
+checks its budget between road rows.
+
+## Reproduce
+
+```sh
+python3 -B tools/bake_rochester_bridge_framing.py --inventory /tmp/rochester-bridges.json --fetch
+python3 -B tools/bake_rochester_bridge_framing.py --inventory /tmp/rochester-bridges.json --check
+godot --headless --path . res://tools/verify_rochester_bridge_framing.tscn
+```

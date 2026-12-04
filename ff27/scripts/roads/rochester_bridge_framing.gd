@@ -1,0 +1,406 @@
+## Fitted bridge understructure for the live road network. Never moves or replaces pavement.
+extends RefCounted
+
+const Catalog = preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
+const MeshKit = preload("res://ff27/scripts/roads/rochester_bridge_frame_mesh.gd")
+const TILE := 256.0
+const BUCKET := 32.0
+const CLEARANCE := 4.80 # Conservative game envelope, not a measured vehicle clearance.
+const MIN_GAP := 1.45
+const MAX_SUPPORT := 28.0
+const RESERVED := [
+	["S-104",Vector2(-491.0,-4431.6),161.0],
+	["I-490",Vector2(8477.0,4931.0),39.0],
+	["Lake Avenue",Vector2(-857.15,-8257.58),17.0],
+]
+
+var _material:StandardMaterial3D
+
+
+static func needs_sections(row:Array)->bool:
+	if row.size()<10 or str(row[7]).is_empty() or str(row[7]) in ["Walkway","El Camino Trail","Parking Lot"]:
+		return false
+	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9]))
+
+
+func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable())->Dictionary:
+	if sections.is_empty():
+		return {}
+	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick)
+	if not is_instance_valid(root) or (plan.beams.is_empty() and plan.supports.is_empty()):
+		return {}
+	if _material==null:
+		_material=MeshKit.material()
+	return MeshKit.mount(root,origin,plan,_material)
+
+
+static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable())->Dictionary:
+	var ready:Dictionary = sections.duplicate()
+	var index:=_blockers(origin,sections,roads)
+	var beams:Array=[]
+	var supports:Array=[]
+	var inventory_ids:Dictionary={}
+	var evidence_counts:Dictionary={}
+	var denied:Dictionary={}
+	var occupied:Dictionary={}
+	for row:Array in sections:
+		if tick.is_valid():
+			await tick.call()
+		var frames:Array=sections[row]
+		if frames.size()<2:
+			continue
+		var a:=Vector2(row[0],row[1])
+		var b:=Vector2(row[2],row[3])
+		var along:=a.direction_to(b)
+		var profile:=_catalog(row)
+		var run:=_stations(row,frames,profile)
+		for i in range(1,run.size()):
+			var lo:Dictionary=run[i-1]
+			var hi:Dictionary=run[i]
+			var t:float=(lo.t+hi.t)*.5
+			var live:=_frame_between(lo,hi,.5,t)
+			var center:=_xz(live.mid)
+			if _reserved(row,center) or (owned.is_valid() and bool(owned.call(center,row))):
+				_stat(denied,"bespoke")
+				continue
+			var span:=_source_at(profile,t)
+			var bin_:=str(span[4]) if not span.is_empty() else ""
+			var datum:Array=Catalog.STRUCTURES.get(bin_,[])
+			var explicit:=not datum.is_empty()
+			if not explicit and float(live.level)<0.60:
+				continue
+			var pivot:Vector3=live.mid
+			var grade_floor=maxf(float(ground.call(center)),minf(float(ground.call(_xz(live.left).lerp(center,.12))),
+				float(ground.call(_xz(live.right).lerp(center,.12)))))
+			var width:=_xz(live.left).distance_to(_xz(live.right))
+			if not is_finite(grade_floor) or pivot.y-grade_floor<MIN_GAP:
+				_stat(denied,"no_open_void")
+				continue
+			var envelope:=width*.5+1.2
+			var lower:=_lower_road(center,lo,hi,row,index,sampler,ready,ground,envelope,pivot.y)
+			if not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):
+				_stat(denied,"only_relative_level")
+				continue
+			var family:=int(datum[2]) if explicit else (1 if width>8.0 else 0)
+			var soffit_depth:=MeshKit.depth(family)
+			var worst:=minf(_foot(lo),_foot(hi))
+			if lower.found:
+				soffit_depth=minf(soffit_depth,worst-float(lower.y)-CLEARANCE)
+			if soffit_depth<.23:
+				_stat(denied,"low_road_clearance")
+				continue
+			var id:=bin_ if explicit else ""
+			if explicit:
+				inventory_ids[id]=true
+			var credit:="inventory" if explicit else "grade_crossing"
+			_stat(evidence_counts,credit)
+			beams.append({"a":lo,"b":hi,"depth":soffit_depth,"family":family,"metal":bool(datum[5]) if explicit else false,
+				"id":id,"lower_y":lower.y,"worst":worst,"evidence":credit,"row":row})
+			var targets:=_bearing_stations(span,datum,lo,hi)
+			var forbid_mid:=explicit and _crossing_no_pier(str(datum[1]))
+			for site:Array in targets:
+				var u:float=site[0]
+				var base:=_frame_between(lo,hi,u,lerpf(lo.t,hi.t,u))
+				var point:=_xz(base.mid)
+				# Exactly one tile owns the bearing even when its nominal
+				# station is on the boundary of two source fragments.
+				if _tile(point)!=_tile(origin+Vector2.ONE*.5):
+					continue
+				var mark:=Vector2i(roundi(point.x*2.0),roundi(point.y*2.0))
+				if occupied.has(mark):
+					continue
+				var abut:bool=site[1]
+				if not abut and forbid_mid:
+					_stat(denied,"water_or_rail_midspan")
+					continue
+				var result:=_bearing(base,row,along,width,soffit_depth,abut,index,sampler,ready,ground,wet,lower)
+				if result.is_empty():
+					_stat(denied,"blocked_bearing")
+					continue
+				result["id"]=id
+				result["evidence"]=credit
+				occupied[mark]=true
+				supports.append(result)
+	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied}
+
+
+static func _catalog(row:Array)->Array:
+	for bound:Array in Catalog.ROWS.get(str(row[9]),[]):
+		if row[7]!=bound[6] or row[8]!=bound[7]:
+			continue
+		var match_:=true
+		for i in 6:
+			if absf(float(row[i])-float(bound[i]))>0.0007:
+				match_=false
+				break
+		if match_:
+			return bound[8]
+	return []
+
+
+static func _source_at(rows:Array,t:float)->Array:
+	for band:Array in rows:
+		if t>float(band[0])-.00001 and t<float(band[1])+.00001:
+			return band
+	return []
+
+
+static func _reserved(row:Array,p:Vector2)->bool:
+	for item:Array in RESERVED:
+		if row[7]==item[0] and p.distance_squared_to(item[1])<pow(float(item[2]),2):
+			return true
+	return false
+
+
+static func _stations(row:Array,sections:Array,profile:Array)->Array:
+	var a:=Vector2(row[0],row[1])
+	var d:=Vector2(row[2],row[3])-a
+	var denom:=d.length_squared()
+	if denom<0.0001:
+		return []
+	var seq:Array=[]
+	for f:Dictionary in sections:
+		var lane:Dictionary=f.get("lane_meta",{})
+		var t:=float(lane.get("inventory_station",clampf((_xz(f.mid)-a).dot(d)/denom,0.0,1.0)))
+		seq.append({"t":t,"mid":f.mid,"left":f.left,"right":f.right,"level":f.level,"station":f.station})
+	if profile.is_empty():
+		return seq
+	var needed:Array[float]=[]
+	var eps:=0.000005
+	for band:Array in profile:
+		for t:float in [band[0],band[1]]:
+			if t>float(seq[0].t)+eps and t<float(seq[-1].t)-eps:
+				needed.append(t)
+	if needed.is_empty():
+		return seq
+	for i in range(1,seq.size()):
+		var la:Dictionary=seq[i-1]
+		var lb:Dictionary=seq[i]
+		var k:=float(la.t)
+		var l:=float(lb.t)
+		for t:float in needed:
+			if t>k+eps and t<l-eps:
+				seq.append(_frame_between(la,lb,(t-k)/(l-k),t))
+	seq.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return float(a.t)<float(b.t))
+	var out:Array=[]
+	for frame:Dictionary in seq:
+		if out.is_empty() or float(frame.t)-float(out[-1].t)>eps:
+			out.append(frame)
+	return out
+
+
+static func _frame_between(a:Dictionary,b:Dictionary,t:float,dist:float)->Dictionary:
+	return {"t":dist,"mid":Vector3(a.mid).lerp(b.mid,t),
+		"left":Vector3(a.left).lerp(b.left,t),"right":Vector3(a.right).lerp(b.right,t),
+		"level":lerpf(a.level,b.level,t),"station":lerpf(a.station,b.station,t)}
+
+
+static func _bearing_stations(span:Array,datum:Array,a:Dictionary,b:Dictionary)->Array:
+	var out:Array=[]
+	if not datum.is_empty():
+		var t0:float=span[0];var t1:float=span[1]
+		var s0:=lerpf(span[2],span[3],clampf((float(a.t)-t0)/maxf(.000001,t1-t0),0,1))
+		var s1:=lerpf(span[2],span[3],clampf((float(b.t)-t0)/maxf(.000001,t1-t0),0,1))
+		var length:=float(datum[4])
+		var n:=int(datum[3])
+		for i in range(n+1):
+			var fraction:=float(i)/n
+			if i==0: fraction=minf(.11,2.4/length)
+			if i==n: fraction=1.0-minf(.11,2.4/length)
+			var station:float=(fraction-.5)*length
+			if station>=minf(s0,s1) and station<maxf(s0,s1):
+				out.append([clampf((station-s0)/(s1-s0),0.0,1.0),i==0 or i==n])
+	else:
+		var s0:=float(a.station)
+		var s1:=float(b.station)
+		if absf(s1-s0)<.001:
+			return out
+		# Phase is keyed from the same continuous road station as existing
+		# paint. The fallback never invents supports at tile boundaries.
+		var station:=roundf((s0+s1)*.5/33.0)*33.0
+		if station>=minf(s0,s1) and station<maxf(s0,s1):
+			out.append([(station-s0)/(s1-s0),false])
+	return out
+
+
+static func _bearing(frame:Dictionary,row:Array,along:Vector2,width:float,drop:float,abut:bool,
+		index:Dictionary,sampler:Callable,cache:Dictionary,ground:Callable,wet:Callable,lower:Dictionary)->Dictionary:
+	var mid:Vector3=frame.mid
+	var lateral:=_xz(frame.left).direction_to(_xz(frame.right))
+	var footing_top:=_foot(frame)-drop
+	var width_cap:=clampf(width*.86,2.2,29.0)
+	var seat_len:=1.45 if abut else 1.22
+	var foot_radius:=clampf(width*.055,.48,.85)
+	var support_pts:Array=[]
+	var options:Array=[0.0] if width<7.0 else [-.275,.275,0.0]
+	if abut:
+		options=[-.31,.31]
+	for f:float in options:
+		var p:=_xz(mid)+lateral*(width*f)
+		var stopped:=false
+		var bottom:=float(ground.call(p))
+		var x:=lateral*foot_radius
+		var z:=along*seat_len*.66
+		for offset:Vector2 in [Vector2.ZERO,x,-x,z,-z,x+z,x-z,-x+z,-x-z]:
+			var at:=p+offset
+			if wet.is_valid() and bool(wet.call(at)):
+				stopped=true
+				break
+			if _support_strikes(at,row,index,sampler,cache,foot_radius,footing_top):
+				stopped=true
+				break
+			bottom=minf(bottom,float(ground.call(at)))
+		var rise:=footing_top-bottom
+		if stopped or not is_finite(bottom) or rise<.48 or rise>MAX_SUPPORT:
+			continue
+		support_pts.append([p,bottom-.28,foot_radius])
+		if not abut and (width<7.0 or support_pts.size()>=2):
+			break
+	# Preserve whole spans as traversable, and never create a wide
+	# unsupported crossbeam on one wing of a blocked/missing footing.
+	if support_pts.is_empty():
+		return {}
+	# A transverse crosshead can reach across an open lane even when the
+	# actual feet do not. Don't extend it into the protected vertical envelope.
+	if not abut and bool(lower.found) and footing_top-0.42-float(lower.y)<CLEARANCE:
+		var ordered:Array[float]=[]
+		for foot:Array in support_pts: ordered.append((Vector2(foot[0])-_xz(mid)).dot(lateral))
+		var lo:float=float(ordered.min())-.7
+		var hi:float=float(ordered.max())+.7
+		var n:=maxi(2,ceili((hi-lo)/.8))
+		for i in range(n+1):
+			var q:=_xz(mid)+lateral*lerpf(lo,hi,float(i)/n)
+			if _support_strikes(q,row,index,sampler,cache,seat_len*.48,footing_top+.085):
+				return {}
+	return {"p":_xz(mid),"top":footing_top,"upstream":along,"side":lateral,"width":width_cap,"seat_len":seat_len,
+		"feet":support_pts,"abut":abut}
+
+
+static func _blockers(origin:Vector2,sections:Dictionary,roads:Dictionary)->Dictionary:
+	var found:Dictionary={}
+	for frames:Array in sections.values():
+		for f:Dictionary in frames:
+			var p:=_xz(f.mid)
+			# Keep support sites and crossing apertures during local streams.
+			var reach:=maxf(14.0,_xz(f.left).distance_to(_xz(f.right))*.5+3.3)
+			_allocate(found,p,reach)
+	var home:=_tile(origin+Vector2.ONE*.5)
+	for x in range(-1,2):
+		for y in range(-1,2):
+			for row:Array in roads.get("%d,%d"%[home.x+x,home.y+y],[]):
+				if row.size()<10:
+					continue
+				var a:=Vector2(row[0],row[1])
+				var b:=Vector2(row[2],row[3])
+				var d:=b-a
+				if d.length_squared()<.0025:
+					continue
+				var margin:=Vector2.ONE*(float(row[6])+3.0)
+				var start:=_cell(a.min(b)-margin)
+				var end:=_cell(a.max(b)+margin)
+				var packed:=[row,a,b,d,1.0/d.length_squared()]
+				for ix in range(start.x,end.x+1):
+					for iy in range(start.y,end.y+1):
+						var key:=Vector2i(ix,iy)
+						if found.has(key):
+							found[key].append(packed)
+	return found
+
+
+static func _allocate(cells:Dictionary,p:Vector2,radius:float)->void:
+	var start:=_cell(p-Vector2.ONE*radius)
+	var end:=_cell(p+Vector2.ONE*radius)
+	for i in range(start.x,end.x+1):
+		for j in range(start.y,end.y+1):
+			var key:=Vector2i(i,j)
+			if not cells.has(key):cells[key]=[]
+
+
+static func _section_at(row:Array,center:Vector2,cache:Dictionary,sampler:Callable)->Dictionary:
+	if not cache.has(row):
+		cache[row]=sampler.call(row,{})
+	var frames:Array=cache[row]
+	var best:=7.0*7.0
+	var out:Dictionary={}
+	for i in range(1,frames.size()):
+		var a:Dictionary=frames[i-1]
+		var b:Dictionary=frames[i]
+		var v:=_xz(b.mid)-_xz(a.mid)
+		if v.length_squared()<.00001:continue
+		var t:=clampf((center-_xz(a.mid)).dot(v)/v.length_squared(),0.0,1.0)
+		var p:=_xz(a.mid)+v*t
+		var d:=center.distance_squared_to(p)
+		if d<best:
+			best=d
+			out=_frame_between(a,b,t,0.0)
+	return out
+
+
+static func _lower_road(center:Vector2,a:Dictionary,b:Dictionary,row:Array,index:Dictionary,
+		sampler:Callable,cache:Dictionary,ground:Callable,radius:float,height:float)->Dictionary:
+	var result:Dictionary={"found":false,"y":-INF,"diff":0.0,"angle":0.0}
+	var direction:=_xz(a.mid).direction_to(_xz(b.mid))
+	for item:Array in index.get(_cell(center),[]):
+		var other:Array=item[0]
+		if row==other or str(row[9])==str(other[9]):
+			continue
+		var q:=Geometry2D.get_closest_point_to_segment(center,item[1],item[2])
+		if q.distance_to(center)>float(other[6])+radius:
+			continue
+		var cross:=_section_at(other,q,cache,sampler)
+		var y:=float(ground.call(q))+.3 if cross.is_empty() else float(cross.mid.y)
+		var diff:=height-y
+		if diff<.8:
+			continue
+		if y>float(result.y):
+			result={"found":true,"y":y,"diff":diff,"angle":absf(direction.dot(Vector2(item[3]).normalized()))}
+	return result
+
+
+static func _support_strikes(at:Vector2,row:Array,index:Dictionary,sampler:Callable,
+		cache:Dictionary,margin:float,top:float)->bool:
+	for item:Array in index.get(_cell(at),[]):
+		var other:Array=item[0]
+		if row==other or str(row[9])==str(other[9]):
+			continue
+		var q:=Geometry2D.get_closest_point_to_segment(at,item[1],item[2])
+		var gap:=float(other[6])+margin+1.5
+		if at.distance_to(q)>gap:
+			continue
+		var road:=_section_at(other,q,cache,sampler)
+		if road.is_empty():
+			return true # A trim/open crossroads occupies its whole uncertain mouth.
+		if float(road.mid.y)<top+.15:
+			var left:=_xz(road.left);var right:=_xz(road.right)
+			if at.distance_to(Geometry2D.get_closest_point_to_segment(at,left,right))<margin+1.5:
+				return true
+	return false
+
+
+static func _crossing_no_pier(label:String)->bool:
+	var u:=label.to_upper()
+	for word:String in ["WATER","RIVER","CREEK","CANAL","BROOK","POND"," CSX","CSX","RAIL"," R.R.","RR TRACK"]:
+		if u.contains(word):return true
+	return false
+
+
+static func _foot(f:Dictionary)->float:
+	return minf(f.left.y,f.right.y)-.24
+
+
+static func _stat(d:Dictionary,k:String)->void:
+	d[k]=int(d.get(k,0))+1
+
+
+static func _cell(p:Vector2)->Vector2i:
+	return Vector2i(floori(p.x/BUCKET),floori(p.y/BUCKET))
+
+
+static func _tile(p:Vector2)->Vector2i:
+	return Vector2i(floori(p.x/TILE),floori(p.y/TILE))
+
+
+static func _xz(p:Vector3)->Vector2:
+	return Vector2(p.x,p.z)
