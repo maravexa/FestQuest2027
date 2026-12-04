@@ -5,6 +5,8 @@ import struct
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
 PATH = Path(__file__).resolve().parents[1] / "ff27/assets/rochester_greenery"
 RECORDS = json.loads((PATH/"MANIFEST.json").read_text())
 
@@ -26,6 +28,30 @@ class RochesterGreenery(unittest.TestCase):
                 self.assertEqual(row["triangles"],sum(g["accessors"][p["indices"]]["count"]//3 for p in meshes))
                 self.assertLessEqual(row["triangles"],1000 if "-far" in row["file"] else 7000)
             self.assertLess(len(data),512*1024)
+
+    def test_runtime_atlases_have_eight_grounded_unique_silhouettes(self):
+        atlases=json.loads((PATH/"TREE_ATLASES.json").read_text())
+        self.assertEqual(len(atlases),2)
+        for row in atlases:
+            path=PATH/row["file"]
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),row["sha256"])
+            self.assertEqual(row["license"],"CC0-1.0")
+            self.assertEqual(row["azimuth_degrees"],list(range(0,360,45)))
+            im=Image.open(path).convert("RGBA")
+            self.assertEqual(im.size,(1536,768))
+            silhouettes=set()
+            for i in range(8):
+                x,y=(i%4)*384,(i//4)*384
+                a=im.crop((x,y,x+384,y+384)).getchannel("A")
+                silhouettes.add(hashlib.sha256(a.tobytes()).hexdigest())
+                left,top,right,bottom=a.getbbox()
+                self.assertGreater(left,2,"frame borders must not bleed into other views")
+                self.assertLess(right,382)
+                self.assertGreater(top,2)
+                self.assertGreater(bottom,364,"the tree trunk must reach the ground consistently")
+                self.assertLess(bottom,384)
+            self.assertEqual(len(silhouettes),8)
+            self.assertIn("mipmaps/generate=true",Path(str(path)+".import").read_text())
 
     def test_no_far_mesh_is_brighter_different_material(self):
         for tree in ("oak","pine"):

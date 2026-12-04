@@ -1,0 +1,46 @@
+[
+  {
+    "file": "roc-oak-atlas.webp",
+    "sha256": "236647b988b12e0aebcad93d017847adf7bb72daf497a0ee6112caf9900d8d06",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/oak-street-tree-detailed-leaves-a273fef9",
+    "upstream_sha256": "17e83e82b33a48e324cd3e479a89d0eee91046e6250e213fa326ceff587fad2e",
+    "license": "CC0-1.0",
+    "tile_px": 384,
+    "cells": [
+      4,
+      2
+    ],
+    "azimuth_degrees": [
+      0,
+      45,
+      90,
+      135,
+      180,
+      225,
+      270,
+      315
+    ]
+  },
+  {
+    "file": "roc-pine-atlas.webp",
+    "sha256": "b267a588ce125adb445c7c39cc65dd230d8dfb15ec91d50b41be3e794f0eb389",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/conifer-detailed-needles-ca8e7cef",
+    "upstream_sha256": "3a67ce28576482e471db28f979e684dae367bc9f84ee2c0dd334e8090c551f88",
+    "license": "CC0-1.0",
+    "tile_px": 384,
+    "cells": [
+      4,
+      2
+    ],
+    "azimuth_degrees": [
+      0,
+      45,
+      90,
+      135,
+      180,
+      225,
+      270,
+      315
+    ]
+  }
+]
