@@ -277,13 +277,14 @@ func _legacy_collision(map: Node3D) -> bool:
 		covered_tiles += 1
 		var body := cell.get_node_or_null("RochesterLegacyBuildingCollider") as StaticBody3D
 		var authored: Array = mi.get_meta("authored_blocks", [])
-		if body == null or authored.size() != body.get_child_count() or authored.size() > 36:
+		if body == null or authored.size() != body.get_child_count() or authored.size() > (60 if mi is MultiMeshInstance3D else 36):
 			return false
 		for i in authored.size():
 			var form: Transform3D = authored[i]
 			var shape := body.get_child(i) as CollisionShape3D
 			var size := form.basis.get_scale()
-			if not shape.position.is_equal_approx(form.origin) or not shape.shape.size.is_equal_approx(size):
+			if not shape.position.is_equal_approx(form.origin) or not shape.shape.size.is_equal_approx(size) \
+					or not shape.basis.is_equal_approx(form.basis.orthonormalized()):
 				return false
 			var p := mi.to_global(form.origin)
 			var poly := Buildings.corners(Vector2(p.x,p.z),Vector2(size.x,size.z),atan2(-form.basis.x.z,form.basis.x.x))

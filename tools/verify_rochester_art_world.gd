@@ -55,8 +55,9 @@ func _inspect(map:Node3D,player:CharacterBody3D,point:Vector2,label:String)->voi
 	for id: Vector2i in map._loaded:
 		var near: Node3D=map._loaded[id]
 		lot_cells+=int(near.has_node("RochesterBuildingShells"))
-		var mass := near.get_node_or_null("RochesterLegacyCityBlocks") as MeshInstance3D
-		if mass!=null and mass.mesh.get_surface_count()==1:
+		var mass := near.get_node_or_null("RochesterLegacyCityBlocks") as GeometryInstance3D
+		var mesh: Mesh = mass.multimesh.mesh if mass is MultiMeshInstance3D else (mass.mesh if mass is MeshInstance3D else null)
+		if mesh!=null and mesh.get_surface_count()==1:
 			massing_cells+=1
 			var forms: Array = mass.get_meta("authored_blocks",[])
 			if not forms.is_empty():

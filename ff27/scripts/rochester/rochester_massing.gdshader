@@ -1,17 +1,26 @@
 shader_type spatial;
 render_mode cull_back;
 uniform float window_strength = 0.34;
+uniform bool footprint_instances = false;
 
 // The tiled background kit has one opaque material. Surface dimensions and
 // type are encoded on the mesh so the pattern stays fixed through streaming.
 varying vec3 world_pos;
 varying vec3 wall_tint;
 varying flat vec2 catalog;
+varying vec2 facade_uv;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wall_tint = COLOR.rgb;
 	catalog = UV2;
+	facade_uv = UV;
+	if (footprint_instances) {
+		float side_scale = abs(NORMAL.z)>0.5 ? length(MODEL_MATRIX[0].xyz) : length(MODEL_MATRIX[2].xyz);
+		facade_uv *= vec2(side_scale,length(MODEL_MATRIX[1].xyz));
+		catalog.y *= side_scale;
+		catalog.x = UV2.x<0.5 ? 0.0 : floor(UV2.x)+mod(fract(UV2.x)+INSTANCE_CUSTOM.r*0.957,0.999);
+	}
 }
 
 float rect_aa(vec2 p, vec2 half_extent) {
@@ -30,7 +39,7 @@ float pane_hash(vec2 cell, float key) {
 
 void fragment() {
 	float dist = distance(world_pos,CAMERA_POSITION_WORLD);
-	vec2 p = UV;
+	vec2 p = facade_uv;
 	float detail = 1.0 - smoothstep(110.0,480.0,dist);
 	float tone = 0.96 + 0.035*sin(dot(world_pos,vec3(0.39,0.19,0.56)));
 	vec3 finish = wall_tint * tone;
@@ -39,13 +48,15 @@ void fragment() {
 	if (catalog.x > 0.5) {
 		float style = floor(catalog.x);
 		float commercial = step(2.0,style);
-		float office = step(3.0,style);
+		float industrial = step(4.0,style);
+		float office = step(3.0,style)*(1.0-industrial);
 		vec2 spacing = mix(vec2(2.35,2.9),vec2(3.4,3.55),commercial);
 		spacing.x = mix(spacing.x,2.65,office);
+		spacing = mix(spacing,vec2(4.5,4.2),industrial);
 		vec2 grid = (p-vec2(0.0,0.17)) / spacing;
 		vec2 pane = fract(grid) - vec2(0.5,0.52);
 		vec2 aperture = mix(vec2(0.22,0.28),vec2(0.36,0.29),commercial);
-		aperture.y += office * 0.07;
+		aperture.y += office * 0.07 - industrial * 0.12;
 		float clear_edges = smoothstep(0.14,0.32,min(p.x,catalog.y-p.x)) * smoothstep(0.25,0.65,p.y);
 		float surround = rect_aa(pane,aperture+vec2(0.034,0.03))*clear_edges;
 		window=rect_aa(pane,aperture)*clear_edges;

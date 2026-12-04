@@ -9,7 +9,12 @@ const MATERIAL_ROWS := [
 	[Color("#9b9383"),Color("#967860"),Color("#a5967a"),Color("#837b6e")],
 	[Color("#8b8d87"),Color("#a1a2a0"),Color("#7e878d"),Color("#b0a291")]
 ]
+const COVERAGE_DIMENSIONS := [
+	Vector3(10.0,7.5,7.5),Vector3(12.0,11.0,9.0),
+	Vector3(14.0,20.0,10.0),Vector3(14.0,10.0,12.0)]
 static var _material: ShaderMaterial
+static var _coverage_material: ShaderMaterial
+static var _emission := 0.34
 
 
 static func material() -> ShaderMaterial:
@@ -19,8 +24,29 @@ static func material() -> ShaderMaterial:
 	return _material
 
 
+static func coverage_material() -> ShaderMaterial:
+	if _coverage_material == null:
+		_coverage_material = ShaderMaterial.new()
+		_coverage_material.shader = Finish
+		_coverage_material.set_shader_parameter("footprint_instances",true)
+		_coverage_material.set_shader_parameter("window_strength",_emission)
+	return _coverage_material
+
+
+static func coverage_template(style: int) -> ArrayMesh:
+	var dims: Vector3 = COVERAGE_DIMENSIONS[style]
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_emit(tool,-dims*0.5,dims,style,Color.WHITE,style)
+	tool.index()
+	return tool.commit()
+
+
 static func set_emission_strength(strength: float) -> void:
+	_emission=strength
 	material().set_shader_parameter("window_strength",strength)
+	if _coverage_material != null:
+		_coverage_material.set_shader_parameter("window_strength",strength)
 
 
 static func landmark(size: Vector3, center: Vector3, label: StringName) -> MeshInstance3D:

@@ -91,13 +91,16 @@ func _exercise() -> void:
 			date_ok and is_equal_approx(summer_noon,Bus.DAY_STRENGTH)
 			and summer_twilight > summer_noon + 0.12 and winter_evening > summer_twilight
 			and _visible_count(window_batches)==window_batches.size())
-	var ordinary := map.find_children("RochesterLegacyCityBlocks","MeshInstance3D",true,false)
+	var ordinary := map.find_children("RochesterLegacyCityBlocks","GeometryInstance3D",true,false)
 	var skyline := map.get_node_or_null("Legacy Tower") as MeshInstance3D
 	_check("resident district massing and skyline share one emission-enabled material and keep one surface per object",
 		ordinary.size() >= 5 and skyline != null and skyline.mesh.get_surface_count() == 1
-		and skyline.material_override == Massing.material() and ordinary.all(func(tile: MeshInstance3D):
-			return (tile.mesh.get_surface_count() == 1 and tile.material_override == Massing.material()
-				and tile.get_child_count() == 0)))
+		and skyline.material_override == Massing.material() and ordinary.all(func(tile: GeometryInstance3D):
+			if tile is MultiMeshInstance3D:
+				return (tile.multimesh.mesh.get_surface_count()==1 and tile.material_override==Massing.coverage_material()
+					and is_equal_approx(float(tile.material_override.get_shader_parameter("window_strength")),bus.last_strength))
+			return (tile is MeshInstance3D and tile.mesh.get_surface_count()==1 and tile.material_override==Massing.material()
+				and tile.get_child_count()==0)))
 	cycle.skip_to_phase(&"midnight")
 	var remount := Node3D.new()
 	map._building_pilot.mount_tile(remount, Vector2i(-1,-2))
