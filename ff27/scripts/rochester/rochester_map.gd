@@ -574,7 +574,7 @@ func _load_tile(tile: Vector2i) -> void:
 	var origin := Vector2(tile) * TILE
 	root.position = Vector3(origin.x, 0.0, origin.y)
 	root.name = "RochesterTile_%d_%d" % [tile.x, tile.y]
-	var divisions := 32 if _grade.is_fine(tile) else 16
+	var divisions: int = _grade.divisions_at(tile)
 	var ground_grid := _make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
 	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {},ground_grid,divisions)
@@ -597,6 +597,7 @@ func _terrain_color(y: float, p: Vector2) -> Color:
 	return NetRoadBanks.ground_tint(y,p)
 
 
+	_grade.begin_patch()
 func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVector3Array:
 	var origin := Vector2(tile)*TILE
 	var spacing := TILE/float(divisions)
@@ -609,12 +610,10 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVe
 		for x in range(pitch):
 			var local := Vector2(x,z)*spacing
 			var wp := origin+local
-			var y: float = _grade.sample_vertex(tile,x,z,divisions)
+			var frame: Vector4 = _grade.vertex_frame(tile,x,z,divisions)
+			var y := frame.w
 			v.append(Vector3(local.x,y,local.y))
-			# Use one consistent terrain normal sample distance across 8 m/16 m joins.
-			var dx := elevation_at(wp.x+STEP,wp.y)-elevation_at(wp.x-STEP,wp.y)
-			var dz := elevation_at(wp.x,wp.y+STEP)-elevation_at(wp.x,wp.y-STEP)
-			n.append(Vector3(-dx,STEP*2.0,-dz).normalized())
+			n.append(Vector3(frame.x,frame.y,frame.z))
 			c.append(_terrain_color(y,wp))
 			if x < divisions and z < divisions:
 				var i := z*pitch+x
@@ -799,6 +798,8 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 		["curbs","RochesterCurbs",_curb_material,false],
 		["shoulders","RochesterSidewalkGradeJoin",_ground_material,true],
 		["crossings","RochesterCrosswalks",_material(Color(0.88,0.87,0.77)),false]
+				if part[0]=="shoulders":
+					tool.set_normal(_grade.shading_normal(Vector2(vertex.x,vertex.z)))
 	]:
 		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
 		if faces.is_empty():
@@ -815,7 +816,8 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 				tool.add_vertex(vertex-shift)
 				if part[3]:
 					contacts.append(vertex-shift)
-		tool.generate_normals()
+		if part[0]!="shoulders":
+			tool.generate_normals()
 		tool.index()
 		_add_mesh(root,tool.commit(),part[2],false).name = part[1]
 	for vertex: Vector3 in _west_main_streetscape.get("curb_grades",PackedVector3Array()):

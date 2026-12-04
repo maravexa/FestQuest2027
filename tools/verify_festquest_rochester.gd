@@ -292,24 +292,55 @@ func _test_terrain(map: Node3D) -> void:
 	_check("far LOD mask covers every live tile but leaves outside cells visible",
 		map._ground_cover.get_pixel(tile.x+36,tile.y+24).r > 0.99 and map._ground_cover.get_pixel(0,0).r < 0.01
 		and not map._ground_cover_dirty and map.find_child("RochesterDistantTerrain",false,false) != null)
+	_test_terrain_edges(map,false)
+
+
+func _test_terrain_edges(map: Node3D, require_finer: bool) -> void:
 	var joins := 0
+	var joins_finer := 0
 	var bad := 0
-	for fine: Vector2i in map._loaded:
-		var coarse := fine+Vector2i.RIGHT
-		if not map._grade.is_fine(fine) or map._grade.is_fine(coarse) or not map._loaded.has(coarse):
-			continue
-		var fine_mesh: ArrayMesh = map._loaded[fine].get_node("RochesterGround").mesh
-		var coarse_mesh: ArrayMesh = map._loaded[coarse].get_node("RochesterGround").mesh
-		var fv: PackedVector3Array = fine_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		var cv: PackedVector3Array = coarse_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		for step in range(33):
-			var fraction := (step % 2)*0.5
-			var parent_index := floori(step*0.5)*17
-			var expected := lerpf(cv[parent_index].y,cv[mini(parent_index+17,272)].y,fraction)
-			if absf(fv[step*33+32].y-expected)>0.001:
-				bad += 1
-		joins += 1
-	_check("8 m/16 m streamed terrain borders share the identical edge (%d joins)" % joins, joins > 0 and bad == 0)
+	var largest_normal_error := 0.0
+	for id: Vector2i in map._loaded:
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+			var peer := id+direction
+			if not map._loaded.has(peer):
+				continue
+			var a: ArrayMesh = map._loaded[id].get_node("RochesterGround").mesh
+			var b: ArrayMesh = map._loaded[peer].get_node("RochesterGround").mesh
+			var a_arrays := a.surface_get_arrays(0)
+			var b_arrays := b.surface_get_arrays(0)
+			var ad := roundi(sqrt(a_arrays[Mesh.ARRAY_VERTEX].size()))-1
+			var bd := roundi(sqrt(b_arrays[Mesh.ARRAY_VERTEX].size()))-1
+			if ad == bd:
+				continue
+			var fine := a_arrays if ad>bd else b_arrays
+			var coarse := b_arrays if ad>bd else a_arrays
+			var fd := maxi(ad,bd)
+			var cd := mini(ad,bd)
+			var across_x := direction==Vector2i.RIGHT
+			var outer_f := fd if ad>bd else 0
+			var outer_c := 0 if ad>bd else cd
+			for i in range(fd+1):
+				var iff := i*(fd+1)+outer_f if across_x else outer_f*(fd+1)+i
+				var step := float(i)*cd/fd
+				var lo := floori(step)
+				var hi := mini(lo+1,cd)
+				var ic0 := lo*(cd+1)+outer_c if across_x else outer_c*(cd+1)+lo
+				var ic1 := hi*(cd+1)+outer_c if across_x else outer_c*(cd+1)+hi
+				var y0: Vector3 = coarse[Mesh.ARRAY_VERTEX][ic0]
+				var y1: Vector3 = coarse[Mesh.ARRAY_VERTEX][ic1]
+				var height := lerpf(y0.y,y1.y,step-lo)
+				if absf(fine[Mesh.ARRAY_VERTEX][iff].y-height)>0.001:
+					bad+=1
+				var n0: Vector3 = coarse[Mesh.ARRAY_NORMAL][ic0]
+				var n1: Vector3 = coarse[Mesh.ARRAY_NORMAL][ic1]
+				var n: Vector3 = fine[Mesh.ARRAY_NORMAL][iff]
+				largest_normal_error=maxf(largest_normal_error,n.distance_to(n0.lerp(n1,step-lo).normalized()))
+			joins+=1
+			joins_finer+=int(fd==64)
+	# Mesh normals use engine octahedral packing, then normalize for lighting.
+	_check("mixed terrain borders share heights and lighting (%d joins, %d high detail, error %.4f)" %
+		[joins,joins_finer,largest_normal_error], joins > 0 and (not require_finer or joins_finer>0) and bad == 0 and largest_normal_error < 0.002)
 
 
 func _surface_at(vertices: PackedVector3Array, local: Vector2, div: int) -> float:

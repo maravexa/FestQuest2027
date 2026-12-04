@@ -16,7 +16,15 @@ const ROAD_CLEARANCE := 0.24
 var _buckets: Dictionary = {}
 var _cut_protection: Dictionary = {}
 const PROTECTION_RADIUS := 18.0
+const GEOMETRY_SAMPLE_M := 4.0
+const NORMAL_SAMPLE_M := 8.0
+const NORMAL_STRIDE := 2
+const PLAYTEST_DETAIL := [Vector2(-108,-275),Vector2(2100,370)]
+const DETAIL_RADIUS_M := 290.0
 var _fine_tiles: Dictionary = {}
+var _height_cache: Dictionary = {}
+var _normal_cache: Dictionary = {}
+var _relief := FastNoiseLite.new()
 var _deck_height: Callable
 var _elevation: Callable
 
@@ -70,6 +78,9 @@ func cut_at(p: Vector2,level: float,route: String) -> float:
 func build(roads: Dictionary, heights: Callable, deck: Callable) -> void:
 	_elevation = heights
 	_deck_height = deck
+	_relief.seed = 42765
+	_relief.frequency = 0.061
+	_relief.fractal_octaves = 2
 	for key: String in roads:
 		var parts := key.split(",",false,1)
 		var tile := Vector2i(int(parts[0]),int(parts[1]))
@@ -105,9 +116,23 @@ func is_fine(tile: Vector2i) -> bool:
 	return _fine_tiles.has(tile)
 
 
+func divisions_at(tile: Vector2i) -> int:
+	var center := (Vector2(tile)+Vector2(0.5,0.5))*TILE
+	for place: Vector2 in PLAYTEST_DETAIL:
+		if center.distance_squared_to(place) < DETAIL_RADIUS_M*DETAIL_RADIUS_M:
+			return 64
+	return 32 if is_fine(tile) else 16
+
+
+func begin_patch() -> void:
+	_height_cache.clear()
+	_normal_cache.clear()
+
+
 func sample(p: Vector2) -> float:
 	var source := float(_elevation.call(p.x,p.y))
 	var result := source
+	var detail := 1.0
 	for hint: Array in _buckets.get(_cell(p),[]):
 		var closest := Geometry2D.get_closest_point_to_segment(p,hint[0],hint[1])
 		var distance_squared := p.distance_squared_to(closest)
@@ -115,6 +140,8 @@ func sample(p: Vector2) -> float:
 		var limit := width+SHOULDER_FEATHER
 		if distance_squared >= limit*limit:
 			continue
+		var ramp := smoothstep(width*width, (width+10.0)*(width+10.0), distance_squared)
+		detail = minf(detail,ramp)
 		var deck := float(_deck_height.call(closest,0.0,hint[3]))
 		# The bridge transition can start between source segment samples. Never
 		# lower the bare terrain under the independently elevated portion.
@@ -132,22 +159,91 @@ func sample(p: Vector2) -> float:
 			clearance = lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
 		var bounded_cut := maxf(source-4.5, minf(source,deck-clearance))
 		result = minf(result,lerpf(source,bounded_cut,extent))
-	return result
+	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land
+	# is suppressed around road cuts, so it cannot poke through driving surfaces.
+	return result+_relief.get_noise_2d(p.x,p.y)*0.21*detail
+
+
+# Every 4m node samples the exact same world point. Cache only while building
+# one cell (plus its visible apron fringe), not a persistent metro-scale grid.
+func _sample_grid(grid: Vector2i) -> float:
+	if not _height_cache.has(grid):
+		_height_cache[grid] = sample(Vector2(grid)*GEOMETRY_SAMPLE_M)
+	return _height_cache[grid]
+
+
+func _normal_grid(grid: Vector2i) -> Vector3:
+	if not _normal_cache.has(grid):
+		var p := grid*NORMAL_STRIDE
+		var dx := _sample_grid(p+Vector2i.RIGHT*NORMAL_STRIDE)-_sample_grid(p+Vector2i.LEFT*NORMAL_STRIDE)
+		var dz := _sample_grid(p+Vector2i.DOWN*NORMAL_STRIDE)-_sample_grid(p+Vector2i.UP*NORMAL_STRIDE)
+		_normal_cache[grid] = Vector3(-dx,NORMAL_SAMPLE_M*2.0,-dz).normalized()
+	return _normal_cache[grid]
+
+
+func shading_normal(p: Vector2) -> Vector3:
+	var u := p/NORMAL_SAMPLE_M
+	var g := Vector2i(floori(u.x),floori(u.y))
+	var w := u-Vector2(g)
+	var a := _normal_grid(g)
+	if w.length_squared() < 0.000001:
+		return a
+	var b := _normal_grid(g+Vector2i.RIGHT)
+	var c := _normal_grid(g+Vector2i.DOWN)
+	if w.x+w.y <= 1.0:
+		return a*(1.0-w.x-w.y)+b*w.x+c*w.y
+	return _normal_grid(g+Vector2i(1,1))*(w.x+w.y-1.0)+b*(1.0-w.y)+c*(1.0-w.x)
+
+
+# At a heterogeneous boundary, constrain the fine profile to the coarse
+# geometric edge. Normals interpolate that same coarse varying, not a second
+# smooth curve on the fine side (which would light a continuous mesh as a crack).
+func _edge_span(tile: Vector2i, ix: int, iz: int, divisions: int) -> Vector2i:
+	if ix==0 or ix==divisions:
+		var neighbor := divisions_at(tile+(Vector2i.LEFT if ix==0 else Vector2i.RIGHT))
+		if neighbor < divisions:
+			var ratio := divisions/neighbor
+			var r := iz%ratio
+			if r != 0:
+				return Vector2i(0,ratio)
+	if iz==0 or iz==divisions:
+		var neighbor := divisions_at(tile+(Vector2i.UP if iz==0 else Vector2i.DOWN))
+		if neighbor < divisions:
+			var ratio := divisions/neighbor
+			var r := ix%ratio
+			if r != 0:
+				return Vector2i(ratio,0)
+	return Vector2i.ZERO
+
+
+func vertex_frame(tile: Vector2i, ix: int, iz: int, divisions: int) -> Vector4:
+	var stride := int(TILE/GEOMETRY_SAMPLE_M)/divisions
+	var p := tile*int(TILE/GEOMETRY_SAMPLE_M)+Vector2i(ix,iz)*stride
+	var seam := _edge_span(tile,ix,iz,divisions)
+	if seam == Vector2i.ZERO:
+		var n := shading_normal(Vector2(p)*GEOMETRY_SAMPLE_M)
+		return Vector4(n.x,n.y,n.z,_sample_grid(p))
+	var r := ix%seam.x if seam.x>0 else iz%seam.y
+	var ratio := seam.x if seam.x>0 else seam.y
+	var direction := Vector2i.RIGHT if seam.x>0 else Vector2i.DOWN
+	var lo := p-direction*stride*r
+	var hi := lo+seam*stride
+	var t := float(r)/ratio
+	var n := shading_normal(Vector2(lo)*GEOMETRY_SAMPLE_M).lerp(shading_normal(Vector2(hi)*GEOMETRY_SAMPLE_M),t)
+	return Vector4(n.x,n.y,n.z,lerpf(_sample_grid(lo),_sample_grid(hi),t))
 
 
 func sample_vertex(tile: Vector2i, ix: int, iz: int, divisions: int) -> float:
-	var step := TILE/float(divisions)
-	var p := Vector2(tile)*TILE+Vector2(ix,iz)*step
-	# At a mixed-resolution border, every fine midpoint lies on the
-	# neighboring coarse edge exactly; both ends use the same sampler.
-	if divisions == 32:
-		var along_z := (ix == 0 and not is_fine(tile+Vector2i.LEFT)) or (ix == 32 and not is_fine(tile+Vector2i.RIGHT))
-		if along_z and iz % 2 != 0:
-			return (sample(p-Vector2(0,step))+sample(p+Vector2(0,step)))*0.5
-		var along_x := (iz == 0 and not is_fine(tile+Vector2i.UP)) or (iz == 32 and not is_fine(tile+Vector2i.DOWN))
-		if along_x and ix % 2 != 0:
-			return (sample(p-Vector2(step,0))+sample(p+Vector2(step,0)))*0.5
-	return sample(p)
+	var stride := int(TILE/GEOMETRY_SAMPLE_M)/divisions
+	var p := tile*int(TILE/GEOMETRY_SAMPLE_M)+Vector2i(ix,iz)*stride
+	var seam := _edge_span(tile,ix,iz,divisions)
+	if seam == Vector2i.ZERO:
+		return _sample_grid(p)
+	var r := ix%seam.x if seam.x>0 else iz%seam.y
+	var ratio := seam.x if seam.x>0 else seam.y
+	var direction := Vector2i.RIGHT if seam.x>0 else Vector2i.DOWN
+	var lo := p-direction*stride*r
+	return lerpf(_sample_grid(lo),_sample_grid(lo+seam*stride),float(r)/ratio)
 
 
 func _cell(p: Vector2) -> Vector2i:

@@ -30,6 +30,9 @@ func _exercise() -> void:
 	var map: Node3D=MapContext.instance.active_map
 	var player: CharacterBody3D=MapContext.instance.player
 	var rides: Array=[map.get_node("Sedan"),map.get_node("Motorcycle")]
+	for i in range(14):
+		await tree.physics_frame
+	_test_terrain_edges(map,true)
 	for row: Array in WALK_CASES:
 		var center:Vector2=row[0]
 		var out:Vector2=row[1].normalized()

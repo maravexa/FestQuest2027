@@ -4,7 +4,8 @@ const N=preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const S=preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Banks=preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 class FlatTerrain extends RefCounted:
-	func is_fine(_tile:Vector2i)->bool:return false
+	func divisions_at(_tile:Vector2i)->int:return 16
+	func shading_normal(_p:Vector2)->Vector3:return Vector3.UP
 	func sample_vertex(_tile:Vector2i,_x:int,_z:int,_div:int)->float:return 93.0
 var fail:=0
 

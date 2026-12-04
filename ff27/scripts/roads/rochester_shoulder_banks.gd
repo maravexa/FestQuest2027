@@ -23,7 +23,7 @@ func initialize(tile: Vector2i, divisions: int, vertices: PackedVector3Array, gr
 
 func sample(p: Vector2) -> float:
 	var tile := Vector2i(floori(p.x/TILE),floori(p.y/TILE))
-	var div := _div if tile==_tile else (32 if _grade.is_fine(tile) else 16)
+	var div := _div if tile==_tile else int(_grade.divisions_at(tile))
 	var g := (p-Vector2(tile)*TILE)/(TILE/div)
 	var ix := clampi(floori(g.x),0,div-1)
 	var iz := clampi(floori(g.y),0,div-1)
@@ -47,7 +47,6 @@ func edge_section(edge:Vector3,center:Vector3)->PackedVector3Array:
 	return apron(edge,Vector2(edge.x-center.x,edge.z-center.z))
 
 func apron(edge:Vector3,out:Vector2)->PackedVector3Array:
-	var p:=Vector2(edge.x,edge.z)
 	return fitted_edge(edge,out,sample)
 
 
@@ -62,12 +61,10 @@ static func fitted_edge(edge: Vector3, out: Vector2, terrain_at: Callable, width
 	return PackedVector3Array([edge,Vector3(foot.x,float(terrain_at.call(foot))-0.035,foot.y)])
 
 func emit(tool:SurfaceTool,a:PackedVector3Array,b:PackedVector3Array,shift:Vector3)->void:
-	var n:=(b[0]-a[0]).cross(a[1]-a[0]).normalized()
-	if n.y<0.0:n=-n
 	var order:=[a[0],b[0],a[1],a[1],b[0],b[1]] if (b[0]-a[0]).cross(a[1]-a[0]).y<0 else [a[0],a[1],b[0],a[1],b[1],b[0]]
 	# Use the terrain's diffuse color and normal at the shared interface.
 	for v:Vector3 in order:
-		tool.set_normal((n+Vector3.UP*2.0).normalized())
+		tool.set_normal(_grade.shading_normal(Vector2(v.x,v.z)))
 		tool.set_color(ground_tint(v.y,Vector2(v.x,v.z)))
 		tool.add_vertex(v-shift)
 
