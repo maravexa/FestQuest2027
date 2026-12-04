@@ -40,6 +40,13 @@ var _tail_light: SpotLight3D
 var _tail_lenses: Array[StandardMaterial3D] = []
 var _brake_lights_active := false
 var _actual_speed: float = 0.0
+var _cruise_requested := false
+var _cruise_posted_mph := 0
+var _cruise_sample_position := Vector3.ZERO
+const CRUISE_OFFSET_MPH := 5
+const MPH_PER_MPS := 3600.0 / 1609.344
+const CRUISE_SAMPLE_MAX_AGE_M := 14.0
+const CRUISE_ROLL_OFF_MPS2 := 4.5
 
 const DRIVE_CAMERA_FOV := 70.0
 const DRIVE_CAMERA_MIN := 3.4
@@ -247,6 +254,8 @@ func try_enter(player: CharacterBody3D) -> bool:
 	if global_position.distance_to(player.global_position) > 4.0:
 		return false
 	driver = player
+	_cruise_requested = false
+	_cruise_posted_mph = 0
 	_build_controller = player.get_parent().get_node_or_null("BuildModeController") as BuildModeController
 	if _dev_mode_active():
 		# Don't let the hidden on-foot body resume a prior flight after dismount.
@@ -281,6 +290,8 @@ func try_exit() -> bool:
 
 
 func release_driver(reseat: bool) -> void:
+	_cruise_requested = false
+	_cruise_posted_mph = 0
 	_restore_rider()
 	if not is_instance_valid(driver):
 		driver = null
@@ -375,6 +386,11 @@ func _apply_mouse_look(delta: Vector2) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_instance_valid(driver):
 		return
+	if event.is_action_pressed("rochester_cruise_cap",false,true):
+		if _driver_can_control_view():
+			_cruise_requested = not _cruise_requested
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("toggle_camera_mode") and is_instance_valid(_cockpit_camera):
 		if _driver_can_control_view():
 			_cockpit_preferred = not _cockpit_preferred
@@ -445,7 +461,34 @@ func road_speed_kmh() -> int:
 
 ## Rendered speed is measured planar travel, not throttle or a target speed.
 func road_speed_mph() -> int:
-	return roundi(_actual_speed*(3600.0/1609.344))
+	return roundi(_actual_speed*MPH_PER_MPS)
+
+
+## Feed exactly the same authoritative road match the HUD uses. No guess from
+## names, road classes or last known limit. Position prevents a stale sample
+## persisting through a teleport or delayed map update.
+func set_cruise_road_limit(on_mapped_road: bool, posted_mph: int) -> void:
+	_cruise_posted_mph = posted_mph if on_mapped_road and posted_mph >= 5 and posted_mph <= 85 else 0
+	_cruise_sample_position = global_position
+
+
+func cruise_cap_status() -> Dictionary:
+	if not _cruise_requested:
+		return {"state":"off","mph":0}
+	if _dev_flying or _dev_landing or _crest_airborne:
+		return {"state":"airborne","mph":0}
+	var mph := _cruise_active_mph()
+	if mph == 0:
+		return {"state":"waiting","mph":0}
+	return {"state":"active","mph":mph}
+
+
+func _cruise_active_mph() -> int:
+	if not _cruise_requested or _cruise_posted_mph == 0 or _dev_flying or _dev_landing or _crest_airborne:
+		return 0
+	if global_position.distance_squared_to(_cruise_sample_position) > CRUISE_SAMPLE_MAX_AGE_M*CRUISE_SAMPLE_MAX_AGE_M:
+		return 0
+	return _cruise_posted_mph + CRUISE_OFFSET_MPH
 
 
 func _physics_process(dt: float) -> void:
@@ -467,16 +510,25 @@ func _physics_process(dt: float) -> void:
 		throttle = Input.get_axis("move_backward", "move_forward")
 		steer = Input.get_axis("move_left", "move_right")
 		handbrake = not dev_mode and not _dev_landing and Input.is_action_pressed("jump")
-	var boost := dev_controls and Input.is_action_pressed("sprint")
+	var active_cap_mph := _cruise_active_mph()
+	# Dev flight suspends the cap explicitly. Ground boosts never bypass it.
+	var boost := active_cap_mph == 0 and dev_controls and Input.is_action_pressed("sprint")
 	var acceleration := 13.0 if motorcycle else 9.5
 	var grip := 7.0 if motorcycle else 5.0
 	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
 	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
+	var cruise_cap_mps := float(active_cap_mph)/MPH_PER_MPS
+	if active_cap_mph > 0 and throttle > 0.0:
+		target = minf(target,cruise_cap_mps)
 	var opposing := signf(target) != signf(_forward_speed) and throttle != 0.0
 	# Counter-throttle is a brake only while still moving in the opposite
 	# direction. Holding reverse from rest never keeps the brake lamp bright.
 	_set_brake_light(handbrake or (opposing and absf(_forward_speed) > BRAKE_LIGHT_SPEED_THRESHOLD))
 	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
+	if active_cap_mph > 0 and _forward_speed > cruise_cap_mps and throttle > 0.0 and not handbrake:
+		# A lower posted limit removes propulsion smoothly. Preserve momentum
+		# and braking control; this feature never presses the brakes or snaps speed.
+		rate = CRUISE_ROLL_OFF_MPS2
 	if handbrake:
 		target *= 0.46
 	# Real crest flight retains launch momentum until tires regain contact.

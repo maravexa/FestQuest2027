@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/verify_rochester_cruise_cap.gd" id="1"]
+
+[node name="VerifyRochesterCruiseCap" type="Node"]
+script = ExtResource("1")

@@ -51,6 +51,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"toggle_favorites",    "label": "Quick Favorites",       "category": "World",      "default": KEY_Q},
 	{"action": &"favorites_cycle_tab", "label": "Favorites: Next Tab",    "category": "World",      "default": KEY_TAB},
 	{"action": &"emote_wave",          "label": "Wave (Emote)",          "category": "World",      "default": KEY_T},
+	{"action": &"rochester_cruise_cap", "label": "Cruise Cap (Rochester)", "category": "Driving", "default": KEY_J},
 	{"action": &"build_toggle",        "label": "Toggle Build Mode",     "category": "Build Mode", "default": KEY_B},
 	{"action": &"build_fly_toggle",    "label": "Toggle Fly (Build)",    "category": "Build Mode", "default": KEY_SPACE},
 	{"action": &"fly_up",              "label": "Fly Up (Build)",        "category": "Build Mode", "default": KEY_R},
