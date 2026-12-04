@@ -113,6 +113,11 @@ static func accepts_profile_edit(seed: Dictionary, candidate: Dictionary) -> boo
 ## Linear station comes from the *original* source endpoints, not the trimmed
 ## junction ports. The last meters taper to the unchanged neighboring import.
 static func half_width_at(row: Array, source_t: float) -> float:
+	if row.size()>10 and row[10] is Dictionary and row[10].has("inventory_half_ends"):
+		# Junction and topology mouths see the same conservative inventory
+		# port, instead of the largest outer shoulder anywhere in the row.
+		var pair:=Vector2(row[10].inventory_half_ends)
+		return lerpf(pair.x,pair.y,clampf(source_t,0.0,1.0))
 	if row.size() <= 10 or not row[10] is Dictionary or not row[10].has("legacy_half_m"):
 		return float(row[6])
 	var m: Dictionary = row[10]

@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const FinishKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const RATE := 0.020
 const MAX_BEND_SHIFT := 0.64
@@ -43,15 +44,26 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var correction_b:=end_y-float(deck.call(b,row[5],row[7])) if is_finite(end_y) else 0.0
 	var n := maxi(1,ceili((last-first)*length/(2.0 if not pilot.is_empty() else 4.8)))
 	var result: Array = []
+	var inventory := HighwayLanes.has(row) and pilot.is_empty()
+	var sample_stations:=PackedFloat64Array()
+	for i in range(n+1):
+		sample_stations.append(lerpf(first,last,float(i)/n))
+	if inventory:
+		sample_stations.append_array(HighwayLanes.seams_in(row,first,last))
+		sample_stations.sort()
 	var span := (last-first)*length
 	var city := FinishKit.city_marking_clearance(row)
 	var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
 	var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
 	var buffer_a := _paint_buffer(pilot_a, city, net_cuts.has(true), ends[0], w)
 	var buffer_b := _paint_buffer(pilot_b, city, net_cuts.has(false), ends[1], w)
-	for k in range(n+1):
-		var u := float(k)/n
-		var t := lerpf(first,last,u)
+	for k in range(sample_stations.size()):
+		var t := sample_stations[k]
+		if k>0 and absf(t-sample_stations[k-1])<0.000005:
+			continue
+		var u := (t-first)/(last-first)
+		var at_a := t<=first+0.000005
+		var at_b := t>=last-0.000005
 		var p := a.lerp(b,t)
 		var from_a := span*u
 		var from_b := span*(1.0-u)
@@ -67,13 +79,20 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		var blend_b := 1.0-smoothstep(0.0,minf(span*0.5,7.5),from_b)
 		section_width=lerpf(lerpf(section_width,w0,blend_a),w1,blend_b)
 		var side := lateral*lerpf(1.0,lat0.length(),blend_a)*lerpf(1.0,lat1.length(),blend_b)
-		if k==0:
+		if at_a:
 			side=lat0
-		elif k==n:
+		elif at_b:
 			side=lat1
 		var level := lerpf(row[4],row[5],t)
 		var h := float(deck.call(p,level,row[7]))
 		h+=correction_a*blend_a+correction_b*blend_b
+		var lane_data:=HighwayLanes.sample(row,t,first,last) if inventory else {}
+		var pos_width:=float(lane_data.get("pos_m",section_width))
+		var neg_width:=float(lane_data.get("neg_m",section_width))
+		if inventory:
+			# Miter magnitude is shared by the existing exact-grade endpoint
+			# topology; extents themselves come from the directional inventory.
+			section_width=(pos_width+neg_width)*0.5
 		var crown := RATE*section_width
 		if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
 			var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
@@ -92,15 +111,15 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 				feather=minf(feather,span)
 			crown*=smoothstep(hold,feather,from_b)
 		var center := Vector3(p.x,h,p.y)
-		var off := Vector3(side.x,0.0,side.y)*section_width
-		var left := center+off
-		var right := center-off
-		if (pilot_a and k==0) or (pilot_b and k==n):
+		var off := Vector3(side.x,0.0,side.y)
+		var left := center+off*pos_width
+		var right := center-off*neg_width
+		if (pilot_a and at_a) or (pilot_b and at_b):
 			left=pilot.right if pilot_a else pilot.left
 			right=pilot.left if pilot_a else pilot.right
 			center=(left+right)*0.5
-		elif (k==0 and entry.has("mouth_left")) or (k==n and exit.has("mouth_left")):
-			var exact := entry if k==0 else exit
+		elif (at_a and entry.has("mouth_left")) or (at_b and exit.has("mouth_left")):
+			var exact := entry if at_a else exit
 			left=exact.mouth_left
 			right=exact.mouth_right
 			center=(left+right)*0.5
@@ -109,8 +128,15 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			var base := street_shading_normal(Vector2(center.x,center.z),float(level),str(row[7]),deck)
 			var tilt := Vector3(side.x,0.0,side.y).normalized()*crown/maxf(0.1,section_width)
 			normals = PackedVector3Array([(base+tilt).normalized(),base,(base-tilt).normalized()])
+		if inventory:
+			# Codes are constant within a triangle pair; only continuous
+			# shoulder/crown coordinates are interpolated by the renderer.
+			var next_i:=mini(k+1,sample_stations.size()-1)
+			while next_i+1<sample_stations.size() and absf(sample_stations[next_i]-t)<0.000005:
+				next_i+=1
+			lane_data["strip_code"]=HighwayLanes.paint_code_at(row,(t+sample_stations[next_i])*0.5)
 		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
-			"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
+			"lane_meta":lane_data,"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
 			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
@@ -167,6 +193,8 @@ static func street_shading_normal(p: Vector2,level: float,route: String,deck: Ca
 static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:Dictionary,shift:Vector3,code:float,thick:float)->void:
 	var a:Array[Vector3]=[old.left-shift,old.mid-shift,old.right-shift]
 	var b:Array[Vector3]=[fresh.left-shift,fresh.mid-shift,fresh.right-shift]
+	var inventory:Dictionary=old.get("lane_meta",{})
+	var strip_code:=int(inventory.get("strip_code",int(code)))
 	for band in range(2):
 		# Actual crossfall and grade affect light instead of applying a uniform UP normal.
 		var raw := (a[band+1]-a[band]).cross(b[band]-a[band])
@@ -177,9 +205,15 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			var side_i:int = band+(idx%2)
 			var section:Dictionary=fresh if at_b else old
 			var lk:float=1.0-side_i
+			var u:=lk*float(section.width)
+			var paint_width:=float(section.width)
+			var marking:Dictionary=section.get("lane_meta",{})
+			if not marking.is_empty():
+				u=(float(marking.pos_m) if side_i==0 else (-float(marking.neg_m) if side_i==2 else 0.0))-float(marking.paint_shift)
+				paint_width=HighwayLanes.paint_width(float(marking.paint_span),strip_code)
 			tool.set_color(Color(float(section.get("paint_clearance",1.0)),1.0,1.0))
-			tool.set_uv(Vector2(lk*float(section.width),float(section.station)))
-			tool.set_uv2(Vector2(float(section.width),code))
+			tool.set_uv(Vector2(u,float(section.station)))
+			tool.set_uv2(Vector2(paint_width,float(strip_code)))
 			var shading: PackedVector3Array = section.get("shading",PackedVector3Array())
 			tool.set_normal(shading[side_i] if shading.size()==3 else normal)
 			tool.add_vertex(b[side_i] if at_b else a[side_i])
