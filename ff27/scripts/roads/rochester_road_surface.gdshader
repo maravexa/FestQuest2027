@@ -34,11 +34,17 @@ void fragment() {
  float span=max(0.2,width-shoulder);
  float lane=2.0*span/max(1.0,float(nf+nr));
  float division=-span+float(nr)*lane;
- // Small systematic darkening at wheel paths and lighter aggregate at the shoulders.
+ // A local wheel frame ceases to exist at a junction mouth. Blend it away
+ // before the asphalt switches to the shared intersection polygon; otherwise
+ // every port exposes a black rectangular border even on a welded deck.
+ float road_wear=0.0;
  if(nf+nr>0){
    float lane_u=fract((u+span)/lane);
-   float tire=(1.0-smoothstep(0.025,0.115,min(abs(lane_u-0.25),abs(lane_u-0.75))));
-   base*=mix(1.0,0.90,tire*(1.0-smoothstep(span-0.3,span,abs(u))));
+   float distance_to_track=min(abs(lane_u-0.25),abs(lane_u-0.75));
+   float tire=1.0-smoothstep(0.005,0.165,distance_to_track);
+   float apron=smoothstep(0.46,0.62,COLOR.r);
+   road_wear=tire*apron*(1.0-smoothstep(span-0.5,span,abs(u)));
+   base*=1.0-0.055*road_wear*(0.75+0.25*macro_luma);
  }
  float white=0.0, yellow=0.0;
  if((flags&1)!=0){
@@ -67,6 +73,19 @@ void fragment() {
  yellow*=ink_clearance;
  float wear=clamp(0.66+0.26*grain_luma,0.66,0.85);
  ALBEDO=mix(mix(base,white_paint.rgb,white*wear),yellow_paint.rgb,yellow*wear);
- ROUGHNESS=mix(0.96,0.80,max(white,yellow));
- SPECULAR=0.25;
+ // Recover millimetre-scale light response from the filtered CC0 aggregate,
+ // using view-space position derivatives (no tangent channel/textures needed).
+ // Limit the slope at glancing angles where a small determinant is unstable.
+ vec3 px=dFdx(VERTEX);
+ vec3 py=dFdy(VERTEX);
+ vec3 nx=cross(py,NORMAL);
+ vec3 ny=cross(NORMAL,px);
+ float area=dot(px,nx);
+ float paint=max(white,yellow);
+ float detail=1.0-smoothstep(0.07,0.23,length(fwidth(world_xz)));
+ float bump=0.0013*detail*(1.0-0.65*paint);
+ vec3 gradient=sign(area)*(dFdx(grain_luma)*nx+dFdy(grain_luma)*ny)*bump/max(abs(area),0.0000001);
+ NORMAL=normalize(NORMAL-gradient/max(1.0,5.5*length(gradient)));
+ ROUGHNESS=mix(0.91+0.045*(1.0-exposed)-0.040*road_wear,0.80,paint);
+ SPECULAR=0.23;
 }
