@@ -34,15 +34,38 @@ func _exercise() -> void:
 	var curb: MeshInstance3D = cell.get_node("RochesterCurbs")
 	_check("curbs have physical-looking vertical depth but no blocking wall collider",
 		curb.mesh.get_aabb().size.y > 0.26 and curb.get_child_count() == 0)
-	var sidewalk_mat: StandardMaterial3D = cell.get_node("RochesterSidewalk").material_override
+	var sidewalk: MeshInstance3D = cell.get_node("RochesterSidewalk")
+	var sidewalk_mat := sidewalk.material_override as ShaderMaterial
+	var curb_mat := curb.material_override as ShaderMaterial
 	var shoulder: StandardMaterial3D = cell.get_node("RochesterSidewalkShoulder").material_override
 	var terrain: ShaderMaterial = cell.get_node("RochesterGround").material_override
 	var grass: Texture2D = terrain.get_shader_parameter("grass_color")
 	var soil: Texture2D = terrain.get_shader_parameter("dirt_color")
-	var concrete := sidewalk_mat.albedo_texture
-	_check("walks and curbs use one world-aligned concrete scan; graded shoulders use the terrain soil scan",
-		sidewalk_mat.uv1_world_triplanar and shoulder.uv1_world_triplanar
-		and curb.material_override.albedo_texture == concrete and shoulder.albedo_texture == soil)
+	var concrete: Texture2D = sidewalk_mat.get_shader_parameter("scan")
+	var sidewalk_mesh: ArrayMesh = cell.get_node("RochesterSidewalk").mesh
+	var uvs: PackedVector2Array = sidewalk_mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	_check("walks/curbs use explicit road-relative metres with the unjointed scan and a separate shoulder finish",
+		uvs.size() > 20 and sidewalk_mat.shader == curb.material_override.shader and shoulder.uv1_world_triplanar
+		and curb.material_override.get_shader_parameter("scan") == concrete and concrete.resource_path.ends_with("smooth_concrete_floor.webp")
+		and shoulder.albedo_texture == soil)
+	var arrays := sidewalk_mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var aligned := 0
+	for i in range(0,indices.size(),3):
+		var a := indices[i]
+		var b := indices[i+1]
+		var c := indices[i+2]
+		var ab := Vector2(points[b].x-points[a].x,points[b].z-points[a].z)
+		var ac := Vector2(points[c].x-points[a].x,points[c].z-points[a].z)
+		for arm: Dictionary in baked.arms:
+			var auv := Vector2(ab.dot(arm.right),ab.dot(arm.dir))
+			var cuv := Vector2(ac.dot(arm.right),ac.dot(arm.dir))
+			if (uvs[b]-uvs[a]).distance_to(auv) < 0.001 and (uvs[c]-uvs[a]).distance_to(cuv) < 0.001:
+				aligned += 1
+				break
+	_check("sidewalk joints use one road-aligned metre frame per triangle (%d / %d)" %
+		[aligned,indices.size()/3], aligned > 0 and aligned == indices.size()/3)
 	_check("resident ground and skirt share the grass/soil material; far terrain stays untextured",
 		terrain == cell.get_node("RochesterTerrainSkirt").material_override
 		and map.get_node("RochesterDistantTerrain").get_child(0).material_override != terrain)
@@ -82,11 +105,11 @@ func _exercise() -> void:
 			for advance in [0.5,1.9,4.25,7.1,11.0]:
 				var p: Vector2 = arm.point+along*(path_start+advance)
 				var height: float = map._deck_height(p,0.0,arm.route)
-				var sidewalk := _ray(map,p+right*side*(Street.VEHICLE_HALF_WIDTH_M+0.8),height)
-				if not sidewalk.is_empty() and sidewalk.collider.is_in_group("rochester_sidewalk_surface"):
+				var sidewalk_hit := _ray(map,p+right*side*(Street.VEHICLE_HALF_WIDTH_M+0.8),height)
+				if not sidewalk_hit.is_empty() and sidewalk_hit.collider.is_in_group("rochester_sidewalk_surface"):
 					supported += 1
-					least_rise = minf(least_rise,sidewalk.position.y-height)
-					greatest_rise = maxf(greatest_rise,sidewalk.position.y-height)
+					least_rise = minf(least_rise,sidewalk_hit.position.y-height)
+					greatest_rise = maxf(greatest_rise,sidewalk_hit.position.y-height)
 			var skirt := _ray(map,center+right*side*(Street.VEHICLE_HALF_WIDTH_M+2.35),deck)
 			shoulders_supported += int(not skirt.is_empty() and skirt.collider.is_in_group("rochester_ground_surface"))
 			var base: Vector2 = arm.point+along*(path_start+0.28)
