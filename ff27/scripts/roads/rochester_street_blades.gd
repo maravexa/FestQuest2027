@@ -3,20 +3,21 @@
 extends RefCounted
 
 
-static func make_post(blades: Array) -> Node3D:
+static func make_post(blades: Array, lamp_mount: bool = false) -> Node3D:
 	var root := Node3D.new()
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color(0.62,0.66,0.67)
 	steel.metallic = 0.58
 	steel.roughness = 0.55
-	# Stop the round post below the lower blade. Its radius is greater than
-	# the blade thickness; extending it through the metal occludes the letters.
-	var bottom_y := minf(blades[0][1],blades[1][1])-0.16
-	var top_y := maxf(blades[0][1],blades[1][1])-0.16
-	_tube(root,0.053,0.057,bottom_y+0.24,(bottom_y-0.24)/2.0,steel)
-	var gap := top_y-(bottom_y+0.32)
-	if gap > 0.0:
-		_tube(root,0.055,0.055,gap,bottom_y+0.32+gap/2.0,steel)
+	if not lamp_mount:
+		# Stop the round post below the lower blade. Its radius is greater than
+		# the blade thickness; extending it through the metal occludes the letters.
+		var bottom_y := minf(blades[0][1],blades[1][1])-0.16
+		var top_y := maxf(blades[0][1],blades[1][1])-0.16
+		_tube(root,0.053,0.057,bottom_y+0.24,(bottom_y-0.24)/2.0,steel)
+		var gap := top_y-(bottom_y+0.32)
+		if gap > 0.0:
+			_tube(root,0.055,0.055,gap,bottom_y+0.32+gap/2.0,steel)
 	var face := StandardMaterial3D.new()
 	face.vertex_color_use_as_albedo = true
 	face.vertex_color_is_srgb = true
@@ -42,12 +43,36 @@ static func make_post(blades: Array) -> Node3D:
 		back.position.z = -label.position.z
 		blade.add_child(back)
 		var w := ThemeDB.fallback_font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size).x*label.pixel_size+0.18
+		# Offset both faces and their backing plate together; the mast
+		# stays beside the lettering rather than occluding the center.
+		if lamp_mount:
+			var along := float(item[3]) if item.size()>3 else 1.0
+			var off := along*(w*0.5+0.18)
+			label.position.x = off
+			back.position.x = off
+			_bracket(blade,along,steel)
 		var mesh := MeshInstance3D.new()
 		mesh.mesh = _plate(w,0.32,face)
+		mesh.position.x = label.position.x
 		mesh.visibility_range_end = 200
 		blade.add_child(mesh)
-		_tube(root,0.074,0.074,0.08,blade.position.y-0.168,steel)
+		if not lamp_mount:
+			_tube(root,0.074,0.074,0.08,blade.position.y-0.168,steel)
+		else:
+			_tube(root,0.13,0.13,0.065,blade.position.y,steel)
 	return root
+
+
+static func _bracket(parent: Node3D, side: float, material: Material) -> void:
+	var steel := BoxMesh.new()
+	steel.size=Vector3(0.24,0.075,0.045)
+	steel.material=material
+	var p := MeshInstance3D.new()
+	p.mesh=steel
+	p.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.position.x=side*0.15
+	p.visibility_range_end=105.0
+	parent.add_child(p)
 
 
 static func _tube(parent: Node3D, top: float, bottom: float, length_m: float, y: float, mat: Material) -> void:

@@ -55,7 +55,8 @@ func _run() -> void:
 	var cells: Dictionary = lighting._fixture_cells
 	_check("visuals are at most two instanced batches per small cell",
 		not cells.is_empty() and cells.size() <= 121 and cells.values().all(func(node: Node3D) -> bool:
-			return node.get_child_count() == 2 and node.get_child(0) is MultiMeshInstance3D))
+			return node.get_child_count() == 3 and node.get_child(0) is MultiMeshInstance3D \
+				and node.get_child(1) is MultiMeshInstance3D and node.get_child(2) is StaticBody3D))
 	var deployed := {}
 	for fixture: Dictionary in lighting._fixtures:
 		deployed[fixture.street] = true
@@ -68,7 +69,7 @@ func _run() -> void:
 	var spawn: Vector3 = player.global_position
 	var sedan := map.get_node("Sedan") as Node3D
 	var bike := map.get_node("Motorcycle") as Node3D
-	var signpost := map.get_node_or_null("WestMainFitzhughStreetSign") as Node3D
+	var signpost := lighting.get_node_or_null("WestMainFitzhughStreetSign") as Node3D
 	_check("fresh Overworld start puts both rides and the Fitzhugh corner sign within sight",
 		spawn.distance_to(sedan.global_position) < 6.0 and spawn.distance_to(bike.global_position) < 13.0
 		and is_instance_valid(signpost) and spawn.distance_to(signpost.global_position) < 18.0
@@ -76,8 +77,12 @@ func _run() -> void:
 	var star := map.get_node_or_null("TimesSquareLandmark") as Node3D
 	await tree.physics_frame
 	_check("street name is double-faced, fixed to the pole with searchable mixed-case blades",
-		signpost != null and signpost.find_children("*","Label3D",true,false).size() == 4
+		signpost != null and signpost.get_meta("lamp_mount",false) and signpost.find_children("*","Label3D",true,false).size() == 4
 		and signpost.find_children("*","Label3D",true,false).any(func(l: Label3D) -> bool: return l.text == "S Fitzhugh St"))
+	var pole_hit := _side_hit(map,Vector3(downtown[0].base)+Vector3.UP*1.2)
+	var overhang_clear := _side_hit(map,Vector3(downtown[0].head)-Vector3.UP*4.8)
+	_check("street posts physically block a side ray, not the road beneath the head",
+		pole_hit and not overhang_clear)
 	var landmark_solid := false
 	if star != null:
 		var ray := PhysicsRayQueryParameters3D.create(star.global_position + Vector3.UP*15,
@@ -87,10 +92,12 @@ func _run() -> void:
 	_check("the identifiable, individually authored landmark is a reserved solid, not a random block",
 		star != null and star.get_meta("landmark_name") == "Times Square Building"
 		and star.get_node("FourFinCrown").multimesh.instance_count == 16 and landmark_solid)
-	var entrance_group: Array[Node] = map.find_children("Entrance_*", "Node3D", true, false)
-	_check("detailed CC0 street entrances load with the downtown building tiles",
-		entrance_group.size() >= 2 and entrance_group.all(func(entry: Node) -> bool:
-			return not entry.find_children("*", "MeshInstance3D", true, false).is_empty()))
+	var reveals := map.find_children("RochesterBuildingReveals","MultiMeshInstance3D",true,false)
+	_check("the new frontage kit provides detailed batched surrounds downtown",
+		not reveals.is_empty() and reveals.all(func(item:MultiMeshInstance3D)->bool: return item.multimesh.instance_count>0))
+	var green: Node3D = map._loaded[Vector2i(-1,-2)].get_node_or_null("RochesterGreenery")
+	var planted: int = green.get_meta("placements").filter(func(row: Dictionary)->bool: return row.get("arrival",false)).size() if green != null else 0
+	_check("arrival has deterministic foliage accents kept beyond sidewalk clearances",planted>=3)
 	if OS.get_environment("FQ_ROADSIDE_DETAIL_CAPTURE") == "1":
 		await _capture_city_detail(shell,clock,lighting,signpost,downtown[0])
 	clock.skip_to_phase(&"midnight")
@@ -98,7 +105,7 @@ func _run() -> void:
 	var lights_downtown := _count(lighting)
 	_check("downtown gets real night spots at the default spawn without a second pool",
 		lights_downtown == 3 and lighting._assignments.all(func(id: int) -> bool:
-			return id >= 0 and lighting._fixtures[id].street == "West Main Street"))
+			return id >= 0 and lighting._fixtures[id].street in ["West Main Street","Street-name junction"]))
 	clock.skip_to_phase(&"noon")
 	var upper := Vector3(JUNCTION.x, map._deck_height(JUNCTION,1.0,"I-490"), JUNCTION.y)
 	var lower := Vector3(JUNCTION.x, map._deck_height(JUNCTION,0.0,"S-590"), JUNCTION.y)
@@ -128,8 +135,8 @@ func _run() -> void:
 	_check("street lights cast no shadows and leave the vehicle headlight intact",
 		lighting._spots.all(func(s: SpotLight3D) -> bool: return not s.shadow_enabled)
 		and map.get_node("Sedan")._headlight.spot_range > 25.0)
-	var graph_sign: Array = lighting._sign_cells.values()[0][0]
-	var sign_xz := Vector2(graph_sign[0],graph_sign[1])
+	var graph_sign: Dictionary = lighting._sign_cells.values()[0][0]
+	var sign_xz: Vector2 = graph_sign.p
 	lighting._refresh(lighting.to_global(Vector3(sign_xz.x,map._grade.sample(sign_xz),sign_xz.y)))
 	_check("real network four-way receives both names with local-only sign cost",
 		lighting._live_signs.has(sign_xz) and lighting._live_signs.size() < 8 and lighting._sign_cells.size() >= 20
@@ -178,7 +185,7 @@ func _capture_city_detail(shell: Node,clock: DayNightCycle,lights: Node3D,signpo
 	cam.fov = 55.0
 	cam.make_current()
 	clock.set_fog_enabled(false)
-	var p := signpost.global_position+Vector3.UP*2.70
+	var p := signpost.global_position+Vector3(0.65,3.71,0.36)
 	cam.global_position = p+Vector3(0.2,0.1,4.3)
 	cam.look_at(p)
 	await _city_image("day-street-name")
@@ -223,6 +230,12 @@ func _city_image(name_: String) -> Image:
 	var path := OS.get_environment("FQ_CONTRACT_USER_ROOT").path_join(name_+".png")
 	_check("capture " + name_,image_.save_png(path) == OK)
 	return image_
+
+
+func _side_hit(map: Node3D,p: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(p-Vector3.RIGHT*0.7,p+Vector3.RIGHT*0.7,1)
+	var hit := map.get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and hit.collider.is_in_group("rochester_street_pole")
 
 
 func _road_hit(player: PhysicsBody3D, point: Vector3) -> bool:

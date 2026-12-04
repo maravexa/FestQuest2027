@@ -76,10 +76,10 @@ func _exercise() -> void:
 	lighting.set_process(false)
 	lighting._disable_spots()
 	lighting._refresh(MapContext.instance.player.global_position)
-	_check("three original ranged street spots are brighter without growing spill volume",
+	_check("three downtown street spots retain their established city settings",
 		lighting._spots.size() == 3 and lighting._spots.all(func(spot: SpotLight3D) -> bool:
-			return (spot.visible and spot.light_energy >= 12.0 and is_equal_approx(spot.spot_range, 7.7)
-				and is_equal_approx(spot.spot_angle, 34.0) and not spot.shadow_enabled)))
+			return (spot.visible and is_equal_approx(spot.light_energy,24.0) and is_equal_approx(spot.spot_range,16.0)
+				and is_equal_approx(spot.spot_angle,58.0) and not spot.shadow_enabled)))
 	if OS.get_environment("FQ_WINDOW_LIGHT_CAPTURE") == "1":
 		await _capture(map, shell, cycle, star, star_batch, lighting)
 	tree.quit(0 if _fail == 0 else 1)

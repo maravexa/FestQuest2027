@@ -28,6 +28,8 @@ const LIGHT_DISTANCE_M := 96.0
 const VISUAL_DISTANCE_M := 200.0
 const CELL_M := 64.0
 const REFRESH_SEC := 0.15
+const DOWNTOWN_SIGN := Vector2(-95.8,-274.5)
+const MAX_SIGN_LIGHTS := 12
 
 var _cycle: DayNightCycle
 var _night := false
@@ -39,6 +41,8 @@ var _fixture_cells: Dictionary = {}
 var _cell_ids: Dictionary = {}
 var _sign_cells: Dictionary = {}
 var _live_signs: Dictionary = {}
+var _mast_shape: CylinderShape3D
+var _short_shape: CylinderShape3D
 var _high: Array[ArrayMesh] = []
 var _low: Array[ArrayMesh] = []
 var _lamp_material: StandardMaterial3D
@@ -56,6 +60,8 @@ func _start() -> void:
 	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
 	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
 	_load_curb_fixtures(map)
+	if not map._west_main_patch.is_empty():
+		_add_name_site(map,[DOWNTOWN_SIGN.x,DOWNTOWN_SIGN.y,"W Main St",0.285,"S Fitzhugh St",0.285+PI/2],true,"WestMainFitzhughStreetSign")
 	if _fixtures.is_empty():
 		return
 	_build_visuals()
@@ -116,10 +122,31 @@ func _load_curb_fixtures(map: Node3D) -> void:
 		var cell := Vector2i(floori(base.x/CELL_M),floori(base.z/CELL_M))
 		_fixtures.append({"base":base,"head":head,"outward":outward,"cell":cell,"street":row[4],"elevated":false})
 
+	var count := 0
 	for row: Array in records.get("street_names",[]):
-		var cell := Vector2i(floori(float(row[0])/CELL_M),floori(float(row[1])/CELL_M))
-		var entries: Array = _sign_cells.get_or_add(cell,[])
-		entries.append(row)
+		# Preserve the existing pole network. Select only a sparse subset of
+		# real named corners as extra combo fixtures; retain the others as posts.
+		var p := Vector2(row[0],row[1])
+		var nearby := _fixtures.any(func(f:Dictionary)->bool:
+			return p.distance_squared_to(Vector2(f.base.x,f.base.z)) < 15.0*15.0)
+		var use_light := count < MAX_SIGN_LIGHTS-1 and not nearby
+		count += int(use_light)
+		_add_name_site(map,row,use_light)
+
+
+func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "") -> void:
+	var p := Vector2(row[0],row[1])
+	var cell := Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
+	var out := Vector3(sin(row[3]),0,cos(row[3]))
+	if node_name != "":
+		# The authored corner is on the north sidewalk; light points inward.
+		out = -out
+	var base := Vector3(p.x,map._grade.sample(p)+0.10,p.y)
+	var entries: Array = _sign_cells.get_or_add(cell,[])
+	entries.append({"p":p,"base":base,"row":row,"lamp_mount":on_lamp,"name":node_name})
+	if on_lamp:
+		_fixtures.append({"base":base,"head":base+Vector3.UP*POLE_HEIGHT_M-out*OUTREACH_M,
+			"outward":out,"cell":cell,"street":"Street-name junction","elevated":false,"name_mount":true})
 
 
 func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
@@ -127,18 +154,29 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 	for x in range(-2,3):
 		for z in range(-2,3):
 			var cell := origin+Vector2i(x,z)
-			for row: Array in _sign_cells.get(cell,[]):
-				var p := Vector2(row[0],row[1])
+			for entry: Dictionary in _sign_cells.get(cell,[]):
+				var p: Vector2 = entry.p
 				# Hysteresis prevents creating labels every time the camera
 				# oscillates over the edge of the sign detail range.
 				if p.distance_squared_to(pos) > (105.0*105.0 if _live_signs.has(p) else 92.0*92.0):
 					continue
 				keep[p] = true
 				if not _live_signs.has(p):
-					var signpost := StreetBlades.make_post([[row[2],3.10,row[3]],[row[4],2.73,row[5]]])
-					signpost.position = Vector3(p.x,get_parent()._grade.sample(p),p.y)
+					var row: Array = entry.row
+					# The inner bracket can extend along either the translated
+					# road axis; choose the side facing farther from the junction.
+					var mounting: bool = entry.lamp_mount
+					var signpost := StreetBlades.make_post([[row[2],4.02,row[3],-1.0],[row[4],3.57,row[5],-1.0]],mounting)
+					if entry.name != "":
+						signpost.name=entry.name
+					signpost.set_meta("lamp_mount",mounting)
+					signpost.position = entry.base
 					add_child(signpost)
 					_live_signs[p] = signpost
+					if not mounting:
+						var body:=_pole_body()
+						signpost.add_child(body)
+						_attach_collider(body,Vector3.ZERO,_short_shape)
 	for p: Vector2 in _live_signs.keys():
 		if not keep.has(p):
 			_live_signs[p].hide()
@@ -153,6 +191,8 @@ func _build_visuals() -> void:
 	_lamp_material.emission_energy_multiplier = 2.3
 	_high = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,false,_lamp_material)
 	_low = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,true,_lamp_material)
+	_mast_shape = _pole_shape(0.14,4.9)
+	_short_shape = _pole_shape(0.06,3.42)
 	for i in _fixtures.size():
 		var cell: Vector2i = _fixtures[i].cell
 		if not _cell_ids.has(cell):
@@ -182,7 +222,35 @@ func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
 		batch.multimesh = mm
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		group.add_child(batch)
+	var collision := _pole_body()
+	group.add_child(collision)
+	for id: int in _cell_ids[cell]:
+		var p: Vector3 = _fixtures[id].base-center
+		_attach_collider(collision,p,_mast_shape)
 	return group
+
+
+func _pole_shape(radius: float,height: float) -> CylinderShape3D:
+	var shape := CylinderShape3D.new()
+	shape.radius=radius
+	shape.height=height
+	return shape
+
+
+func _pole_body() -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "StreetPoleCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.add_to_group("rochester_street_pole")
+	return body
+
+
+func _attach_collider(body: StaticBody3D,base: Vector3,shape: CylinderShape3D) -> void:
+	var p:=CollisionShape3D.new()
+	p.shape=shape
+	p.position=base+Vector3.UP*(0.5*shape.height)
+	body.add_child(p)
 
 
 func _link_clock() -> void:
