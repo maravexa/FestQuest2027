@@ -116,6 +116,10 @@ func _run() -> void:
 # anchors production streaming; no steering, crash, collision, or input claim.
 func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, clock: DayNightCycle) -> Dictionary:
 	clock.skip_to_phase(&"noon")
+	var audit_mph := 55.0
+	var chosen_mph := OS.get_environment("FQ_ART_MPH")
+	if chosen_mph.is_valid_float():
+		audit_mph = clampf(float(chosen_mph),10.0,155.0)
 	var route := PackedVector2Array([Vector2(-164.4,107.2),Vector2(-154.8,110.6),Vector2(-101,125.7),Vector2(-50.2,139.9),Vector2(-36.5,145.2),Vector2(20.2,162.8),Vector2(99.3,182.9),Vector2(137.6,190.3),Vector2(173.3,195.4),Vector2(211.5,200.1),Vector2(256,204.6),Vector2(279.2,206.8),Vector2(360.5,213.8),Vector2(397.9,217.8),Vector2(427.7,223.1),Vector2(453.8,231.9),Vector2(478.1,243.2),Vector2(498.8,256)])
 	var lengths := PackedFloat32Array([0.0])
 	for i in range(1, route.size()):
@@ -143,7 +147,7 @@ func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, cl
 	var last := start
 	var leg := 1
 	while true:
-		var dist_m := minf((Time.get_ticks_usec()-start)*0.000001*24.5872,lengths[-1]) # 55 mph
+		var dist_m := minf((Time.get_ticks_usec()-start)*0.000001*audit_mph*0.44704,lengths[-1])
 		while leg+1 < route.size() and lengths[leg] < dist_m:
 			leg += 1
 		var point := route[leg-1].lerp(route[leg],inverse_lerp(lengths[leg-1],lengths[leg],dist_m))
@@ -169,7 +173,7 @@ func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, cl
 			break
 	frame_ms.sort()
 	var n := frame_ms.size()
-	var result := {"meters":lengths[-1],"mph":55.0,"samples":n,"centers":centers.size(),"center_not_loaded_frames":missing_center_frames,"peak_queued_tiles":max_queue,"peak_draw_calls":peak_draws,"peak_primitives":peak_tris,"present_p50_ms":frame_ms[ceili(n*0.50)-1],"present_p95_ms":frame_ms[ceili(n*0.95)-1],"present_p99_ms":frame_ms[ceili(n*0.99)-1],"present_max_ms":frame_ms[-1]}
+	var result := {"meters":lengths[-1],"mph":audit_mph,"samples":n,"centers":centers.size(),"center_not_loaded_frames":missing_center_frames,"peak_queued_tiles":max_queue,"peak_draw_calls":peak_draws,"peak_primitives":peak_tris,"present_p50_ms":frame_ms[ceili(n*0.50)-1],"present_p95_ms":frame_ms[ceili(n*0.95)-1],"present_p99_ms":frame_ms[ceili(n*0.99)-1],"present_max_ms":frame_ms[-1]}
 	stalls.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.present_ms>b.present_ms)
 	result["intervals_over_33ms"] = stalls.size()
 	result["slowest_over_33ms"] = stalls.slice(0,mini(5,stalls.size()))
