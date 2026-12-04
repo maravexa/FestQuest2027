@@ -1,7 +1,13 @@
-## Rochester-only lighting pilot for downtown and the westbound I-490 bridge.
-## Both sites share one night-light budget.
-## A later road graph baker can feed placements without changing the light pool.
+## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
+
+const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
+const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
+const CURB_FIXTURES := "res://ff27/data/rochester/rochester-curb-fixtures.json"
+const DETAIL_M := 85.0
+const CITY_RANGE_M := 16.0
+const CITY_ANGLE_DEG := 58.0
+const CITY_ENERGY := 24.0
 
 const BRIDGE_PATH := [
 	Vector2(5185.21, 1189.05), Vector2(5243.26, 1209.82),
@@ -30,6 +36,11 @@ var _spots: Array[SpotLight3D] = []
 var _assignments: Array[int] = []
 var _fixtures: Array[Dictionary] = []
 var _fixture_cells: Dictionary = {}
+var _cell_ids: Dictionary = {}
+var _sign_cells: Dictionary = {}
+var _live_signs: Dictionary = {}
+var _high: Array[ArrayMesh] = []
+var _low: Array[ArrayMesh] = []
 var _lamp_material: StandardMaterial3D
 
 
@@ -44,6 +55,7 @@ func _start() -> void:
 		return
 	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
 	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
+	_load_curb_fixtures(map)
 	if _fixtures.is_empty():
 		return
 	_build_visuals()
@@ -84,62 +96,93 @@ func _build_path(map: Node3D, path: Array, level: float, street: String, offset:
 				var base := target + outward*offset
 				var head := base + Vector3.UP*POLE_HEIGHT_M - outward*OUTREACH_M
 				var cell := Vector2i(floori(base.x/CELL_M), floori(base.z/CELL_M))
-				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street})
+				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street, "elevated": level > 0.1})
 			station += LAMP_SPACING_M
 		traversed += length
 
 
+func _load_curb_fixtures(map: Node3D) -> void:
+	var file := FileAccess.open(CURB_FIXTURES,FileAccess.READ)
+	if file == null or file.get_length() > 200000:
+		return
+	var records: Variant = JSON.parse_string(file.get_as_text())
+	if not records is Dictionary or records.get("format") != 1 or records.get("source_sha256") != FileAccess.get_sha256(map.GIS_PATH):
+		return
+	for row: Array in records.fixtures:
+		var base := Vector3(row[0],0,row[1])
+		base.y = map._grade.sample(Vector2(base.x,base.z))
+		var outward := Vector3(row[2],0,row[3]).normalized()
+		var head := base + Vector3.UP*POLE_HEIGHT_M - outward*OUTREACH_M
+		var cell := Vector2i(floori(base.x/CELL_M),floori(base.z/CELL_M))
+		_fixtures.append({"base":base,"head":head,"outward":outward,"cell":cell,"street":row[4],"elevated":false})
+
+	for row: Array in records.get("street_names",[]):
+		var cell := Vector2i(floori(float(row[0])/CELL_M),floori(float(row[1])/CELL_M))
+		var entries: Array = _sign_cells.get_or_add(cell,[])
+		entries.append(row)
+
+
+func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
+	var keep := {}
+	for x in range(-2,3):
+		for z in range(-2,3):
+			var cell := origin+Vector2i(x,z)
+			for row: Array in _sign_cells.get(cell,[]):
+				var p := Vector2(row[0],row[1])
+				# Hysteresis prevents creating labels every time the camera
+				# oscillates over the edge of the sign detail range.
+				if p.distance_squared_to(pos) > (105.0*105.0 if _live_signs.has(p) else 92.0*92.0):
+					continue
+				keep[p] = true
+				if not _live_signs.has(p):
+					var signpost := StreetBlades.make_post([[row[2],3.10,row[3]],[row[4],2.73,row[5]]])
+					signpost.position = Vector3(p.x,get_parent()._grade.sample(p),p.y)
+					add_child(signpost)
+					_live_signs[p] = signpost
+	for p: Vector2 in _live_signs.keys():
+		if not keep.has(p):
+			_live_signs[p].hide()
+			_live_signs[p].queue_free()
+			_live_signs.erase(p)
+
+
 func _build_visuals() -> void:
-	var pole_material := StandardMaterial3D.new()
-	pole_material.albedo_color = Color(0.25, 0.29, 0.30)
-	pole_material.roughness = 0.65
 	_lamp_material = StandardMaterial3D.new()
-	_lamp_material.albedo_color = Color(0.78, 0.71, 0.6)
-	_lamp_material.emission = Color(1.0, 0.78, 0.52)
-	_lamp_material.emission_energy_multiplier = 2.0
-	var body_mesh := BoxMesh.new()
-	body_mesh.material = pole_material
-	var lens_mesh := BoxMesh.new()
-	lens_mesh.material = _lamp_material
-	var by_cell := {}
-	for fixture in _fixtures:
-		var cell: Vector2i = fixture.cell
-		if not by_cell.has(cell):
-			by_cell[cell] = []
-		by_cell[cell].append(fixture)
-	for cell: Vector2i in by_cell:
-		var group := Node3D.new()
-		group.name = "Fixtures_%d_%d" % [cell.x, cell.y]
-		add_child(group)
-		group.hide()
-		_fixture_cells[cell] = group
-		var frames: Array[Transform3D] = []
-		var lenses: Array[Transform3D] = []
-		for fixture: Dictionary in by_cell[cell]:
-			var base: Vector3 = fixture.base
-			var head: Vector3 = fixture.head
-			var outward: Vector3 = fixture.outward
-			var arm_basis := Basis.looking_at(outward)
-			frames.append(Transform3D(Basis.from_scale(Vector3(0.22, POLE_HEIGHT_M, 0.22)),
-				base + Vector3.UP*POLE_HEIGHT_M*0.5))
-			frames.append(Transform3D(arm_basis.scaled_local(Vector3(0.18, 0.18, OUTREACH_M)),
-				head + outward*OUTREACH_M*0.5))
-			lenses.append(Transform3D(arm_basis.scaled_local(Vector3(0.46, 0.14, 0.68)), head))
-		_add_batch(group, body_mesh, frames)
-		_add_batch(group, lens_mesh, lenses)
+	_lamp_material.albedo_color = Color(0.88, 0.86, 0.75)
+	_lamp_material.emission = Color(1.0, 0.85, 0.60)
+	_lamp_material.emission_energy_multiplier = 2.3
+	_high = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,false,_lamp_material)
+	_low = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,true,_lamp_material)
+	for i in _fixtures.size():
+		var cell: Vector2i = _fixtures[i].cell
+		if not _cell_ids.has(cell):
+			_cell_ids[cell] = []
+		_cell_ids[cell].append(i)
 
 
-func _add_batch(parent: Node3D, mesh: Mesh, frames: Array[Transform3D]) -> void:
-	var instances := MultiMesh.new()
-	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.mesh = mesh
-	instances.instance_count = frames.size()
-	for i in frames.size():
-		instances.set_instance_transform(i, frames[i])
-	var batch := MultiMeshInstance3D.new()
-	batch.multimesh = instances
-	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(batch)
+func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
+	var group := Node3D.new()
+	var center := Vector3(cell.x*CELL_M,0,cell.y*CELL_M)
+	group.name = "Fixtures_%d_%d" % [cell.x,cell.y]
+	group.position = center
+	group.set_meta("detail",detail)
+	add_child(group)
+	_fixture_cells[cell] = group
+	for surface in 2:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _high[surface] if detail else _low[surface]
+		mm.instance_count = _cell_ids[cell].size()
+		for i in mm.instance_count:
+			var item: Dictionary = _fixtures[_cell_ids[cell][i]]
+			# Basis.looking_at maps -Z into the street, +Z to back of curb.
+			var orientation := Basis.looking_at(-Vector3(item.outward))
+			mm.set_instance_transform(i,Transform3D(orientation,Vector3(item.base)-center))
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = mm
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		group.add_child(batch)
+	return group
 
 
 func _link_clock() -> void:
@@ -177,17 +220,42 @@ func _process(delta: float) -> void:
 
 func _refresh(world_observer: Vector3) -> void:
 	var observer := to_local(world_observer)
-	for cell: Vector2i in _fixture_cells:
-		var midpoint := (Vector2(cell) + Vector2.ONE*0.5)*CELL_M
-		_fixture_cells[cell].visible = midpoint.distance_squared_to(Vector2(observer.x, observer.z)) < VISUAL_DISTANCE_M*VISUAL_DISTANCE_M
+	var pos2 := Vector2(observer.x,observer.z)
+	var origin := Vector2i(floori(pos2.x/CELL_M),floori(pos2.y/CELL_M))
+	_update_name_signs(origin,pos2)
+	var active := {}
+	var candidates: Array[Dictionary] = []
+	# Query a bounded local neighborhood. Never scan all resident/city fixtures.
+	var radius := ceili(VISUAL_DISTANCE_M/CELL_M)+1
+	for x in range(-radius,radius+1):
+		for z in range(-radius,radius+1):
+			var cell := origin+Vector2i(x,z)
+			if not _cell_ids.has(cell):
+				continue
+			var dist := (Vector2(cell)*CELL_M+Vector2.ONE*CELL_M*0.5).distance_to(pos2)
+			if dist > VISUAL_DISTANCE_M:
+				continue
+			var group: Node3D = _fixture_cells.get(cell)
+			var detail := dist < DETAIL_M
+			if group == null:
+				group = _mount_cell(cell,detail)
+			elif detail != bool(group.get_meta("detail")) and absf(dist-DETAIL_M) > 8.0:
+				group.set_meta("detail",detail)
+				for surface in 2:
+					group.get_child(surface).multimesh.mesh = _high[surface] if detail else _low[surface]
+			active[cell] = true
+			if _night:
+				for i: int in _cell_ids[cell]:
+					var d := observer.distance_squared_to(_fixtures[i].head)
+					if d <= LIGHT_DISTANCE_M*LIGHT_DISTANCE_M:
+						candidates.append({"id":i,"d":d*0.90 if _assignments.has(i) else d})
+	for cell: Vector2i in _fixture_cells.keys():
+		if not active.has(cell):
+			_fixture_cells[cell].hide()
+			_fixture_cells[cell].queue_free()
+			_fixture_cells.erase(cell)
 	if not _night:
 		return
-	var candidates: Array[Dictionary] = []
-	for i in _fixtures.size():
-		var d := observer.distance_squared_to(_fixtures[i].head)
-		if d <= LIGHT_DISTANCE_M*LIGHT_DISTANCE_M:
-			# A small keep-alive margin avoids exchanging equal-distance fixtures.
-			candidates.append({"id": i, "d": d*0.90 if _assignments.has(i) else d})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a.d < b.d if not is_equal_approx(a.d, b.d) else a.id < b.id)
 	var desired: Array[int] = []
@@ -202,6 +270,10 @@ func _refresh(world_observer: Vector3) -> void:
 			continue
 		var slot := _assignments.find(-1)
 		_assignments[slot] = id
+		var bridge: bool = _fixtures[id].elevated
+		_spots[slot].spot_range = SPOT_RANGE_M if bridge else CITY_RANGE_M
+		_spots[slot].spot_angle = SPOT_ANGLE_DEG if bridge else CITY_ANGLE_DEG
+		_spots[slot].light_energy = SPOT_ENERGY if bridge else CITY_ENERGY
 		_spots[slot].position = _fixtures[id].head
 		_spots[slot].show()
 
