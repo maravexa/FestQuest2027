@@ -15,6 +15,11 @@ const SHOULDER_FULL := 8.0
 const SHOULDER_FEATHER := 18.0
 const ROAD_CLEARANCE := 0.24
 const FITTED_ROAD_CLEARANCE := 0.46
+# Local embankment follows only fitted at-grade geometry. Unlike surveyed
+# bridge profiles this never creates a fill between different topology levels.
+const GRADED_FILL_TRIGGER := 0.14
+const GRADED_FILL_CAP := 2.4
+const GRADED_FILL_SHOULDER := 10.0
 
 var _buckets: Dictionary = {}
 var _cut_protection: Dictionary = {}
@@ -134,7 +139,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			# because a topology tag changed. A fitted *cut* may seat the land
 			# near a formerly elevated row that now approaches the true slope.
 			var marker_level := lerpf(float(row[4]),float(row[5]),0.5)
-			if not fitted and float(deck.call(marker,marker_level,route))-float(heights.call(marker.x,marker.y)) > 0.60:
+			if not fitted and fitted_curve.is_empty() and float(deck.call(marker,marker_level,route))-float(heights.call(marker.x,marker.y)) > 0.60:
 				continue
 			var radius := width+SHOULDER_FEATHER
 			# When the standard at-grade sampler is in use, the height callback is
@@ -216,6 +221,9 @@ func begin_patch() -> void:
 func sample(p: Vector2) -> float:
 	var source := float(_elevation.call(p.x,p.y))
 	var result := source
+	var fill := source
+	var fill_influence := 0.0
+	var pavement_limit := INF
 	var detail := 1.0
 	for hint: Array in _buckets.get(_cell(p),[]):
 		var closest := Geometry2D.get_closest_point_to_segment(p,hint[0],hint[1])
@@ -231,13 +239,13 @@ func sample(p: Vector2) -> float:
 		if is_street and distance>=width+12.0:
 			continue
 		var deck: float
-		if _use_rochester_reference and not hint[7]:
+		var fit_delta := 0.0
+		var curve:PackedInt32Array=hint[13]
+		if _use_rochester_reference and not hint[12] and (not hint[7] or not curve.is_empty()):
 			var raw := source if distance_squared==0.0 else float(_elevation.call(closest.x,closest.y))
-			deck=raw+0.25-cut
-			var curve:PackedInt32Array=hint[13]
 			if not curve.is_empty():
-				deck+=NetFit.at_station(curve,(closest-Vector2(hint[0])).dot(Vector2(hint[1])-Vector2(hint[0]))*float(hint[14]))
-			# h - raw <= .25 here; the separately authored bridge may exceed .60.
+				fit_delta=NetFit.at_station(curve,(closest-Vector2(hint[0])).dot(Vector2(hint[1])-Vector2(hint[0]))*float(hint[14]))
+			deck=raw+0.25-cut+fit_delta
 		else:
 			var level := 0.0
 			if hint[12]:
@@ -252,8 +260,27 @@ func sample(p: Vector2) -> float:
 		if is_street:
 			extent=1.0-smoothstep(width+5.0,width+12.0,distance)
 			clearance=lerpf(ROAD_CLEARANCE,CUT_SEAT_CLEARANCE_M,smoothstep(width,width+3.0,distance))
-		var bounded_cut := maxf(source-4.5, minf(source,deck-clearance))
+		var underside:=deck-clearance
+		var bounded_cut := maxf(source-4.5,minf(source,underside))
 		result = minf(result,lerpf(source,bounded_cut,extent))
+		# A neighboring same-level road retains its own low clearance even
+		# if an embankment is feathered into its footprint. No filling on a
+		# surveyed deck; its height is still independent of this ground mesh.
+		if float(hint[10])==0.0 and float(hint[11])==0.0 and distance<=width+2.0:
+			pavement_limit=minf(pavement_limit,underside)
+		if fit_delta>GRADED_FILL_TRIGGER and distance<width+GRADED_FILL_SHOULDER:
+			var lateral:=1.0-smoothstep(width+2.0,width+GRADED_FILL_SHOULDER,distance)
+			var longitudinal:=smoothstep(GRADED_FILL_TRIGGER,0.30,fit_delta)
+			var wanted:=clampf(underside,source,source+GRADED_FILL_CAP)
+			var influence:=lateral*longitudinal
+			if wanted>source:
+				fill=maxf(fill,lerpf(source,wanted,influence))
+				fill_influence=maxf(fill_influence,influence)
+	if fill>source:
+		# Cut feathers from a parallel road must not excavate the other
+		# carriageway's center. Their crop under the actual lower pavement
+		# still wins where two real footprints overlap.
+		result=minf(lerpf(result,fill,fill_influence),pavement_limit)
 	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land
 	# is suppressed around road cuts, so it cannot poke through driving surfaces.
 	return result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail

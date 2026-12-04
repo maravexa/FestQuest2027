@@ -198,3 +198,59 @@ FQ_ROAD_AUDIT_SURVEY=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1 \
 FQ_ROAD_AUDIT_VIEWS=ames-surveyed-deck,genesee-surveyed-deck,ridge-surveyed-deck \
 FQ_AUDIT_GODOT=/path/to/pinned/godot bash tools/capture_rochester_road_audit.sh
 ```
+
+## Connected at-grade profiles and earthwork
+
+Bare-earth elevation remains the source for the city landscape, but it is
+not a surveyed driving surface. The offline road fit now uses a wider
+longitudinal window along exact same-route, same-level chains. It selects
+the stronger fit only when the sampled curvature falls without a material
+increase in maximum grade or area over the game screen. The old fit is
+the fallback. End collars preserve junction ties. True bridge buffers
+remain in place, while prior ordinary at-grade windows reserve only their
+exact spans, rather than blocking a parallel carriageway. The approved
+millimetre corrections still feed the same mesh, collision and road
+height lookup; this does not alter the horizontal road graph.
+
+On fitted at-grade corridors the terrain can now form low fills as well
+as cuts. Shoulder shaping follows the pavement and feathers into the
+original ground. Existing grade-separated profiles remain in their own
+vertical model. Fill is bounded and clipped beneath any nearby ordinary
+pavement so it cannot cover an adjacent carriageway. This is a game
+landform fit, not a survey or a DOT compliance claim.
+
+Bake: 22,110 corrected spans / 921.29 km, including 549.34 km in 2,387
+more strongly fitted chains. The largest baked pavement shift was +0.70 m
+up and -1.12 m down. Godot 4.7.2 checked the same 36,402 road rows with
+the same audit thresholds:
+
+| Screen | Before | After |
+| --- | ---: | ---: |
+| Grade | 1,145 | 1,067 |
+| Crest | 1,292 | 1,173 |
+| Sag | 1,070 | 955 |
+| Curve radius | 454 | 454 |
+| Bank | 40 | 40 |
+| Junction skew | 177 | 177 |
+| Total | 4,178 | 3,866 |
+
+East I-490 source 515877624 (around X 7,282 / Z 3,495) had five
+grade warnings, the worst 9.00%, and seven crest/sag reviews. All twelve
+clear on the new rendered/physical road sections; its sampled peak is 1.98%.
+The opposite
+carriageway retains its separately qualified ordinary windows and
+has one more sag review outside those windows. West I-490 source
+442396303 near X -2,480 / Z -560 drops its 4.48% grade warning and
+crest review. Its raised proof stations had up to 0.70 m of supporting
+fill, with a residual pavement-to-terrain separation of at most 0.251 m
+at those stations. There are still 3,866 screens in the register.
+Major interchange reconstruction, horizontal lane taper details
+and grade-separated structures require source work rather than
+stronger DEM smoothing.
+
+Rebuild with the existing Python 3 + NumPy offline tool:
+
+    python3 -B tools/bake_rochester_network_alignment.py
+
+The production verification fixture is
+res://tools/verify_rochester_at_grade_earthwork.tscn.
