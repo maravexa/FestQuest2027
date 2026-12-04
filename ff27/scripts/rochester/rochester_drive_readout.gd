@@ -1,4 +1,4 @@
-## Lightweight, noninteractive driving readout for Rochester only.
+## Lightweight, noninteractive movement readout for Rochester only.
 extends PanelContainer
 
 var actual: Label
@@ -6,6 +6,10 @@ var limit_value: Label
 var limit_caption: Label
 var vehicle_name: Label
 var _help: Label
+var _cruise: Label
+var _divider: VSeparator
+var _signpost: VBoxContainer
+var _foot_mode := false
 
 
 func _ready() -> void:
@@ -43,18 +47,22 @@ func _ready() -> void:
 	actual = _label(row,"0 MPH",UITextStandard.Role.DISPLAY)
 	actual.name = "ActualMPH"
 	actual.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sep := VSeparator.new()
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(sep)
-	var signpost := VBoxContainer.new()
-	signpost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	signpost.custom_minimum_size.x = 110
-	signpost.alignment = BoxContainer.ALIGNMENT_CENTER
-	signpost.add_theme_constant_override("separation",0)
-	row.add_child(signpost)
-	limit_caption = _label(signpost,"MAP LIMIT",UITextStandard.Role.SECTION)
-	limit_value = _label(signpost,"Unknown",UITextStandard.Role.SUBTITLE)
+	_divider = VSeparator.new()
+	_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_divider)
+	_signpost = VBoxContainer.new()
+	_signpost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_signpost.custom_minimum_size.x = 110
+	_signpost.alignment = BoxContainer.ALIGNMENT_CENTER
+	_signpost.add_theme_constant_override("separation",0)
+	row.add_child(_signpost)
+	limit_caption = _label(_signpost,"MAP LIMIT",UITextStandard.Role.SECTION)
+	limit_value = _label(_signpost,"Unknown",UITextStandard.Role.SUBTITLE)
 	limit_value.name = "MapLimitMPH"
+	_cruise = _label(stack,"",UITextStandard.Role.CAPTION)
+	_cruise.name = "CruiseSpeedCap"
+	_cruise.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cruise.hide()
 	_help = _label(stack,"WASD drive  ·  Space brake  ·  E exit",UITextStandard.Role.CAPTION)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
@@ -64,10 +72,56 @@ func set_developer_controls(active: bool, has_cockpit: bool = false) -> void:
 	var help := "Dev: Space fly  ·  R/F altitude  ·  Shift boost" if active else "WASD drive  ·  Space brake  ·  E exit"
 	if has_cockpit and KeybindManager.get_keycode(&"toggle_camera_mode") != 0:
 		help += "  ·  %s view" % KeybindManager.get_key_label(&"toggle_camera_mode")
+	if KeybindManager.get_keycode(&"rochester_cruise_cap") != 0:
+		help += "  ·  %s cap" % KeybindManager.get_key_label(&"rochester_cruise_cap")
 	_help.text = help
 
 
+func update_cruise(status: Dictionary) -> void:
+	var state := str(status.get("state","off"))
+	_cruise.visible = not _foot_mode and state!="off"
+	if not _cruise.visible:
+		return
+	match state:
+		"active":
+			_cruise.text = "Cruise cap: %d MPH" % int(status.get("mph",0))
+			_cruise.add_theme_color_override("font_color",Color(0.50,0.94,1.0))
+		"airborne":
+			_cruise.text = "Cruise suspended: airborne"
+			_cruise.add_theme_color_override("font_color",Color(0.98,0.83,0.50))
+		_:
+			_cruise.text = "Cruise waiting: no verified limit"
+			_cruise.add_theme_color_override("font_color",Color(0.98,0.83,0.50))
+
+
+func update_on_foot(metres_per_second: float, mode: String = "On Foot") -> void:
+	_set_foot_mode(true)
+	actual.text = "%.1f MPH" % (maxf(metres_per_second,0.0)*3600.0/1609.344)
+	vehicle_name.text = mode
+
+
+func _set_foot_mode(enabled: bool) -> void:
+	if _foot_mode == enabled:
+		return
+	_foot_mode = enabled
+	_divider.visible = not enabled
+	_signpost.visible = not enabled
+	_help.visible = not enabled
+	if enabled:
+		_cruise.hide()
+	offset_left = -244 if enabled else -396
+	# Re-apply the desired width after hiding a previous container's contents.
+	# Their cached minimum size otherwise keeps the old driver's width.
+	call_deferred("_reset_movement_card_width",enabled)
+
+
+func _reset_movement_card_width(foot_mode: bool) -> void:
+	if _foot_mode == foot_mode:
+		offset_left = -244 if foot_mode else -396
+
+
 func update_speed(mph: int, vehicle: String, on_mapped_road: bool, posted_mph: int) -> void:
+	_set_foot_mode(false)
 	actual.text = "%d MPH" % mph
 	vehicle_name.text = vehicle
 	limit_caption.text = "MAP LIMIT"

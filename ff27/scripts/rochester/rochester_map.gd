@@ -489,11 +489,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(_occupied):
 		if _occupied.try_exit():
 			_occupied = null
+			_update_drive_hud(ctx.player)
 		get_viewport().set_input_as_handled()
 		return
 	var ride := _nearest_vehicle(ctx.player.global_position)
 	if ride != null and ride.try_enter(ctx.player):
 		_occupied = ride
+		_update_drive_hud(ctx.player)
 		get_viewport().set_input_as_handled()
 
 
@@ -545,14 +547,20 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		facing = -_occupied.global_basis.z
 	var road := _street_match(feet,_current_street)
 	_current_street = str(road.get("name",""))
+	var map_closed: bool = not (is_instance_valid(_navigation) and _navigation.is_map_open())
 	if driving:
 		_drive_prompt.text = ""
-		_drive_readout.visible = not (is_instance_valid(_navigation) and _navigation.is_map_open())
-		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),
-			bool(road.get("on_road",false)),int(road.get("posted_mph",0)))
+		_drive_readout.visible = map_closed
+		var on_road := bool(road.get("on_road",false))
+		var posted_mph := int(road.get("posted_mph",0))
+		_occupied.set_cruise_road_limit(on_road,posted_mph)
+		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),on_road,posted_mph)
+		_drive_readout.update_cruise(_occupied.cruise_cap_status())
 		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
 	else:
-		_drive_readout.hide()
+		_drive_readout.visible = map_closed and player.is_on_foot_speed_available() and not player.favorites_open()
+		if _drive_readout.visible:
+			_drive_readout.update_on_foot(player.on_foot_speed_mps())
 		var ride := _nearest_vehicle(player.global_position)
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
 	if is_instance_valid(_navigation):

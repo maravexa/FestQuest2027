@@ -12,11 +12,22 @@ named eastbound ramp, or explore the cross-town road geometry. These are prototy
 not simulations of suspension, transmissions, or motorcycle balance. Scroll the wheel
 to ease the occupied chase camera in and out. The **bottom-right** card shows measured
 planar speed in **MPH**; chase view also uses a modest speed-sensitive field of view
-without changing vehicle performance. The separate
-**Map Limit** field is informational game data: it shows a posted value only for a
-matched segment from the map snapshot, **Unknown** on unreviewed or ambiguous mapped
-roads, and **Off road** where no mapped road surface matches. It does not enforce
-limits, add fines, or represent live or legal navigation guidance.
+without changing vehicle performance. On foot the same card uses a decimal
+place and measures actual horizontal movement, including zero at an obstacle.
+Rochester's ordinary walk and run target about **3.0 and 9.0 MPH** before effects
+such as stamina; other maps keep their own movement profiles.
+
+**J** toggles the remappable **Rochester Cruise Cap** for the current ride. It
+limits forward throttle to the matched posted speed **plus 5 MPH** without
+holding speed or pressing the brakes. When a lower limit is acquired it rolls
+off speed smoothly. The cap waits on unreviewed, ambiguous or off-road surfaces
+rather than using the last number. It suspends during flight, and dismounting
+turns it off. Ground boost does not bypass an active cap.
+
+**Map Limit** comes from the verified map snapshot. Unreviewed road segments
+show **Unknown**, and unmapped ground shows **Off road**. The number is distinct
+from measured MPH and the optional cruise cap. The system does not add fines or
+represent live or legal navigation guidance.
 The occupied sedan casts two forward beams; the motorcycle casts one. Both have a
 dim red rear light that brightens while braking and dims again when the brake releases.
 

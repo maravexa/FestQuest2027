@@ -6,11 +6,12 @@ set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   "") capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
+  --movement-hud) export FQ_NATIVE_MOVEMENT_HUD=1; capture=tools/verify_rochester_movement_hud.gd; required=cruise.png ;;
   --corridor-drive) export FQ_BROAD_NATIVE=1; capture=tools/verify_rochester_broad_south.gd; required=result.json ;;
   --corridor) export FQ_ROAD_AUDIT_CORRIDOR=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--corridor|--corridor-drive|--celestials|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--movement-hud|--corridor|--corridor-drive|--celestials|--window-city]" >&2; exit 2 ;;
 esac
 godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
 test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
@@ -58,5 +59,5 @@ test -s "$p/$required"
 if [[ "$required" == result.json ]]; then
   cat "$p/result.json"
 else
-  grep '^FQ_CELESTIAL' "$p/run.log"
+  grep -E '^FQ_(CELESTIAL|ROC)' "$p/run.log"
 fi

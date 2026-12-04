@@ -147,7 +147,9 @@ func _exercise() -> void:
 		_check("dismount turns off front and rear world lights", not tail.visible
 			and headlights.all(func(light: SpotLight3D) -> bool: return not light.visible))
 		map._update_drive_hud(player)
-		_check("dismount hides the driving readout", not map._drive_readout.visible)
+		_check("dismount returns to on-foot MPH with no map-limit panel",
+			map._drive_readout.visible and map._drive_readout.vehicle_name.text=="On Foot"
+			and not map._drive_readout._signpost.visible)
 		if ride.driver == player:
 			ride.release_driver(true)
 			map._occupied = null
