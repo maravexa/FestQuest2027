@@ -46,14 +46,13 @@ func _exercise() -> void:
 	var riverbed:=Vector3(broad.x,level-bed+0.18,broad.y)
 	_check("the center channel is several metres deep, rather than a terrain shelf",bed>3.7
 		and river.bed_depth(Vector2(1121,-11690))>6.0)
-	_check("vehicle drive policy rejects a submerged sweep while leaving actual upper deck clearance",
-		not map.vehicle_path_dry(riverbed,riverbed+Vector3(1,0,0))
-		and not map.vehicle_path_dry(riverbed,riverbed)
-		and map.vehicle_path_dry(Vector3(238,map._deck_height(Vector2(238,-188.52),0.6,"S-31")+0.18,-188.52),
-			Vector3(285,map._deck_height(Vector2(285,-188.52),0.6,"S-31")+0.18,-188.52)))
-	var shore:=Vector3(banks.x+0.5,level-0.12,broad.y)
-	_check("dry land and a shallow bank are not treated as an invisible wall",
-		map.vehicle_path_dry(shore,shore+Vector3(-1,0,0)))
+	var deck:=Vector3(238,map._deck_height(Vector2(238,-188.52),0.6,"S-31")+0.18,-188.52)
+	var depth_probe:CharacterBody3D=map.get_node("Motorcycle")
+	_check("water adapter shares river bed/surface; depth at the upper deck is zero",
+		is_equal_approx(WaterSurface.base_level_at(broad.x,broad.y),level)
+		and WaterSurface.bed_level_at(broad.x,broad.y)<=level-3.7
+		and depth_probe._wheel_immersion(riverbed)>3.6 and depth_probe._wheel_immersion(deck)<0.01)
+	_check("dry land is not a swim surface",not WaterSurface.has_water(WaterSurface.base_level_at(404,-200)))
 	var below_bridge:=Vector2(278,-149)
 	var tile:Vector2i=map._tile_for(below_bridge)
 	if not map._loaded.has(tile):
@@ -168,26 +167,34 @@ func _verify_river_ride(map:Node3D,player:CharacterBody3D)->void:
 	map._occupied=bike
 	for _i in range(45):
 		await tree.physics_frame
-	var safe_pose:=bike.global_position
-	var depth:float=map._genesee.bed_depth(channel)
 	var level:float=map._genesee.pool_elevation(channel)
-	bike.global_position=Vector3(channel.x,level-depth+0.22,channel.y)
-	bike.velocity=Vector3.ZERO
-	for _i in range(15):
-		await tree.physics_frame
-	var before:=bike.global_position
+	bike.reset_developer_motion()
+	bike.global_position=Vector3(channel.x,level+1.35,channel.y)
+	bike._motion=Vector3.FORWARD*8.0
+	bike._forward_speed=8.0
+	bike.velocity=bike._motion
+	bike.rotation.y=0
 	Input.action_press("move_forward")
-	for _i in range(100):
+	var moving_at_stall:=0.0
+	for _i in range(150):
 		await tree.physics_frame
+		if bike.engine_submerged():
+			moving_at_stall=bike._motion.length()
+			break
 	Input.action_release("move_forward")
-	var delta:=Vector2(bike.global_position.x-before.x,bike.global_position.z-before.z).length()
-	_check("production throttle cannot drive the bike along the submerged riverbed",
-		delta<0.8 and bike.global_position.y<level-2.5)
-	_check("a fully submerged, stopped bike offers explicit E recovery",
-		bike.has_method("can_recover_from_water") and bool(bike.call("can_recover_from_water")))
+	var at_exit:=bike.global_position
+	_check("real Genesee stalls the engine without cancelling entry momentum (%.2f m/s)" %moving_at_stall,
+		bike.engine_submerged() and moving_at_stall>1.0 and at_exit.y<level and at_exit.distance_to(safe)>35.0)
 	await _key(KEY_E)
-	_check("E safely recovers and dismounts on the prior real, dry bank",bike.driver==null
-		and bike.global_position.distance_to(safe_pose)<2.0 and map.vehicle_path_dry(bike.global_position,bike.global_position))
+	var exits_locally:=player.global_position.distance_to(at_exit)<3.8
+	var swam:=false
+	for _i in range(170):
+		await tree.physics_frame
+		swam=swam or bool(player._swimming)
+	var sunk:=at_exit.y-bike.global_position.y
+	_check("E dismounts alongside, rider uses native swimming, unoccupied bike settles on actual bed (%.2f m farther down)" %sunk,
+		bike.driver==null and exits_locally and swam and sunk>1.0 and bike.is_on_floor()
+		and player.global_position.y-bike.global_position.y>2.0)
 
 
 func _record(name:String)->void:

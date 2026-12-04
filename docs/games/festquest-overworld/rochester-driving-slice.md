@@ -81,14 +81,22 @@ controller does not invent a deck or pull the vehicle onto another level.
 Natural off-road crests and intentionally authored jumps can launch a vehicle
 when speed and real contact allow it. Give a paved jump its own collision body
 in the `rochester_jump_surface` group; never mark a whole ordinary road or tile.
-Launches keep their horizontal momentum and fall at 9.81 m/s². There is no
-normal-play jump button or midair forward thrust.
+Launches keep their horizontal momentum. The sedan uses 9.81 m/s² and the
+bike uses a deliberately heavier 14.5 m/s² gameplay gravity. There is no
+normal-play jump button or midair forward thrust. Bike steering becomes
+progressively shallower at speed. In normal play **Space** is a progressive
+rear brake: it cuts power and limits the bike's cornering grip, while the
+sedan can rotate into a slide. Opposite throttle applies the stronger service
+brakes before reversing.
 
-Deep water stops propulsion. Back toward the shallower bank if possible.
-If you're stopped in deep water, **E** can return you and the vehicle to a
-recent, nearby dry position if one is available, then dismount where there is
-dry ground. This recovery is explicit and does not interrupt a bridge crossing
-or a live jump.
+Water drag builds with wheel immersion and speed. The engine loses thrust
+when the intake submerges; momentum and gravity continue, so a fast entry
+carries farther than a slow one. Forward and reverse cannot drive a flooded
+vehicle along the riverbed. In deep water **E** dismounts alongside the
+current vehicle: the rider uses existing swimming, diving and breath controls
+while the abandoned vehicle continues toward the physical bed. There is no
+teleport, automatic return to a bank, or invisible shoreline barrier. The
+intake heights and damping are archetype tuning, not measured vehicle specs.
 
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL

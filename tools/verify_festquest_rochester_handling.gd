@@ -38,7 +38,10 @@ func _exercise() -> void:
 	var p := Vector3(-600,map.elevation_at(-600,-520)+42.0,-520)
 	for ride_name in ["Sedan","Motorcycle"]:
 		var ride := map.get_node(ride_name) as CharacterBody3D
+		var parked:=ride.global_transform
 		await _measure_level(map,ride,player,p)
+		await _measure_cornering(map,ride,player,p)
+		ride.global_transform=parked
 	var bike: CharacterBody3D = map.get_node("Motorcycle")
 	await _measure_rolling(map,bike,player,p,ROLLING_TEST,"rolling")
 	await _measure_rolling(map,bike,player,p,SMALL_STEP_TEST,"150mm deck join")
@@ -188,3 +191,49 @@ func _measure_rolling(map: Node3D, bike: CharacterBody3D, player: CharacterBody3
 func _measured_mph(ride: CharacterBody3D) -> float:
 	var v := ride.get_real_velocity()
 	return Vector2(v.x,v.z).length()*MPH
+
+## Stable flat pad; seed only the approach speed, then exercise ordinary
+## mounted input. Measure both chassis yaw and trajectory heading change.
+func _measure_cornering(map:Node3D,ride:CharacterBody3D,player:CharacterBody3D,at:Vector3)->void:
+	var pad:=_make_surface(map,at,LEVEL_TEST)
+	var reports:Array=[]
+	for trial:Array in [[9.0,false],[27.0,false],[57.0,false],[15.0,false],[15.0,true]]:
+		await _stage(ride,player,at+Vector3.UP*0.20)
+		if not ride.try_enter(player):
+			_check(str(ride.name)+" mounts for cornering",false)
+			pad.queue_free()
+			return
+		map._occupied=ride
+		var approach:float=trial[0]
+		var rear:bool=trial[1]
+		for _i in 5:
+			await get_tree().physics_frame
+		ride._motion=Vector3.FORWARD*approach
+		ride._forward_speed=approach
+		ride.velocity=ride._motion
+		Input.action_press("move_right")
+		if rear:
+			Input.action_press("jump")
+		var start_yaw:=ride.rotation.y
+		for _i in 36:
+			await get_tree().physics_frame
+		var v:=ride.get_real_velocity()
+		var heading:=absf(rad_to_deg(atan2(v.x,-v.z)))
+		var yaw:=absf(rad_to_deg(angle_difference(start_yaw,ride.rotation.y)))
+		reports.append([yaw,heading])
+		Input.action_release("move_right")
+		Input.action_release("jump")
+		ride.release_driver(false)
+		map._occupied=null
+	var a:Array=reports[0]
+	var b:Array=reports[1]
+	var c:Array=reports[2]
+	_check("%s full steer at 20/60/128 mph in 0.60s: yaw %.1f/%.1f/%.1f°, trajectory %.1f/%.1f/%.1f°" %
+		[ride.name,a[0],b[0],c[0],a[1],b[1],c[1]],a[0]>b[0]*2 and b[0]>c[0]*1.7 and c[0]<6.5
+		and a[1]>b[1]*1.5 and b[1]>c[1]*1.4)
+	var normal:float=reports[3][0]
+	var rear:float=reports[4][0]
+	_check("%s rear brake differentiates handling at 34 mph: %.1f° turn vs %.1f° without" %
+		[ride.name,rear,normal],rear<normal*0.90 if ride.motorcycle else rear>normal*1.25)
+	pad.queue_free()
+	await get_tree().physics_frame

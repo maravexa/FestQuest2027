@@ -30,9 +30,10 @@ var _bike_visual_pitch := 0.0
 var _bike_visual_heave := 0.0
 var _crest_airborne := false
 var _crest_release_remaining := 0.0
-var _last_dry_pose := Transform3D.IDENTITY
-var _has_last_dry_pose := false
-var _submerged_for := 0.0
+var _intake_wet := false
+var _settling_unoccupied := false
+var _rear_brake := 0.0
+var _steering := 0.0
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -74,10 +75,13 @@ const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/roche
 const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
 const PAVED_RESEAT_GAP_M := 0.48
-const WATER_BRAKE_LOOKAHEAD_S := 0.25
-const WATER_COAST_BRAKE_MPS2 := 10.0
-const WATER_RECOVERY_DELAY_S := 0.75
-const WATER_RECOVERY_RANGE_M := 85.0
+# Height above tire contact at which water covers each archetype's intake.
+# Hysteresis avoids restarting power on every ripple. Not real vehicle specs.
+const BIKE_INTAKE_M := 0.74
+const SEDAN_INTAKE_M := 0.65
+const BIKE_AIR_GRAVITY := 14.5 # deliberate heavier gameplay feel, not terrestrial 1g
+const BIKE_LATERAL_ACCEL := 8.8 # m/s², max grounded cornering acceleration
+const BIKE_WHEELBASE := 1.46
 # Normal road handling in m/s². These are playtest targets for the two
 # archetypes, not specifications of the visual car or motorcycle model.
 const SEDAN_LOW_SPEED_ACCEL := 5.55
@@ -85,7 +89,7 @@ const BIKE_LOW_SPEED_ACCEL := 8.25
 const SEDAN_SERVICE_BRAKE := 7.60
 const BIKE_SERVICE_BRAKE := 8.10
 const SEDAN_HANDBRAKE := 6.20
-const BIKE_HANDBRAKE := 7.00
+const BIKE_HANDBRAKE := 4.75 # rear-only brake; less stopping force than both brakes
 const ROAD_GRAVITY := 9.80665
 const DEV_LANDING_GRAVITY := 17.0
 # Axle/body support lead for the physical longitudinal capsules.
@@ -278,6 +282,7 @@ func try_enter(player: CharacterBody3D) -> bool:
 	if global_position.distance_to(player.global_position) > 4.0:
 		return false
 	driver = player
+	_settling_unoccupied = false
 	_cruise_requested = false
 	_cruise_limit_mph = 0
 	_build_controller = player.get_parent().get_node_or_null("BuildModeController") as BuildModeController
@@ -309,59 +314,58 @@ func try_enter(player: CharacterBody3D) -> bool:
 func try_exit() -> bool:
 	if driver == null or _dev_flying or _dev_landing:
 		return false
-	if can_recover_from_water():
-		_winch_to_last_dry_pose()
-	if _crest_airborne or absf(_forward_speed) > 2.5:
+	# Water is an escape route for the rider, not a vehicle recovery button.
+	if not engine_submerged() and (_crest_airborne or absf(_forward_speed)>2.5):
 		return false
 	return release_driver(true)
 
 
-func _has_vehicle_water_policy() -> bool:
-	return is_instance_valid(world_map) and world_map.has_method(&"vehicle_path_dry")
+func _wheel_immersion(pos:Vector3) -> float:
+	if not is_instance_valid(world_map) or not world_map.has_method(&"water_still_level_at"):
+		return 0.0
+	var level:float = world_map.water_still_level_at(pos.x,pos.z)
+	return maxf(0.0,level-(pos.y-0.18)) if WaterSurface.has_water(level) else 0.0
 
 
-## Explicit E interaction only: don't interrupt an airborne bridge crossing
-## or teleport on the first wet frame. Retreat under normal control can win.
-func can_recover_from_water() -> bool:
-	if driver == null or _dev_flying or _dev_landing or not _has_last_dry_pose \
-			or _submerged_for < WATER_RECOVERY_DELAY_S or absf(velocity.y)>0.85 \
-			or _motion.length_squared()>4.0 or not _has_vehicle_water_policy():
-		return false
-	var safe := _last_dry_pose.origin
-	var horizontal := Vector2(safe.x-global_position.x,safe.z-global_position.z)
-	return horizontal.length_squared() <= WATER_RECOVERY_RANGE_M*WATER_RECOVERY_RANGE_M \
-		and world_map.ready_for_motion(safe) and world_map.vehicle_path_dry(safe,safe)
+func engine_submerged() -> bool:
+	return _intake_wet
 
 
-func _winch_to_last_dry_pose() -> void:
-	var safe := _last_dry_pose
-	var floor := RideSurface.below(self,safe.origin,0.2,0.90)
-	if floor.is_empty() or test_move(safe,Vector3.UP*0.10):
-		return
-	global_transform = safe
-	reset_developer_motion()
-	reset_physics_interpolation()
-	driver.global_position = global_position+Vector3.UP*1.65
-	driver.reset_physics_interpolation()
+func _swim_exit_position() -> Vector3:
+	# Exit beside the seat at its current depth. The player's normal swim,
+	# buoyancy and breath code handle reaching the surface, never a tow to shore.
+	for axis:Vector3 in [global_basis.x,-global_basis.x,global_basis.z,-global_basis.z]:
+		var at := global_position+axis*(1.24 if motorcycle else 1.85)+Vector3.UP*0.95
+		if not world_map.ready_for_motion(at):
+			continue
+		# Check the real player capsule without moving or re-enabling its masks.
+		var shape := driver.get_node_or_null("CollisionShape3D") as CollisionShape3D
+		if shape != null and shape.shape != null:
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape=shape.shape
+			query.transform=Transform3D(driver.global_basis,at)*shape.transform
+			query.collision_mask=_player_mask
+			query.exclude=[driver.get_rid(),get_rid()]
+			if not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+				continue
+		return at
+	return Vector3.INF
 
 
 func _dry_dismount_position() -> Vector3:
+	if engine_submerged():
+		return _swim_exit_position()
 	var normal_exit := global_position+global_basis.x*2.8
-	if not _has_vehicle_water_policy():
+	if not world_map.has_method(&"water_still_level_at"):
 		normal_exit.y = maxf(float(world_map.elevation_at(normal_exit.x,normal_exit.z)),global_position.y)+1.5
 		return normal_exit
-	# Check the actual support under the player rather than the transient
-	# raised spawn transform, which can be above open water.
 	for axis: Vector3 in [global_basis.x,-global_basis.x,global_basis.z,-global_basis.z]:
 		var at := global_position+axis*2.8
 		var floor := RideSurface.below(self,at,1.0,2.2)
 		if floor.is_empty():
 			continue
 		var support: Vector3 = floor.position
-		var body_center := support+Vector3.UP*0.18
-		if not world_map.vehicle_path_dry(body_center,body_center):
-			continue
-		return Vector3(at.x,maxf(support.y,global_position.y)+1.5,at.z)
+		return Vector3(at.x,maxf(support.y,global_position.y)+1.0,at.z)
 	return Vector3.INF
 
 
@@ -389,15 +393,21 @@ func release_driver(reseat: bool) -> bool:
 	driver.set_input_enabled(true)
 	if is_instance_valid(_player_cam):
 		_player_cam.make_current()
+	var coast_in_water := reseat and engine_submerged()
 	driver = null
 	_set_lights_power(false)
 	_actual_speed = 0.0
 	_camera.fov = DRIVE_CAMERA_FOV
-	reset_developer_motion()
-	if motorcycle:
+	if coast_in_water:
+		_settling_unoccupied=true
+		_crest_airborne=false
+		_crest_release_remaining=0.0
+	else:
+		reset_developer_motion()
+	if motorcycle and not coast_in_water:
 		_align_parked_bike.call_deferred()
 	set_process_unhandled_input(false)
-	set_physics_process(false)
+	set_physics_process(coast_in_water)
 	return true
 
 
@@ -409,8 +419,10 @@ func reset_developer_motion() -> void:
 	_dev_lift_armed = false
 	_crest_airborne = false
 	_crest_release_remaining = 0.0
-	_submerged_for = 0.0
-	_has_last_dry_pose = false
+	_intake_wet = false
+	_settling_unoccupied = false
+	_rear_brake = 0.0
+	_steering = 0.0
 	floor_snap_length = ROAD_SNAP_LENGTH
 	_actual_speed = 0.0
 	_motion = Vector3.ZERO
@@ -584,7 +596,55 @@ func _road_coast_rate(speed: float) -> float:
 	return (0.40+0.00175*speed*speed) if motorcycle else (0.36+0.00160*speed*speed)
 
 
+func _air_gravity() -> float:
+	return BIKE_AIR_GRAVITY if motorcycle else ROAD_GRAVITY
+
+
+func _steer_rate(speed:float, rear:float) -> float:
+	if motorcycle:
+		# Wheelbase limits low-speed curvature. Above walking pace the tire's
+		# lateral acceleration budget sets yaw = a/v, not a percent of max yaw.
+		return minf(minf(1.85,speed*tan(deg_to_rad(30.0))/BIKE_WHEELBASE),
+			BIKE_LATERAL_ACCEL/maxf(speed,0.1))*lerpf(1.0,0.65,rear)
+	var low_rate := 1.30*minf(1.0,speed/4.0)
+	var road_rate := minf(low_rate,8.6/maxf(0.1,speed))
+	# Rear slip enables a finite rotation on turn-in; a straight handbrake
+	# stops straight. It never makes the tires steer harder at high speed.
+	return lerpf(road_rate,minf(1.28,road_rate*1.6),rear*smoothstep(2.0,9.0,speed))
+
+
+func _water_drag_factor(speed:float, immersion:float, dt:float)->float:
+	var wet:=smoothstep(0.04,1.15,immersion)
+	return 1.0/(1.0+dt*wet*(0.55+0.105*speed))
+
+
+func _settle_without_driver(dt:float)->void:
+	var wet:=_wheel_immersion(global_position)
+	_motion *= _water_drag_factor(_motion.length(),wet,dt)
+	_forward_speed = _motion.dot(-global_basis.z)
+	if is_on_floor():
+		_motion=_motion.move_toward(Vector3.ZERO,dt*_road_coast_rate(_motion.length()))
+	if not world_map.ready_for_motion(global_position+_motion*dt):
+		return
+	var d:=smoothstep(0.04,1.15,wet)
+	velocity.x=_motion.x
+	velocity.z=_motion.z
+	velocity.y=move_toward(velocity.y,-lerpf(30.0,2.8,d),_air_gravity()*dt*(1.0-0.68*d))
+	move_and_slide()
+	if is_on_wall():
+		_motion=get_real_velocity()*Vector3(1,0,1)
+	if is_on_floor() and _motion.length_squared()<0.01:
+		_motion=Vector3.ZERO
+		_forward_speed=0.0
+		velocity=Vector3.ZERO
+		_settling_unoccupied=false
+		set_physics_process(false)
+
+
 func _physics_process(dt: float) -> void:
+	if not is_instance_valid(driver) and _settling_unoccupied:
+		_settle_without_driver(dt)
+		return
 	if not is_instance_valid(driver):
 		_set_lights_power(false)
 		reset_developer_motion()
@@ -606,7 +666,12 @@ func _physics_process(dt: float) -> void:
 	var active_cap_mph := _cruise_active_mph()
 	# Dev flight suspends the cap explicitly. Ground boosts never bypass it.
 	var boost := active_cap_mph == 0 and dev_controls and Input.is_action_pressed("sprint")
-	var grip := 7.0 if motorcycle else 5.0
+	var immersion := 0.0 if _dev_flying else _wheel_immersion(global_position)
+	var intake := BIKE_INTAKE_M if motorcycle else SEDAN_INTAKE_M
+	_intake_wet = immersion > (intake-0.12 if _intake_wet else intake)
+	var wet := smoothstep(0.04,1.15,immersion)
+	_rear_brake = move_toward(_rear_brake,1.0 if handbrake else 0.0,dt*(4.0 if handbrake else 2.2))
+	_steering = move_toward(_steering,steer,dt*(4.75 if absf(steer)>0.01 else 6.0))
 	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
 	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
 	var cruise_cap_mps := float(active_cap_mph)/MPH_PER_MPS
@@ -627,7 +692,7 @@ func _physics_process(dt: float) -> void:
 	elif handbrake:
 		# Brakes have authority over the power request, even if throttle is held.
 		target = 0.0
-		rate = BIKE_HANDBRAKE if motorcycle else SEDAN_HANDBRAKE
+		rate = lerpf(_road_coast_rate(absf(_forward_speed)),BIKE_HANDBRAKE if motorcycle else SEDAN_HANDBRAKE,_rear_brake)
 	elif opposing:
 		target = 0.0
 		rate = BIKE_SERVICE_BRAKE if motorcycle else SEDAN_SERVICE_BRAKE
@@ -639,23 +704,28 @@ func _physics_process(dt: float) -> void:
 		rate = CRUISE_ROLL_OFF_MPS2
 	# Real crest flight retains launch momentum until tires regain contact.
 	# The separate Dev flight controls still provide steerable powered flight.
-	if not _crest_airborne:
-		_forward_speed = move_toward(_forward_speed, target, rate * dt)
-	var speed_ratio := clampf(absf(_forward_speed) / top_speed, 0.0, 1.0)
-	var turn := (1.83 if motorcycle else 1.30) * lerpf(1.0, 0.30, speed_ratio)
-	if handbrake and not motorcycle:
-		turn *= 1.4
+	var tire_contact := not _crest_airborne and (is_on_floor() or _dev_flying or _dev_landing)
+	if tire_contact and not _intake_wet:
+		_forward_speed = move_toward(_forward_speed,target,rate*dt*(1.0-0.75*wet))
+	var speed_ratio := clampf(absf(_forward_speed)/top_speed,0.0,1.0)
 	var steering_sign := signf(_forward_speed)
-	var steering_gain := minf(1.0,absf(_forward_speed)/4.0)
+	var turn := _steer_rate(absf(_forward_speed),_rear_brake)
 	if _dev_flying:
-		# The floating car can pivot in place; grounded steering is unchanged.
 		steering_sign = -1.0 if _forward_speed < -0.1 else 1.0
-		steering_gain = maxf(0.5,steering_gain)
-	if not _crest_airborne:
-		rotate_y(-steer * turn * steering_sign * steering_gain * dt)
-		var desired := -global_basis.z * _forward_speed
-		var friction := (4.0 if motorcycle else 1.55) if handbrake else grip
-		_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
+		turn=maxf(0.65,turn)
+	if tire_contact and not _intake_wet:
+		rotate_y(-_steering*turn*steering_sign*(1.0-wet*0.8)*dt)
+		var desired := -global_basis.z*_forward_speed
+		# Retain longitudinal braking authority independently from sideways
+		# grip. Bike rear-brake slip is mild; sedan rear slip breaks away.
+		var along := -global_basis.z
+		var grip := lerpf(7.0,3.0,_rear_brake) if motorcycle else lerpf(5.0,0.85,_rear_brake)
+		var lateral := _motion-along*_motion.dot(along)
+		_motion = along*lerpf(_motion.dot(along),desired.dot(along),1.0-exp(-7.0*dt))+lateral*exp(-grip*dt)
+	if wet>0.0:
+		var retained:=_water_drag_factor(_motion.length(),immersion,dt)
+		_motion*=retained
+		_forward_speed=_motion.dot(-global_basis.z)
 	var ballistic_planar := Vector3(measured_before.x,0.0,measured_before.z)
 	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
 	# edge/late-stream guard rather than a substitute for a throughput budget.
@@ -670,33 +740,13 @@ func _physics_process(dt: float) -> void:
 		_motion = Vector3.ZERO
 		_forward_speed = 0.0
 	var sweep_start := global_position
-	var water_guard := not _dev_flying and _has_vehicle_water_policy()
-	var started_dry := true
-	if water_guard:
-		started_dry = world_map.vehicle_path_dry(sweep_start,sweep_start)
-		var move_step := _motion*dt
-		var dry_step: bool = world_map.vehicle_path_dry(sweep_start,sweep_start+move_step)
-		# At rest a real 60 Hz reverse step can be smaller than the bank
-		# sampler's depth epsilon. Confirm its direction over only 18 cm, never
-		# advance that extra distance or allow a deeper continuing path.
-		if not dry_step and not started_dry and not aerial_motion and move_step.length_squared()>0.0000000001 \
-				and move_step.length_squared()<0.0324:
-			dry_step = world_map.vehicle_path_dry(sweep_start,sweep_start+move_step.normalized()*0.18)
-		if not dry_step:
-			_motion = Vector3.ZERO
-			_forward_speed = 0.0
-			next_ready = false
-		elif started_dry and is_on_floor() and not aerial_motion and _motion.length_squared()>0.25:
-			if not world_map.vehicle_path_dry(sweep_start,sweep_start+_motion*WATER_BRAKE_LOOKAHEAD_S):
-				_forward_speed = move_toward(_forward_speed,0.0,WATER_COAST_BRAKE_MPS2*dt)
-				_motion = _motion.move_toward(Vector3.ZERO,WATER_COAST_BRAKE_MPS2*dt)
 	var ordinary_floor := not aerial_motion and RideSurface.has_ordinary_road_contact(self)
 	var takeoff := 0.0
-	if next_ready and not aerial_motion and not ordinary_floor and _crest_release_remaining <= 0.0 and not handbrake and not opposing and is_on_floor():
+	if next_ready and wet < 0.05 and not aerial_motion and not ordinary_floor and _crest_release_remaining <= 0.0 and not handbrake and not opposing and is_on_floor():
 		# Another ready check for the exact measured path we would carry through the air.
 		if world_map.ready_for_motion(global_position+ballistic_planar*horizon):
 			var lead := BIKE_CREST_LEAD_M if motorcycle else SEDAN_CREST_LEAD_M
-			takeoff = RideSurface.crest_takeoff(self,measured_before,lead,ROAD_GRAVITY)
+			takeoff = RideSurface.crest_takeoff(self,measured_before,lead,_air_gravity())
 	if takeoff > 0.0:
 		_crest_release_remaining = CREST_CONTACT_WINDOW_S
 		floor_snap_length = 0.0
@@ -711,14 +761,20 @@ func _physics_process(dt: float) -> void:
 	elif _dev_flying:
 		velocity.y = _flight_vertical_velocity(dt,dev_controls,boost)
 	elif takeoff > 0.0:
-		velocity.y = takeoff-ROAD_GRAVITY*dt
+		velocity.y = takeoff-_air_gravity()*dt
 	else:
 		var descent_cap := DEV_LANDING_MAX_SPEED if _dev_landing else 45.0
-		var gravity := DEV_LANDING_GRAVITY if _dev_landing else ROAD_GRAVITY
+		var gravity := DEV_LANDING_GRAVITY if _dev_landing else _air_gravity()
 		# Road contact can project planar motion up real gradients without
 		# carrying a separately accumulated upward impulse from a pavement seam.
 		var normal_vertical := minf(velocity.y,0.0) if ordinary_floor else velocity.y
-		velocity.y = maxf(-descent_cap,normal_vertical-gravity*dt)
+		if wet>0.0 and not _dev_landing:
+			# Water damps a fall continuously: keep current vertical momentum
+			# and approach a sinking terminal speed instead of parking at contact.
+			var sink_accel:=gravity*lerpf(1.0,0.32,wet)
+			velocity.y=(normal_vertical-sink_accel*dt)/(1.0+dt*wet*absf(normal_vertical)*0.48)
+		else:
+			velocity.y = maxf(-descent_cap,normal_vertical-gravity*dt)
 	move_and_slide()
 	if ordinary_floor and not is_on_floor() and next_ready and _crest_release_remaining <= 0.0:
 		if RideSurface.can_reseat_ordinary_road(self,sweep_start,PAVED_RESEAT_GAP_M):
@@ -726,24 +782,6 @@ func _physics_process(dt: float) -> void:
 			floor_snap_length = minf(previous_snap,PAVED_RESEAT_GAP_M)
 			apply_floor_snap()
 			floor_snap_length = previous_snap
-	if water_guard:
-		var ended_dry: bool = world_map.vehicle_path_dry(global_position,global_position)
-		if ended_dry:
-			_submerged_for = 0.0
-			if is_on_floor() and not _dev_landing and not _crest_airborne:
-				_last_dry_pose = global_transform
-				_has_last_dry_pose = true
-		else:
-			_submerged_for += dt
-			if started_dry:
-				# Track genuine vertical water entry too, not just the sweep.
-				# Clear propulsion once; later permitted retreat is retained.
-				_forward_speed = 0.0
-				_motion = Vector3.ZERO
-				velocity.x = 0.0
-				velocity.z = 0.0
-	else:
-		_submerged_for = 0.0
 	if _crest_release_remaining > 0.0:
 		if not is_on_floor():
 			# The capsule truly left the ground. Capture this frame's resolved
@@ -770,7 +808,7 @@ func _physics_process(dt: float) -> void:
 	if _dev_landing and is_on_floor():
 		_dev_landing = false
 	driver.global_position = global_position + Vector3.UP * 1.65
-	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
+	var lean := -_steering*atan(turn*absf(_forward_speed)/ROAD_GRAVITY) if motorcycle else -_steering*speed_ratio*0.10
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
 	# Pitch visual chassis gently along the free trajectory, never the collider.
 	var air_pitch := clampf(atan2(velocity.y,maxf(1.0,_motion.length())),-0.28,0.31) if _crest_airborne else 0.0
@@ -906,8 +944,6 @@ func _cross_road_join(dt: float) -> bool:
 		return false
 	var lift := Vector3.UP * 0.33
 	var step := _motion.limit_length(25.0) * dt
-	if _has_vehicle_water_policy() and not world_map.vehicle_path_dry(global_position,global_position+step):
-		return false
 	var raised := global_transform
 	raised.origin += lift
 	if test_move(global_transform, lift) or test_move(raised, step):

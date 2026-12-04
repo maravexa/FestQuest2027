@@ -2243,9 +2243,6 @@ func _evaluate_water() -> void:
 		return
 	if MapContext.instance == null:
 		return
-	var terrain: TerrainGenerator = MapContext.instance.terrain
-	if terrain == null:
-		return
 	var wx: float = global_position.x
 	var wz: float = global_position.z
 	# CLASSIFY against the STILL waterline (base_level_at), not the wave-displaced surface: a passing
@@ -2254,7 +2251,7 @@ func _evaluate_water() -> void:
 	var still_y: float = WaterSurface.base_level_at(wx, wz)
 	if not WaterSurface.has_water(still_y):
 		return
-	var ground_y: float = terrain.get_height_at(wx, wz)
+	var ground_y: float = WaterSurface.bed_level_at(wx, wz)
 	var column: float = still_y - ground_y        # still-line water depth (doesn't flicker with the swell)
 	if column <= 0.0:
 		return
@@ -2344,16 +2341,13 @@ func _process_swim(delta: float) -> void:
 func _clamp_swim_y() -> void:
 	if MapContext.instance == null:
 		return
-	var terrain: TerrainGenerator = MapContext.instance.terrain
-	if terrain == null:
-		return
 	var wx: float = global_position.x
 	var wz: float = global_position.z
 	var still_y: float = WaterSurface.base_level_at(wx, wz)
 	if not WaterSurface.has_water(still_y):
 		return
 	var top: float = still_y                                          # body centre never crests the still line
-	var bottom: float = terrain.get_height_at(wx, wz) + PLAYER_FOOT_OFFSET   # feet clear the seabed
+	var bottom: float = WaterSurface.bed_level_at(wx, wz) + PLAYER_FOOT_OFFSET   # feet clear the seabed
 	if bottom > top:
 		return
 	global_position.y = clampf(global_position.y, bottom, top)

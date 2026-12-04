@@ -216,8 +216,8 @@ func _drive_case(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D, p:
 		travel,timed_air,max_gap,highest_vy,launch_speed,gravity]
 	if should_jump:
 		_check("%s %s launches and recontacts under gravity %s" % [ride.name,title,data],
-			saw_crest and landed and after_recontact and timed_air>=7 and max_gap>=0.12
-			and highest_vy>0.85 and launch_speed>=24 and max_planar-min_planar<0.55 and absf(gravity-9.80665)<0.30)
+			saw_crest and landed and after_recontact and timed_air>=7 and max_gap>=(0.10 if ride.motorcycle else 0.12)
+			and highest_vy>0.85 and launch_speed>=24 and max_planar-min_planar<0.55 and absf(gravity-ride._air_gravity())<0.30)
 	else:
 		_check("%s %s stays grounded with no launch (%d natural contact misses) %s" %
 			[ride.name,title,actual_air_on_ground_control,data],
@@ -305,7 +305,7 @@ func _leave_real_gap(map: Node3D, ride: CharacterBody3D, player: CharacterBody3D
 	Input.action_release("move_forward")
 	var measured := gravity_total/maxi(1,count-1)
 	_check("%s missing pavement is a real fall, not a road snap (%.2f m, %.2f m/s²)" %
-		[ride.name,drop,measured],count>=15 and drop>0.20 and absf(measured-9.80665)<0.20 and not saw_release)
+		[ride.name,drop,measured],count>=15 and drop>0.20 and absf(measured-ride._air_gravity())<0.20 and not saw_release)
 	ride.release_driver(false)
 	map._occupied = null
 	shelf.queue_free()

@@ -10,6 +10,9 @@
 ##     biome at that position — the festival terrain lives in a different (HEIGHT_SCALE)
 ##     vertical space than the infinite map, so it carries its own calibrated water line.
 ##
+##   • Georeferenced authored maps (Rochester) supply their own still waterline and bed;
+##     the street/bridge deck is not the submerged ground.
+##
 ## level_at() returns NO_WATER where the position has no surface water, so callers test
 ## `level >= valid` cheaply rather than special-casing each map.
 ##
@@ -36,7 +39,7 @@ static func has_water(level: float) -> bool:
 ## is 0 for a lake / non-ocean map, so this matches base_level_at() there.
 static func level_at(x: float, z: float) -> float:
 	var base: float = base_level_at(x, z)
-	if not has_water(base) or not OceanState.is_ocean():
+	if not has_water(base) or _has_authored_surface() or not OceanState.is_ocean():
 		return base
 	var terrain: TerrainGenerator = MapContext.instance.terrain if MapContext.instance else null
 	if terrain == null:
@@ -45,10 +48,22 @@ static func level_at(x: float, z: float) -> float:
 	return base + OceanState.surface_offset_at(x, z, depth)
 
 
-## The STILL (un-displaced) water surface at (x, z), or NO_WATER when this position has no surface water
-## (or there is no active overworld terrain). Pure on (x, z) + active map. This is the level the water
-## meshes are built from and the level depth/navigability checks read.
+static func _has_authored_surface() -> bool:
+	return MapContext.instance != null and is_instance_valid(MapContext.instance.active_map) and MapContext.instance.active_map.has_method(&"water_still_level_at")
+
+
+## Authored bed elevation or the legacy biome terrain at this coordinate.
+static func bed_level_at(x:float,z:float)->float:
+	if _has_authored_surface() and MapContext.instance.active_map.has_method(&"water_bed_level_at"):
+		return MapContext.instance.active_map.call(&"water_bed_level_at",x,z)
+	var terrain:TerrainGenerator=MapContext.instance.terrain if MapContext.instance else null
+	return terrain.get_height_at(x,z) if terrain else INF
+
+
+## Still waterline for contact classification, without wave displacement, or NO_WATER.
 static func base_level_at(x: float, z: float) -> float:
+	if _has_authored_surface():
+		return MapContext.instance.active_map.call(&"water_still_level_at",x,z)
 	if MapContext.instance == null:
 		return NO_WATER
 	var terrain: TerrainGenerator = MapContext.instance.terrain

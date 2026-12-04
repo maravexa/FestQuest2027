@@ -1,5 +1,4 @@
-## Isolate throttle/retreat behavior using the production mounted controller
-## and a strict water policy with the same first-step depth resolution.
+## Drive both production vehicles down a physical bank into still water.
 extends "res://tools/verify_festquest_rochester_ride_contacts.gd"
 
 class BenchBank extends Node3D:
@@ -12,10 +11,9 @@ class BenchBank extends Node3D:
 	func elevation_at(x: float, z: float) -> float:
 		return world.elevation_at(x,z)
 
-	func vehicle_path_dry(from: Vector3, to: Vector3) -> bool:
-		var old_depth := maxf(0.0,(edge-from.z)*0.24)
-		var new_depth := maxf(0.0,(edge-to.z)*0.24)
-		return new_depth<=0.33 or (old_depth>0.33 and new_depth<old_depth-0.004)
+	var base_y:float
+	func water_still_level_at(_x:float,z:float)->float:
+		return base_y if z < edge else WaterSurface.NO_WATER
 
 
 func _exercise() -> void:
@@ -42,63 +40,90 @@ func _exercise() -> void:
 	var p := Vector3(-600,map.elevation_at(-600,-520)+42.0,-520)
 	var synthetic_bank := BenchBank.new()
 	synthetic_bank.world = map
-	synthetic_bank.edge = p.z-18.0
+	synthetic_bank.edge = p.z-8.0
+	synthetic_bank.base_y=p.y
 	map.add_child(synthetic_bank)
-	var floor := _make_surface(map,p,[Vector2(-16,0),Vector2(120,0)])
+	var floor := _make_surface(map,p,[Vector2(-48,0),Vector2(8,0),Vector2(37,-7.25),Vector2(185,-7.25)])
 	for ride_name in ["Sedan","Motorcycle"]:
 		var ride := map.get_node(ride_name) as CharacterBody3D
-		await _one_ride(ride,player,map,synthetic_bank,p)
+		for initial_speed:float in [6.0,24.0]:
+			await _one_ride(ride,player,map,synthetic_bank,p,initial_speed)
+		await _check_intake(ride,player,map,synthetic_bank,p)
 	floor.queue_free()
 	tree.quit(0 if _fail==0 else 1)
 
 
-func _one_ride(ride: CharacterBody3D, player: CharacterBody3D, map: Node3D, bank: BenchBank, at: Vector3) -> void:
-	var parked := ride.global_transform
+func _one_ride(ride:CharacterBody3D, player:CharacterBody3D, map:Node3D, bank:BenchBank, at:Vector3, initial_speed:float)->void:
+	var parked:=ride.global_transform
 	await _stage(ride,player,at+Vector3.UP*0.20)
-	ride.world_map = bank
+	ride.world_map=bank
 	if not ride.try_enter(player):
-		_check(str(ride.name)+" mounts in bank fixture",false)
-		ride.world_map = map
-		ride.global_transform = parked
+		_check(str(ride.name)+" mounts on bank fixture",false)
 		return
-	map._occupied = ride
+	map._occupied=ride
+	ride._motion=Vector3.FORWARD*initial_speed
+	ride._forward_speed=initial_speed
+	ride.velocity=ride._motion
 	Input.action_press("move_forward")
-	var furthest := INF
-	var launched := false
-	for tick in 315:
+	var entering:=0.0
+	var after:=0.0
+	var entry_z:=0.0
+	var max_tick_loss:=0.0
+	var previous_speed:=initial_speed
+	var latched:=false
+	for tick in 550:
 		await get_tree().physics_frame
-		furthest = minf(furthest,ride.global_position.z)
-		launched = launched or ride._crest_airborne
+		var speed:float=ride._motion.length()
+		if not latched and ride.engine_submerged():
+			latched=true
+			entering=speed
+			entry_z=ride.global_position.z
+		if latched:
+			max_tick_loss=maxf(max_tick_loss,previous_speed-speed)
+			if speed<0.24:
+				after=speed
+				break
+		previous_speed=speed
 	Input.action_release("move_forward")
-	var edge_at := ride.global_position
-	var remaining := edge_at.z-bank.edge
-	var depth := maxf(0.0,(bank.edge-furthest)*0.24)
-	_check("%s actual forward input halts at the shallow edge, no jump (%.2fm to bank, %.3fm max depth, %.3fm/s)" %
-		[ride.name,remaining,depth,absf(ride.velocity.z)],
-		remaining<=0.65 and depth<=0.331 and ride.is_on_floor() and not launched and absf(ride.velocity.z)<0.10)
-
-	# Stage just into the wet band without horizontal energy, then try both
-	# directions through normal commands. At 60 Hz the first reverse step
-	# won't meet the 4 mm depth epsilon without the bounded look-ahead.
-	ride.reset_developer_motion()
-	ride.global_position = Vector3(at.x,at.y+0.19,bank.edge-2.20)
+	var coast:=entry_z-ride.global_position.z
+	_check("%s %.0f m/s approach: wet intake coasts %.2fm (%.2f→%.2f m/s); max single-tick loss %.3f" %
+		[ride.name,initial_speed,coast,entering,after,max_tick_loss],latched and ride.engine_submerged()
+		and coast>1.0 and entering>2.2 and ride._motion.length()<0.24 and max_tick_loss<entering*0.17)
+	var still:=ride.global_position
+	Input.action_press("move_backward")
 	for tick in 55:
 		await get_tree().physics_frame
-	var deep := ride.global_position
-	Input.action_press("move_forward")
-	for tick in 28:
-		await get_tree().physics_frame
-	Input.action_release("move_forward")
-	var motion_deep: float = absf(ride.global_position.z-deep.z)
-	Input.action_press("move_backward")
-	for tick in 100:
-		await get_tree().physics_frame
 	Input.action_release("move_backward")
-	var escape: float = ride.global_position.z-deep.z
-	_check("%s blocked into deeper water but reverse builds from rest toward shore (%.2fm inward / %.2fm retreat)" %
-		[ride.name,motion_deep,escape],motion_deep<0.05 and escape>1.02 and ride.is_on_floor()
-		and bank.vehicle_path_dry(ride.global_position,ride.global_position))
+	_check("%s cannot start in reverse underwater (%.3fm)"%[ride.name,ride.global_position.distance_to(still)],
+		ride.global_position.distance_to(still)<0.42 and ride.engine_submerged())
 	ride.release_driver(false)
-	map._occupied = null
-	ride.world_map = map
-	ride.global_transform = parked
+	map._occupied=null
+	ride.world_map=map
+	ride.global_transform=parked
+
+func _check_intake(ride:CharacterBody3D,player:CharacterBody3D,map:Node3D,bank:BenchBank,at:Vector3)->void:
+	var parked:=ride.global_transform
+	var old_edge:=bank.edge
+	var old_level:=bank.base_y
+	await _stage(ride,player,at+Vector3.UP*0.20)
+	ride.world_map=bank
+	bank.edge=at.z+10.0
+	if not ride.try_enter(player):
+		_check(str(ride.name)+" mounts for intake test",false)
+		return
+	map._occupied=ride
+	var intake:float=ride.BIKE_INTAKE_M if ride.motorcycle else ride.SEDAN_INTAKE_M
+	var states:Array[bool]=[]
+	for offset:float in [-0.04,0.04,-0.04,-0.18]:
+		bank.base_y=ride.global_position.y-0.18+intake+offset
+		for _i in 3:
+			await get_tree().physics_frame
+		states.append(bool(ride.engine_submerged()))
+	_check("%s intake stays stalled across small changes, regains power below dry threshold: %s"%[ride.name,str(states)],
+		states==[false,true,true,false])
+	bank.edge=old_edge
+	bank.base_y=old_level
+	ride.release_driver(false)
+	ride.world_map=map
+	map._occupied=null
+	ride.global_transform=parked
