@@ -170,11 +170,27 @@ func _exercise() -> void:
 		sedan.global_position = Vector3(p.x, y+0.70, p.y)
 		sedan.rotation.y = atan2(-direction.x, -direction.y)
 		player.global_position = sedan.global_position + Vector3(2,1.4,0)
-		for i in range(60):
-			await tree.process_frame
-		_check("I-490 collision tile ready before moving", map.ready_for_motion(sedan.global_position) and map.route_at(sedan.global_position) == "I-490")
+		var road_hit: Dictionary={}
+		# The teleport asks streaming to load a tile, not to hold a human
+		# suspended there. Wait for the physics body, not a render-frame count.
+		for i in range(360):
+			await tree.physics_frame
+			if not map.ready_for_motion(sedan.global_position):
+				continue
+			var q:=PhysicsRayQueryParameters3D.create(sedan.global_position+Vector3.UP,
+				sedan.global_position-Vector3.UP*2.0,1,[sedan.get_rid(),player.get_rid()])
+			var hit: Dictionary=map.get_world_3d().direct_space_state.intersect_ray(q)
+			if not hit.is_empty() and hit.collider.is_in_group("rochester_road_surface"):
+				road_hit=hit
+				break
+		_check("I-490 collision tile ready before moving", not road_hit.is_empty() and map.route_at(sedan.global_position) == "I-490")
+		# An avatar can fall through the unbuilt tile during fixture prefetch.
+		# Restage it only after the real road is ready, then exercise the real E.
+		player.global_position = sedan.global_position + Vector3(2.0,1.35,0)
+		player.velocity=Vector3.ZERO
 		await _action("interact")
 		await tree.process_frame
+		_check("real E mounts the sedan on I-490",sedan.driver==player and map._occupied==sedan)
 		var from := sedan.global_position
 		Input.action_press("move_forward")
 		for i in range(235):
