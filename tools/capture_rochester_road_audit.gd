@@ -62,6 +62,22 @@ func _run() -> void:
 		["09-streetlight",Vector2(-126,-268),Vector2(-85,-285),"West Main Street",0,1.7,-1.2,"midnight"],
 		["10-lamp-pool",Vector2(-107,-271.5),Vector2(-106.3,-283.3),"West Main Street",0,2.6,-2.25,"midnight"],
 	]
+	if OS.get_environment("FQ_ROAD_AUDIT_CORRIDOR") == "1":
+		# Matching before/after cameras use the same XZ, optics and solar time.
+		# Negative grade selects terrain for views below a bridge; deck views
+		# follow the drive surface so a corrected bridge stays in frame.
+		shots = [
+			["broad-west-cockpit",Vector2(203,-185.8),Vector2(318,-191),"S-31",0.60,1.49,-1.3,"noon"],
+			["broad-east-cockpit",Vector2(384,-195.4),Vector2(263,-188),"S-31",0.24,1.49,-1.1,"noon"],
+			["broad-river-south",Vector2(260,-124),Vector2(264,-189),"",-1,2.30,8.5,"noon"],
+			["broad-river-north",Vector2(289,-223),Vector2(275,-189),"",-1,3.60,7.0,"noon"],
+			["south-ramp-lower",Vector2(491,375),Vector2(519,399),"South Avenue to Interstate 490 Eastbound",0,1.49,-0.5,"noon"],
+			["south-ramp-upper",Vector2(512.8,382.5),Vector2(520,430),"South Avenue",0.13,2.2,-2.0,"noon"],
+			["south-ramp-overview",Vector2(485,443),Vector2(515,398),"",-1,35.0,-32.0,"noon"],
+			["south-broad-frontages",Vector2(421,-211),Vector2(395,-174),"",-1,12.0,-9.0,"noon"],
+			["south-brick-frontages",Vector2(375.4,-297.45),Vector2(393.94,-302.8),"",-1,2.6,0.4,"noon"],
+			["east-broad-commercial",Vector2(473.78,-205.03),Vector2(478.03,-186.27),"",-1,2.6,1.0,"noon"],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -70,7 +86,7 @@ func _run() -> void:
 		var pt: Vector2 = shot[1]
 		var at: Vector2 = shot[2]
 		clock.skip_to_phase(StringName(shot[7]))
-		var h := float(map._deck_height(pt,shot[4],shot[3]))
+		var h := float(map.elevation_at(pt.x,pt.y)) if float(shot[4]) < 0.0 else float(map._deck_height(pt,shot[4],shot[3]))
 		player.global_position = Vector3(pt.x,h+0.9,pt.y)
 		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
 		camera.look_at(Vector3(at.x,camera.global_position.y+float(shot[6]),at.y))

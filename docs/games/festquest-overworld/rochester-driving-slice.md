@@ -110,6 +110,9 @@ and [building owner's gallery](https://www.timessquarebuilding.com/gallery-1);
 it is an exterior game interpretation, not a measured survey. Other landmark
 reservations still use placeholders.
 
+The [South Avenue and East Broad pilot](rochester-south-broad-pilot.md) adds
+versioned road controls, the aqueduct and river, and compiled frontage lots.
+
 ## Data and attribution
 
 The packaged offline bootstrap was generated 2026-12-04 by

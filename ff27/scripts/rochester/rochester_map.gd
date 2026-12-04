@@ -15,6 +15,8 @@ const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_section
 const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
+const CorridorParcels = preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
+const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.gd")
 const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const WindowLightBus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
@@ -28,6 +30,9 @@ const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdsh
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
+# Source segments verified as East Broad in New York State Streets. Leave
+# road identity unchanged for navigation, posted limits and collision.
+const EAST_BROAD_SOURCE_IDS := ["437631592","437631603","437631609","437631613"]
 const MAX_GIS_BYTES := 15 * 1024 * 1024
 const STEP := 16.0
 const TILE := 256.0
@@ -100,6 +105,7 @@ var _ground_cover_dirty := false
 var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
 var _building_pilot := BuildingPilot.new()
+var _pilot_river := PilotRiver.new()
 var _city_massing := Massing.new()
 var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").new()
 var _rides: Array[CharacterBody3D] = []
@@ -155,6 +161,12 @@ func _ready() -> void:
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
 	_grade.build(_roads,elevation_at,_deck_height,true,_vertical_alignment)
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
+	var corridor := _vertical_alignment.pilot_manifest()
+	_pilot_river.setup(corridor)
+	if not corridor.is_empty():
+		var city_plan := CorridorParcels.compile(corridor, FileAccess.get_sha256(GIS_PATH), _roads,
+			_sample_production_sections, _network_junctions.by_tile, LANDMARKS, _grade.sample)
+		_building_pilot.add_corridor_lots(city_plan)
 	_make_far_ground()
 	_make_landmarks()
 	add_child(WindowLightBus.new())
@@ -544,8 +556,15 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		var ride := _nearest_vehicle(player.global_position)
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
 	if is_instance_valid(_navigation):
-		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_current_street,
+		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_street_display(road),
 			not player.favorites_open())
+
+
+func _street_display(info: Dictionary) -> String:
+	var route := str(info.get("name",""))
+	if route=="S-31" and str(info.get("source_id","")) in EAST_BROAD_SOURCE_IDS:
+		return "East Broad Street · NY 31"
+	return route
 
 
 func _requeue(p: Vector2) -> void:
@@ -625,6 +644,9 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 	var ground_sampler := NetRoadBanks.new()
 	ground_sampler.initialize(tile,divisions,ground_grid,_grade)
 	await _make_roads(root,rows,origin,_west_main_patch if tile==JunctionPatch.TILE else {},ground_sampler,paced)
+	if not is_instance_valid(root):
+		return
+	_vertical_alignment.corridor.mount_structures(root,tile,ground_sampler.sample,_roads)
 	if paced:
 		await _yield_if_budget()
 		if not is_instance_valid(root) or not _allow_stream_publish(tile):
@@ -636,6 +658,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		if not _west_main_streetscape.is_empty():
 			_make_streetscape(root,origin)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
+	_pilot_river.mount_tile(root,tile)
 	_make_city_blocks(root, tile, origin)
 	_building_pilot.mount_tile(root, tile)
 	var t3 := Time.get_ticks_usec() if sample_perf else 0
@@ -644,7 +667,8 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		if not is_instance_valid(root) or not _allow_stream_publish(tile):
 			_finish_stream_stage(tile,root)
 			return
-	_greenery.mount_tile(root,tile,_roads,ground_sampler.sample,LANDMARKS)
+	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
+		return -INF if _pilot_river.contains(p) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
 	if paced:
@@ -743,6 +767,11 @@ func _sync_ground_cover() -> void:
 		_ground_cover_dirty = false
 
 
+func _sample_production_sections(row: Array, cut: Dictionary = {}) -> Array:
+	return NetRoadSections.sample(row,_road_topology,_network_junctions,_deck_height,
+		RoadSurfaceKit.row_stations(_road_stations,row),cut)
+
+
 func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, bank_sampler: RefCounted, paced: bool) -> void:
 	var shift := Vector3(origin.x,0,origin.y)
 	var asphalt := SurfaceTool.new()
@@ -798,9 +827,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			if not is_instance_valid(root):
 				return
 		var row: Array = rows[row_index]
-		var station := RoadSurfaceKit.row_stations(_road_stations,row)
 		var cut: Dictionary = cuts.get(row_index,{})
-		var sections := NetRoadSections.sample(row,_road_topology,_network_junctions,_deck_height,station,cut)
+		var sections := _sample_production_sections(row,cut)
 		if sections.size()<2:
 			continue
 		var paint := RoadSurfaceKit.paint_code(row)
@@ -809,6 +837,9 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			var old: Dictionary=sections[k-1]
 			var fresh: Dictionary=sections[k]
 			var raised := maxf(old.level,fresh.level)>0.1
+			if not raised and str(row[7]) in _vertical_alignment.corridor.NAMES:
+				var center: Vector3=old.mid.lerp(fresh.mid,0.5)
+				raised=_vertical_alignment.corridor.structural_at(Vector2(center.x,center.z),row)
 			if not raised and str(row[7])=="I-490":
 				var mid: Vector3=fresh.mid
 				raised=mid.y-elevation_at(mid.x,mid.z)>0.9
@@ -926,7 +957,7 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 
 
 func _deck_height(p: Vector2, level: float, route: String) -> float:
-	return _vertical_alignment.height(p,route,_imported_deck_height(p,level,route))
+	return _vertical_alignment.height(p,route,_imported_deck_height(p,level,route),level)
 
 
 func _imported_deck_height(p: Vector2, level: float, route: String) -> float:
@@ -1006,11 +1037,14 @@ func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 		var bounds := Rect2(world-extent,extent*2.0)
 		if world.distance_to(DOWNTOWN_SPAWN) < 42.0:
 			continue
-		if BuildingPilot.reserved_for_pilot(world, extent) or BuildingPilot.reserved_for_landmark(world, extent, LANDMARKS):
+		if _building_pilot.reserved_for_generated(world,extent) or BuildingPilot.reserved_for_pilot(world, extent) \
+				or BuildingPilot.reserved_for_landmark(world, extent, LANDMARKS):
 			continue
 		if placed.any(func(other: Rect2) -> bool: return bounds.intersects(other,true)):
 			continue
 		var corners := BuildingPilot.corners(world, extent*2.0, 0.0)
+		if _pilot_river.overlaps(corners):
+			continue
 		var blocked := false
 		for row: Array in nearby:
 			if bounds.intersects(row[3],true) and BuildingPilot.overlaps_capsule(corners,row[0],row[1],row[2]):

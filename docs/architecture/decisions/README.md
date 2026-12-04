@@ -122,3 +122,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0212: Arena sky, combat and shared HUD identity](0212-arena-sky-combat-and-identity.md)
 
 - [0213: Core achievements and qualified gameplay earnings](0213-core-achievements-and-qualified-earnings.md)
+
+- [0218: Version Rochester road and frontage corrections together](0218-rochester-corridor-and-frontage.md)
