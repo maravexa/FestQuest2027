@@ -349,7 +349,8 @@ func _road_quad(s: SurfaceTool, a: Vector2, b: Vector2, side: Vector2, ha: float
 	var points: Array[Vector3] = [
 		Vector3(a.x+side.x,ha,a.y+side.y), Vector3(a.x-side.x,ha,a.y-side.y),
 		Vector3(b.x+side.x,hb,b.y+side.y), Vector3(b.x-side.x,hb,b.y-side.y)]
-	for i: int in [0, 2, 1, 1, 2, 3]:
+	# Godot front faces are clockwise, viewed from over the deck.
+	for i: int in [0, 1, 2, 1, 3, 2]:
 		s.set_normal(Vector3.UP)
 		s.add_vertex(points[i])
 
@@ -376,7 +377,9 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: StandardMaterial3D, coll
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
 		var terrain_shape := mesh.create_trimesh_shape()
-		terrain_shape.backface_collision = true
+		# Treat deck ribbons as top surfaces: an overlapping merge ramp cannot
+		# catch a vehicle from underneath on the through carriageway.
+		terrain_shape.backface_collision = not is_road
 		shape.shape = terrain_shape
 		body.add_child(shape)
 		root.add_child(body)

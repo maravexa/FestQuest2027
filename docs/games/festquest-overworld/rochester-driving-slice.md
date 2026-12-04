@@ -47,10 +47,19 @@ python3 tools/build_rochester_slice.py /tmp/rochester.gis.gz
 256 m cells have a render mesh and road/terrain collider. A near ring (radius three cells)
 loads one package per frame, and the one-cell wider retention ring prevents churn on the
 seam; the vehicle brakes before entering a non-resident cell. A coarse distant terrain
-mesh provides a horizon but is never used as collision. This revision does not claim a
-measured frame deadline, asynchronous builds, a complete five-minute player drive,
-visible traffic continuity, or Android/Steam Deck acceptance. Spatial traffic records,
-representations and collider allocation should remain separate from terrain-cell ownership.
+mesh provides a horizon but is never used as collision. Road ribbons collide from above
+only, so the underside of an overlapping ramp does not catch a vehicle on the through
+carriageway. Solid bridge structures and surveyed deck elevations are outside this preview.
+
+A scripted Xena run started each vehicle on the South Plymouth ramp and drove I-490
+eastbound past I-590 toward Linden Avenue without repositioning the vehicle mid-drive.
+At fixed 60 Hz and 300 simulated seconds per vehicle, the sedan covered 8.55 km and
+the motorcycle 8.57 km. Both crossed 42 cells with a maximum of 64 resident packages
+and zero collision-readiness vetoes. These are headless input-driven continuity checks
+(22 seconds and 21 seconds of measured wall-clock driving in accelerated runs), not a
+human playtest or a frame-time benchmark. Asynchronous builds, visible traffic continuity,
+and Android/Steam Deck acceptance are unverified. Spatial traffic records, representations,
+and collider allocation should remain separate from terrain-cell ownership.
 
 With pinned Godot and prepared imports, use a scratch profile for each command:
 
@@ -62,5 +71,6 @@ FQ_CONTRACT_USER_ROOT="$test_root" XDG_DATA_HOME="$test_root/data" \
   godot --headless --path . res://tools/verify_festquest_rochester.tscn
 ```
 
-Run `res://tools/verify_festquest_layer_split.tscn` with a separate scratch profile
+The short Rochester suite exercises both the South Plymouth ramp and the I-490/I-590
+merge with both vehicles. Run `res://tools/verify_festquest_layer_split.tscn` with a separate scratch profile
 to verify the Rochester → VR → Overworld round trips and the existing mini-game.

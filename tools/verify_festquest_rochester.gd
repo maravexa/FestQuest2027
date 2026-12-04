@@ -14,6 +14,17 @@ const RAMP_ROUTE := [
 ]
 
 
+# Eastbound main carriageway through the I-490 / I-590 merge, where a higher
+# overlapping ramp used to arrest forward motion on its underside.
+const I590_MERGE_ROUTE := [
+	Vector2(5158.25,1200.12), Vector2(5197.71,1214.22), Vector2(5232.98,1226.85),
+	Vector2(5249.49,1232.69), Vector2(5274.63,1240.9), Vector2(5288.1,1245.2),
+	Vector2(5314.39,1253.85), Vector2(5333.15,1260.02), Vector2(5337.66,1261.61),
+	Vector2(5361.97,1270.35), Vector2(5387.68,1280.0), Vector2(5424.83,1293.94),
+	Vector2(5480.56,1318.86), Vector2(5558.71,1364.37), Vector2(5632.0,1422.12),
+]
+
+
 func _ready() -> void:
 	var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
 	if root.is_empty() or not OS.get_user_data_dir().begins_with(root + "/"):
@@ -107,26 +118,31 @@ func _exercise() -> void:
 		_check("bounded active collision tile footprint", map._loaded.size() <= 81)
 		sedan.release_driver(false)
 		map._occupied = null
-	await _drive_ramp(map, player, sedan)
-	await _drive_ramp(map, player, motorcycle)
+	for ride: CharacterBody3D in [sedan, motorcycle]:
+		await _drive_route(map, player, ride, RAMP_ROUTE, "South Plymouth ramp→I-490",
+			"to Interstate 490 Eastbound", 0.0, 13.0)
+		await _drive_route(map, player, ride, I590_MERGE_ROUTE, "I-590 merge on I-490",
+			"I-490", 0.75, 24.0)
 	tree.quit(0 if _fail == 0 else 1)
 
 
-func _drive_ramp(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D) -> void:
-	var start: Vector2 = RAMP_ROUTE[0]
-	var heading: Vector2 = (RAMP_ROUTE[1]-start).normalized()
-	var y: float = map.elevation_at(start.x,start.y) + 0.72
+func _drive_route(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D,
+		points: Array, label: String, initial_route: String, initial_level: float,
+		starting_speed: float) -> void:
+	var start: Vector2 = points[0]
+	var heading: Vector2 = (points[1]-start).normalized()
+	var y: float = map._deck_height(start, initial_level, initial_route) + 0.47
 	ride.global_position = Vector3(start.x,y,start.y)
 	ride.rotation.y = atan2(-heading.x,-heading.y)
 	player.global_position = ride.global_position + Vector3(2.0,1.35,0)
 	for i in range(60):
 		await get_tree().process_frame
-	_check(str(ride.name) + " starts on named South Plymouth ramp", map.route_at(ride.global_position).contains("to Interstate 490 Eastbound"))
+	_check(str(ride.name) + " starts on " + label, map.route_at(ride.global_position).contains(initial_route))
 	# Restage the player after collision prefetch. The real E-key interaction is exercised above;
 	# using the same seat admission here isolates routing from the test teleport.
 	player.global_position = ride.global_position + Vector3(2.0,1.35,0)
 	if not ride.try_enter(player):
-		_check(str(ride.name) + " mounts for continuous ramp run", false)
+		_check(str(ride.name) + " mounts for " + label, false)
 		return
 	map._occupied = ride
 	var index := 1
@@ -135,20 +151,20 @@ func _drive_ramp(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D) ->
 	var highway_seen := false
 	var tiles := {}
 	var max_error := 0.0
-	while index < RAMP_ROUTE.size() and frames < 4200:
+	while index < points.size() and frames < 4200:
 		var p := Vector2(ride.global_position.x, ride.global_position.z)
-		var segment: Vector2 = RAMP_ROUTE[index]-RAMP_ROUTE[index-1]
-		if ((p-RAMP_ROUTE[index-1]).dot(segment) >= segment.length_squared()
-				or p.distance_to(RAMP_ROUTE[index]) < 2.6):
+		var segment: Vector2 = points[index]-points[index-1]
+		if ((p-points[index-1]).dot(segment) >= segment.length_squared()
+				or p.distance_to(points[index]) < 2.6):
 			index += 1
 			continue
 		var speed: float = ride.speed_kmh()/3.6
 		var lookahead := 3.5 + speed * 0.36
-		var carrot: Vector2 = RAMP_ROUTE[index]
+		var carrot: Vector2 = points[index]
 		var remaining := lookahead - p.distance_to(carrot)
 		var j := index
-		while remaining > 0.0 and j < RAMP_ROUTE.size()-1:
-			var next: Vector2 = RAMP_ROUTE[j+1]
+		while remaining > 0.0 and j < points.size()-1:
+			var next: Vector2 = points[j+1]
 			var leg := carrot.distance_to(next)
 			if leg > remaining:
 				carrot = carrot.move_toward(next, remaining)
@@ -162,9 +178,9 @@ func _drive_ramp(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D) ->
 		Input.action_release("move_left")
 		Input.action_release("move_right")
 		Input.action_press("move_right" if angle > 0.0 else "move_left", clampf(absf(angle)*1.8, 0.0, 1.0))
-		var target: float = 13.0 if index < 6 else 24.0
+		var target: float = starting_speed if index < 6 else (24.0 if starting_speed < 20.0 else 30.0)
 		Input.action_press("move_forward", target / ride.top_speed)
-		max_error = maxf(max_error, p.distance_to(Geometry2D.get_closest_point_to_segment(p,RAMP_ROUTE[index-1],RAMP_ROUTE[index])))
+		max_error = maxf(max_error, p.distance_to(Geometry2D.get_closest_point_to_segment(p,points[index-1],points[index])))
 		if max_error > 13.0 or ride.global_position.y < 132.0 or not map.ready_for_motion(ride.global_position):
 			break
 		tiles[map._tile_for(p)] = true
@@ -179,9 +195,9 @@ func _drive_ramp(map: Node3D, player: CharacterBody3D, ride: CharacterBody3D) ->
 	print("FQ_ROUTE ", ride.name, ride.global_position, map.route_at(ride.global_position), " expected waypoint=", index, " speed=", ride.speed_kmh())
 	ride.release_driver(false)
 	map._occupied = null
-	_check("%s drives ramp→I-490 across %d tiles (%d/%d waypoints, %.1f m max error, %d/%d grounded frames)" % [
-		ride.name, tiles.size(), index, RAMP_ROUTE.size(), max_error, grounded_frames, frames],
-		index == RAMP_ROUTE.size() and highway_seen and tiles.size() >= 3 and grounded_frames > frames*0.88)
+	_check("%s drives %s across %d tiles (%d/%d waypoints, %.1f m max error, %d/%d grounded frames)" % [
+		ride.name, label, tiles.size(), index, points.size(), max_error, grounded_frames, frames],
+		index == points.size() and highway_seen and tiles.size() >= 3 and grounded_frames > frames*0.88)
 
 
 func _highway_fixture(map: Node3D) -> Array:
