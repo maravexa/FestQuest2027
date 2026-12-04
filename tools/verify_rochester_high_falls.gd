@@ -114,7 +114,7 @@ func _verify_flow_in_front(map:Node3D)->void:
 	var clear:=0
 	var comparable:=0
 	var rock_in_front:=0
-	for x:float in [-54.0,-31.0,-18.0,13.0,32.0,47.0]:
+	for x:float in [-44.0,-31.0,-18.0,13.0,27.0,33.0]:
 		var id:=Vector2i(-1 if x<0.0 else 0,-4)
 		var tile:Node3D=map._loaded[id]
 		var cliff:=tile.get_node("RochesterHighFallsBedrock") as MeshInstance3D
@@ -131,6 +131,16 @@ func _verify_flow_in_front(map:Node3D)->void:
 	_check("all 18 main curtain probes reach water without occlusion (%d/18)"%clear,clear==18)
 	_check("sampled bedrock does not poke through the waterfall (%d overlaps tested)"%comparable,
 		comparable>=6 and rock_in_front==0)
+	var dry:=0
+	for x:float in [-197.0,-115.0,-75.0,-54.0,41.0,55.0]:
+		var id:=Vector2i(-1 if x<0.0 else 0,-4)
+		var tile:Node3D=map._loaded[id]
+		var curtain:=tile.get_node("RochesterHighFallsCurtain") as MeshInstance3D
+		var lip:=Falls.lip_z_at(x)
+		var a:=Vector3(x,135.0,lip-19.0)
+		var b:=Vector3(x,135.0,lip+8.0)
+		dry+=int(not is_finite(_first_on_mesh(curtain,a,b)))
+	_check("defined dry banks have no translucent sheet (%d/6)"%dry,dry==6)
 
 
 func _first_on_mesh(instance:MeshInstance3D,a:Vector3,b:Vector3)->float:
@@ -219,7 +229,10 @@ func _captures(current:Node,map:Node3D,avatar:CharacterBody3D)->void:
 		["high-falls-truss-side",Vector3(-31,136,-1046),Vector3(-218,142,-1077)],
 	]
 	var images:Array[String]=[]
+	var wanted:=OS.get_environment("FQ_HIGH_FALLS_VIEWS").split(",",false)
 	for s:Array in shots:
+		if not wanted.is_empty() and not wanted.has(str(s[0])):
+			continue
 		camera.global_position=s[1]
 		camera.look_at(s[2])
 		camera.make_current()
@@ -232,6 +245,7 @@ func _captures(current:Node,map:Node3D,avatar:CharacterBody3D)->void:
 		if good:
 			images.append(path)
 		_check("native capture "+str(s[0]),good)
+	_check("at least one requested native High Falls view rendered",not images.is_empty())
 	var result:=FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
 	result.store_string(JSON.stringify({"images":images,"failures":_fail,"resolution":str(get_viewport().get_visible_rect().size)},"  "))
 	result.close()

@@ -33,6 +33,8 @@ the last four and a half metres of the retained streets on each bank. The batch
 
 The gorge face, water curtain, and bridge use tile-owned static meshes.
 A shared crest query aligns the curtain and the Genesee water panels.
+The waterfall is bounded to the wetted near-crest band (local X −49…36 m);
+the extended dry gorge walls deliberately have no water sheet.
 The authored gorge reserve excludes generic infill from the immediate
 falls and bridge view while keeping adjacent urban terrain. The rock face
 uses the existing [CC0 Poly Haven surface scan](https://polyhaven.com/a/smooth_concrete_floor)

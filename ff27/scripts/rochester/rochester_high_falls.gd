@@ -7,6 +7,10 @@ const FALL_SHADER = preload("res://ff27/scripts/rochester/rochester_high_falls.g
 const UPPER := 148.05
 const LOWER := 119.35
 const TILE_M := 256.0
+# Shared Genesee/NHD profile places the wetted approach at this band.
+# +/-6m fades at the irregular banks never create dry-land waterfalls.
+const WET_WEST := -49.0
+const WET_EAST := 36.0
 # Smoothed lip of the cliff from the isolated 3DEP window, not surveyed sections.
 const LIP := [
 	Vector2(-234,-951),Vector2(-211,-915),Vector2(-180,-916),Vector2(-150,-914),
@@ -150,6 +154,9 @@ func _mount_falls(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
 	var starts:float=-234.0 if tile.x==-1 else 0.0
 	var ends:float=0.0 if tile.x==-1 else 58.0
 	var cuts:=PackedFloat32Array([starts,ends])
+	for boundary:float in [WET_WEST,WET_EAST]:
+		if boundary>starts and boundary<ends:
+			cuts.append(boundary)
 	for q:Vector2 in LIP:
 		if q.x>starts and q.x<ends:
 			cuts.append(q.x)
@@ -221,10 +228,9 @@ func _rock(x:float,t:float,terrain_at:Callable)->Vector3:
 
 
 static func _wet(x:float)->float:
-	var major:=smoothstep(-106.0,-72.0,x)*(1.0-smoothstep(46.0,58.0,x))
-	var rest:=0.43*smoothstep(-233.0,-205.0,x)*(1.0-smoothstep(-149.0,-125.0,x))
-	var rock_windows:=0.15+0.42*pow(absf(sin(x*0.116)),4.0)
-	return clampf((major+rest)*(1.0-rock_windows),0.0,1.0)
+	var channel:=smoothstep(WET_WEST,WET_WEST+6.0,x)*(1.0-smoothstep(WET_EAST-5.0,WET_EAST,x))
+	var rock_windows:=0.15+0.36*pow(absf(sin(x*0.116)),4.0)
+	return clampf(channel*(1.0-rock_windows),0.0,1.0)
 
 
 func _emit_water(tool:SurfaceTool,x0:float,x1:float,t0:float,t1:float,shift:Vector3,
@@ -248,7 +254,7 @@ func _mount_mist(parent:Node3D,tile:Vector2i,terrain_at:Callable)->void:
 	parent.add_child(group)
 	var emitters:Array[CPUParticles3D]=[]
 	var shift:=_origin(tile)
-	var spots:=PackedFloat32Array([-43.0,-11.0]) if tile.x==-1 else PackedFloat32Array([16.0,43.0])
+	var spots:=PackedFloat32Array([-36.0,-11.0]) if tile.x==-1 else PackedFloat32Array([12.0,24.0])
 	for x in spots:
 		var z:=lip_z_at(x)-11.4
 		var vapor:=OceanFoamSpray.make_surface_spray()
