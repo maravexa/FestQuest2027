@@ -207,6 +207,9 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 		_pick_playtest.bind(_choose_named_pilot.bind(PARK_AVENUE_PILOT,"Park Ave Playtest")),44.0))
 	_playtest_choices.add_child(_map_button(SOUTH_BROAD_LABEL,"Mark the South Avenue approach to East Broad.",
 		_pick_playtest.bind(_choose_named_pilot.bind(SOUTH_BROAD_PAINT_PILOT,SOUTH_BROAD_LABEL)),44.0))
+	var airport_door := preload("res://ff27/airports/kroc/layout.gd").entrance()
+	_playtest_choices.add_child(_map_button("KROC Observatory","Mark the public viewing entrance at the terminal.",
+		_pick_playtest.bind(_choose_named_pilot.bind(airport_door,"KROC Observatory")),44.0))
 	_playtest_menu.hide()
 	_overlay.add_child(_playtest_menu)
 	_overlay.resized.connect(_layout_map_chrome)

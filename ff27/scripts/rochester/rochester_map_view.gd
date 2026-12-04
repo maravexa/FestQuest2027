@@ -764,6 +764,7 @@ func _draw() -> void:
 			var y := _to_view(Vector2(0,i*200.0)).y
 			draw_line(Vector2(0,y),Vector2(size.x,y),GRID)
 	_paint_water(world_bounds,band)
+	_paint_airfield(world_bounds)
 	var candidates := _paint_roads(world_bounds,band)
 	_paint_traffic(world_bounds,band)
 	if not _small:
@@ -785,6 +786,15 @@ func _draw() -> void:
 		draw_rect(Rect2(5,size.y-28,width,22),Color(0.047,0.081,0.10,0.96))
 		draw_string(font,Vector2(11,size.y-11),label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,
 			Color(0.79,0.93,0.94) if _waypoint == Vector2.INF else WAYPOINT_COLOR)
+
+
+func _paint_airfield(bounds: Rect2) -> void:
+	const Airport = preload("res://ff27/airports/kroc/layout.gd")
+	for strip: Array in Airport.RUNWAYS:
+		var a: Vector2 = Airport.WORLD_ORIGIN+Airport.ENDS[strip[0]]
+		var b: Vector2 = Airport.WORLD_ORIGIN+Airport.ENDS[strip[1]]
+		if Carto.segment_in_rect(a,b,bounds):
+			draw_line(_to_view(a),_to_view(b),Color("#697f89"),maxf(1.3,float(strip[2])/_meters_per_pixel),true)
 
 
 func _paint_water(world_bounds: Rect2, band: int) -> void:

@@ -356,6 +356,10 @@ func _jump_to(target: float) -> void:
 
 
 ## Developer/test entry and persisted property; UTC is the gameplay timeline.
+func rochester_utc_seconds() -> float:
+	return _celestials.utc_seconds if _celestials.has_calendar else NAN
+
+
 func set_rochester_utc(utc: float) -> bool:
 	if not _celestials.set_utc(utc):
 		return false

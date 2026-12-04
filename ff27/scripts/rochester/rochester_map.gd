@@ -82,6 +82,9 @@ const DISTRICTS := [
 	[Vector2(2470, 1510), 1060.0, "Swillburg"],
 	[Vector2(1340, 2620), 1430.0, "Highland Park"],
 ]
+const KrocLayout := preload("res://ff27/airports/kroc/layout.gd")
+var _airport := preload("res://ff27/airports/kroc/world_airport.gd").new()
+
 const LANDMARKS := [
 	[Vector2(667, -187), Vector3(32, 135, 32), "Innovation Square"],
 	[Vector2(442, -208), Vector3(25, 122, 38), "Legacy Tower"],
@@ -171,6 +174,11 @@ func activate_ready_map() -> void:
 
 func initial_load_failed() -> bool:
 	return _initial_load_failed
+
+
+func _init() -> void:
+	_airport.name = "KROCAirport"
+	add_child(_airport)
 
 
 func _ready() -> void:
@@ -311,6 +319,7 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	var nav_landmarks:=LANDMARKS.duplicate()
+	nav_landmarks.append([KrocLayout.entrance(),Vector3.ZERO,"KROC Observatory"])
 	if _genesee.ready:
 		nav_landmarks.append([Vector2(-816,-4030),Vector3.ZERO,"Genesee River"])
 		nav_landmarks.append([Vector2(-10,-905),Vector3.ZERO,"High Falls"])
@@ -382,6 +391,8 @@ func fog_override() -> Dictionary:
 
 func district_at(pos: Vector3) -> String:
 	var p := Vector2(pos.x, pos.z)
+	if _airport.reserves(p) or _airport.at_door(pos):
+		return "KROC · Rochester Airport"
 	if _waterfront.complete and p.distance_squared_to(Waterfront.PORT)<1100.0*1100.0:
 		return "Charlotte Waterfront"
 	var lookup := "Downtown Rochester" if p.length() < 2000.0 else "Greater Rochester"
@@ -690,6 +701,7 @@ func _process(delta: float) -> void:
 	if ctx == null or not is_instance_valid(ctx.player):
 		return
 	var player_pos := ctx.player.global_position
+	_airport.tick(player_pos)
 	_requeue(Vector2(player_pos.x, player_pos.z))
 	if not _queue.is_empty() and not is_instance_valid(_stream_stage):
 		var tile: Vector2i = _queue.pop_front()
@@ -714,6 +726,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	var ctx := MapContext.instance
 	if ctx == null or not is_instance_valid(ctx.player):
 		return
+	if not is_driving() and not _navigation.is_map_open() and _airport.interact(ctx.player):
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(_occupied):
 		if _occupied.try_exit():
 			_occupied = null
@@ -732,6 +747,7 @@ func is_driving() -> bool:
 
 
 func prepare_for_map_exit() -> void:
+	_airport.leave_observatory()
 	if is_instance_valid(_navigation):
 		_navigation.close_map()
 	if is_instance_valid(_occupied):
@@ -792,6 +808,10 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 			_drive_readout.update_on_foot(player.on_foot_speed_mps())
 		var ride := _nearest_vehicle(player.global_position)
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
+		if _airport.observing():
+			_drive_prompt.text = "E  ·  Leave observatory"
+		elif _airport.at_door(player.global_position):
+			_drive_prompt.text = "E  ·  Enter airfield observatory"
 	if is_instance_valid(_navigation):
 		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_street_display(road),
 			not player.favorites_open())
@@ -939,7 +959,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		return -INF if (_genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
+		return -INF if (_airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
 	add_child(root)
@@ -1345,7 +1365,7 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 
 
 func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
-	return center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
+	return _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
 		or BuildingPilot.reserved_for_landmark(center,extent,LANDMARKS) \
 		or _high_falls.reserves(center,extent)
 

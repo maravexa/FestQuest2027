@@ -19,6 +19,21 @@ static func chart(x: float, y: float) -> Vector3:
 	return Vector3(3.74585 * dx - 0.11926 * dy, 0, 0.11887 * dx + 3.74691 * dy)
 
 
+## Registration of the 1600 x 1200 NYS 2023 orthophoto reference at 1 m/px,
+## EPSG:26918 bbox (282350,4777800)-(283950,4779000). Heights are authored.
+static func terminal_point(x: float,y: float) -> Vector3:
+	return Vector3(x-700.81,0,y-1777.47)
+
+
+static func entrance() -> Vector2:
+	var p := terminal_point(766,506)
+	return WORLD_ORIGIN+Vector2(p.x,p.z)
+
+
+static func lookout() -> Vector3:
+	return terminal_point(762,606)+Vector3.UP*15.5
+
+
 static func end_point(id: String) -> Vector3:
 	var p: Vector2 = ENDS[id]
 	return Vector3(p.x, 0, p.y)

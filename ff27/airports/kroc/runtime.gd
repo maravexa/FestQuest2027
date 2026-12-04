@@ -4,6 +4,7 @@ const Traffic := preload("res://ff27/airports/kroc/traffic.gd")
 const Jet := preload("res://ff27/airports/kroc/aircraft.gd")
 const FAR_RANGE := 3000.0
 const CULL_RANGE := 8500.0
+var grade: RefCounted
 var traffic := Traffic.new()
 var aircraft: Array[Node3D] = []
 var states: Array = [{},{}]
@@ -41,6 +42,14 @@ func present(seconds: float, observer: Vector3) -> void:
 		var jet := aircraft[id]
 		jet.visible = not state.is_empty()
 		if jet.visible:
-			jet.position = state.position + Vector3.UP*0.31
-			jet.basis = Basis.looking_at(state.direction)
-			jet.gear.visible = jet.position.y < 35
+			var position_on_track: Vector3 = state.position
+			var above_ground := position_on_track.y
+			if grade != null:
+				position_on_track.y = grade.aircraft_height(position_on_track,id)
+			jet.position = position_on_track + Vector3.UP*0.52
+			var direction: Vector3 = state.direction
+			if grade != null and above_ground < 0.01:
+				var ahead := position_on_track+direction*4
+				direction.y = (grade.height(ahead)-position_on_track.y)/4.0
+			jet.basis = Basis.looking_at(direction.normalized())
+			jet.gear.visible = above_ground < 35
