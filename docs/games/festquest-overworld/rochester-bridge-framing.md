@@ -90,6 +90,21 @@ aggregated CPU time per tile while other Xena work was active. This
 excludes mesh submission and is not a frame interval; the actual game
 checks its budget between road rows.
 
+## Next detailing pass
+
+The native Xena High I-490/West Main underpass check confirmed that the
+girder and fitted pier touch and the feet seat into the rendered ground.
+It also shows the limit of the flat placeholder materials. Before adding
+more polygons, compare the same underpass camera with metre-scaled CC0
+concrete color, normal and roughness, weathering at joints and seat
+contacts, and a restrained rough-steel finish. Then add visible deck
+expansion joints without modifying the drive surface, tapered abutment
+returns checked against the same lower-road/wet envelopes, and rail-
+mounted or underside lights only where the footage/inventory supports
+them. Keep the current per-tile batch, compare matched cameras and frame
+times, and don't convert optional visual seams or poles into lane
+collision.
+
 ## Reproduce
 
 ```sh
