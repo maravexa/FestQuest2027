@@ -56,3 +56,15 @@ primitive counts stayed identical within each camera (360 / 440,507;
 readable, a known repair is visible at walking distance, and the painted-road
 to junction-apron transition gives zero measured luma difference in its test
 patch. This is a desktop renderer check, not a Steam Deck or Android benchmark.
+
+### Highway concrete medians
+
+Medians share the existing Smooth Concrete Floor scan for newer concrete and
+blend into [Concrete Wall 007](https://polyhaven.com/a/concrete_wall_007) (CC0,
+photography by Charlotte Baglioni, processed by Dario Barresi and tiled by
+Rico Cilliers). The 1K source diffuse JPEG (SHA-256
+`1a5ff668a66e147d9fb795d8407ca67a144a1ca010779a5b8386137a4917a086`)
+was reduced to a mipmapped 768 px WebP. World position selects clean, worn and
+heavy-wear appearances; longitudinal grain, vertical runoff and lower road
+spray remain coherent across streamed sections. Steel and reflectors do not
+sample the scans. A shared tile material preserves geometry and collision.

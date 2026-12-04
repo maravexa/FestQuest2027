@@ -2,6 +2,9 @@
 extends RefCounted
 
 const CONCRETE := Color(0.56,0.55,0.52)
+const MEDIAN_SHADER = preload("res://ff27/scripts/roads/rochester_highway_median.gdshader")
+const CLEAN_CONCRETE = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
+const WORN_CONCRETE = preload("res://ff27/assets/rochester_surfaces/median_weathered_concrete.webp")
 const STEEL := Color(0.62,0.64,0.64)
 const GALVANIZED_TRACK := Color(0.52,0.56,0.58)
 const END_REFLECTOR := Color(0.89,0.67,0.17)
@@ -31,11 +34,12 @@ static func half_width(kind:int)->float:
 	return 0.12 if kind==6 else 0.15 if kind==4 else 0.24
 
 
-static func material()->StandardMaterial3D:
-	var result := StandardMaterial3D.new()
-	result.vertex_color_use_as_albedo = true
-	result.vertex_color_is_srgb = true
-	result.roughness = 0.74
+static func material()->ShaderMaterial:
+	var result := ShaderMaterial.new()
+	result.shader = MEDIAN_SHADER
+	result.set_shader_parameter("clean_scan",CLEAN_CONCRETE)
+	result.set_shader_parameter("worn_scan",WORN_CONCRETE)
+	result.set_shader_parameter("wear_override",-1.0)
 	return result
 
 
@@ -96,6 +100,7 @@ static func mount(root:Node3D,origin:Vector2,runs:Array,finish:Material)->Dictio
 
 
 static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color:Color,offset:Vector3)->void:
+	var contour:=0.0
 	for j in profile.size():
 		var q:Vector2=profile[j]
 		var r:Vector2=profile[(j+1)%profile.size()]
@@ -110,7 +115,12 @@ static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color
 			tint=GALVANIZED_TRACK
 		if color==CONCRETE and j in [0,6]:
 			tint=color.darkened(0.12)
-		_quad(st,_at(a,q,offset),_at(b,q,offset),_at(b,r,offset),_at(a,r,offset),normal,tint)
+		var next:=contour+q.distance_to(r)
+		var uv:=PackedVector2Array([Vector2(a.station,contour),Vector2(b.station,contour),
+			Vector2(b.station,next),Vector2(a.station,next)])
+		_quad(st,_at(a,q,offset),_at(b,q,offset),_at(b,r,offset),_at(a,r,offset),normal,tint,
+			uv,Vector4(1.0,q.y,q.y,r.y) if color==CONCRETE else Vector4.ZERO,r.y)
+		contour=next
 
 
 static func _cap(st:SurfaceTool,f:Dictionary,profile:Array,n:Vector3,tint:Color,offset:Vector3)->void:
@@ -118,8 +128,11 @@ static func _cap(st:SurfaceTool,f:Dictionary,profile:Array,n:Vector3,tint:Color,
 	var points:=PackedVector2Array(profile)
 	var tris:=Geometry2D.triangulate_polygon(points)
 	for i in range(0,tris.size(),3):
-		_triangle(st,_at(f,points[tris[i]],offset),_at(f,points[tris[i+1]],offset),
-			_at(f,points[tris[i+2]],offset),n,tint)
+		var a:=points[tris[i]]
+		var b:=points[tris[i+1]]
+		var c:=points[tris[i+2]]
+		_triangle(st,_at(f,a,offset),_at(f,b,offset),_at(f,c,offset),n,tint,
+			PackedVector2Array([a,b,c]),Vector4(1.0,a.y,b.y,c.y) if tint==CONCRETE else Vector4.ZERO)
 
 
 static func _posts(st:SurfaceTool,a:Dictionary,b:Dictionary,offset:Vector3)->int:
@@ -173,14 +186,24 @@ static func _at(frame:Dictionary,p:Vector2,origin:Vector3)->Vector3:
 	return Vector3(frame.p)+Vector3(frame.n)*p.x+Vector3.UP*p.y-origin
 
 
-static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3,tint:Color)->void:
-	_triangle(st,a,b,c,n,tint)
-	_triangle(st,a,c,d,n,tint)
+static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3,tint:Color,
+		uv:PackedVector2Array=PackedVector2Array(),payload:Vector4=Vector4.ZERO,d_height:float=0.0)->void:
+	if uv.is_empty():
+		_triangle(st,a,b,c,n,tint)
+		_triangle(st,a,c,d,n,tint)
+	else:
+		_triangle(st,a,b,c,n,tint,uv.slice(0,3),payload)
+		_triangle(st,a,c,d,n,tint,PackedVector2Array([uv[0],uv[2],uv[3]]),
+			Vector4(payload.x,payload.y,payload.w,d_height))
 
 
-static func _triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,n:Vector3,tint:Color)->void:
+static func _triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,n:Vector3,tint:Color,
+		uv:PackedVector2Array=PackedVector2Array(),payload:Vector4=Vector4.ZERO)->void:
 	var swap := (b-a).cross(c-a).dot(n)>0.0 # Godot uses clockwise triangles
-	for point:Vector3 in [a,c,b] if swap else [a,b,c]:
+	var points:=[a,b,c]
+	for i:int in [0,2,1] if swap else [0,1,2]:
 		st.set_normal(n)
 		st.set_color(tint)
-		st.add_vertex(point)
+		st.set_uv(uv[i] if not uv.is_empty() else Vector2.ZERO)
+		st.set_uv2(Vector2(payload.x,payload[i+1]))
+		st.add_vertex(points[i])

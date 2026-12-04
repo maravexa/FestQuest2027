@@ -128,6 +128,12 @@ func _ready()->void:
 	check(exchange_placed.size()==exchange_knots.size(),
 		"narrow generic divider fits the measured Exchange pinch without fake ends (%d/%d)"%[exchange_placed.size(),exchange_knots.size()])
 	var finish:=Shape.material()
+	check(finish.get_shader_parameter("clean_scan") != finish.get_shader_parameter("worn_scan") and
+		float(finish.get_shader_parameter("wear_override"))<0.0,"two shared scans and automatic wear by default")
+	var concrete_vertices:=0
+	var steel_vertices:=0
+	var max_texture_height:=0.0
+	var max_station:=0.0
 	for tile:String in proof_tiles:
 		var origin:Vector2=proof_tiles[tile][0]
 		var root:=Node3D.new()
@@ -136,6 +142,21 @@ func _ready()->void:
 		add_child(root)
 		print("DIVIDER_TILE ",tile," stats=",info)
 		check(root.get_child_count()==2 and root.get_child(1) is StaticBody3D,"one visual mesh and one collision body per tile")
+		var visual:MeshInstance3D=root.get_child(0)
+		check(visual.mesh.get_surface_count()==1 and visual.material_override==finish,
+			"concrete, steel and reflectors still share one draw batch")
+		var arrays:=visual.mesh.surface_get_arrays(0)
+		var codes:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV2]
+		var uvs:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+		for i:int in codes.size():
+			if codes[i].x>0.5:
+				concrete_vertices+=1
+				max_texture_height=maxf(max_texture_height,codes[i].y)
+				max_station=maxf(max_station,absf(uvs[i].x))
+			else:
+				steel_vertices+=1
+	check(concrete_vertices>0 and steel_vertices>0 and is_equal_approx(max_texture_height,1.02)
+		and max_station>20.0,"only concrete receives metric grain and face-height coordinates")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	for kind:int in sample:

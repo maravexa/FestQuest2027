@@ -184,6 +184,24 @@ func _run() -> void:
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
+		if OS.get_environment("FQ_MEDIAN_WEAR_PROOF")=="1" and shot[0]=="i490-east-rigid-divider":
+			var finishes:=_median_materials(map)
+			if finishes.is_empty():
+				print("FQ_MEDIAN_PROOF_FAIL no streamed divider materials")
+				tree.quit(1)
+				return
+			for preset:Array in [["clean",0.0],["worn",0.50],["heavy",1.0]]:
+				for finish:ShaderMaterial in finishes:
+					finish.set_shader_parameter("wear_override",preset[1])
+				for frame:int in range(5):
+					await RenderingServer.frame_post_draw
+				var snap:=get_viewport().get_texture().get_image()
+				if snap.save_png(scratch+"/median-"+str(preset[0])+".png")!=OK:
+					tree.quit(1)
+					return
+			for finish:ShaderMaterial in finishes:
+				finish.set_shader_parameter("wear_override",-1.0)
+			print("FQ_MEDIAN_PROOF three rendered finishes; defaults restored")
 		var surveyed:Dictionary={"ames-surveyed-deck":167.83,"genesee-surveyed-deck":171.59,"ridge-surveyed-deck":127.83}
 		if surveyed.has(shot[0]):
 			await tree.physics_frame
@@ -501,3 +519,12 @@ func _press(name: String) -> void:
 			node.pressed.emit()
 			return
 	get_tree().quit(1)
+
+
+func _median_materials(root:Node)->Array[ShaderMaterial]:
+	var found:Array[ShaderMaterial]=[]
+	for node:Node in root.find_children("RochesterHighwayDividers","MeshInstance3D",true,false):
+		var finish:ShaderMaterial=(node as MeshInstance3D).material_override as ShaderMaterial
+		if finish!=null and not found.has(finish):
+			found.append(finish)
+	return found

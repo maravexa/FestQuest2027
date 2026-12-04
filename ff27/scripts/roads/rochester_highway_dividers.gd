@@ -14,7 +14,7 @@ const JOIN_CLEARANCE := 7.5
 const BASE_BELOW_DECK := 0.16
 const TYPES := {2:"unprotected",4:"positive_type_unspecified",6:"semi_rigid",7:"rigid"}
 
-var _finish: StandardMaterial3D
+var _finish: ShaderMaterial
 
 
 static func needs_sections(row: Array) -> bool:
