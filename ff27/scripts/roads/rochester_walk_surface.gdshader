@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://ff27/scripts/roads/rochester_finish_fields.gdshaderinc"
 uniform sampler2D scan : source_color,filter_linear_mipmap_anisotropic,repeat_enable;
 uniform bool curb = false;
 uniform vec4 poured_dark : source_color = vec4(0.44,0.435,0.41,1.0);
@@ -10,7 +11,8 @@ void fragment() {
  // Project the unjointed grain continuously across adjoining corner triangles.
  // Only slab cuts are road-local, so they stay parallel to each sidewalk run.
  // Vertical curbs use their longitudinal/height frame (XZ would stretch vertically).
- vec3 sample_color=texture(scan,(curb?UV:world_xz)*0.5).rgb;
+ vec2 grain_frame=curb?UV:finish_rotate(world_xz);
+ vec3 sample_color=texture(scan,grain_frame*0.5).rgb;
  float luminance=dot(sample_color,vec3(.21,.72,.07));
  // Actual 1K scan 5th/50th/95th-percentile sRGB luma is 48/66/79.
  // Use its range, not a clamp that makes the entire Compatibility sidewalk one color.
@@ -19,7 +21,15 @@ void fragment() {
  float local=abs(mod(UV.y+1.075,2.15)-1.075);
  float footprint=max(fwidth(UV.y),0.003);
  float score=clamp((0.011+0.5*footprint-local)/footprint,0.0,1.0)*min(1.0,0.022/footprint);
- ALBEDO=mix(poured_dark.rgb,poured_light.rgb,grit)*(curb?0.77:1.0)*(1.0-0.35*score);
- ROUGHNESS=mix(.98,.87,grit);
+ // Let drainage, staining and foot traffic vary the pour on a scale
+ // independent of the repeating scan. Same fields across separate triangles.
+ float mellow=finish_field(world_xz*0.29+vec2(7.5,21.0));
+ float damp=smoothstep(0.54,0.83,finish_field(finish_rotate(world_xz)*0.11+vec2(8.2,15.9)));
+ float dark_edge=curb?0.76:1.0;
+ vec3 aged=mix(poured_dark.rgb,poured_light.rgb,grit);
+ aged*=mix(vec3(0.85,0.87,0.91),vec3(1.06,1.045,1.01),mellow);
+ aged*=1.0-0.11*damp;
+ ALBEDO=aged*dark_edge*(1.0-0.30*score);
+ ROUGHNESS=mix(.97,.87,grit)-0.04*damp;
  SPECULAR=.21;
 }

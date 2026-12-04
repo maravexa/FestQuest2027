@@ -1,6 +1,6 @@
 # Rochester surface textures
 
-All three diffuse scans are by Charlotte Baglioni, from Poly Haven under
+The three initial diffuse scans are by Charlotte Baglioni, from Poly Haven under
 [CC0 1.0](https://polyhaven.com/license). The 1024×1024 source JPEGs were
 transcoded to WebP (RGB, quality 88, method 6; no resolution change).
 
@@ -26,3 +26,33 @@ contraction cuts instead of square patio pavers projected on world axes.
 | --- | --- | --- |
 | asphalt_floor.webp | [Asphalt Floor](https://polyhaven.com/a/asphalt_floor), eye-candy.xyz | 3c4b3ff069a45e3af920f179ab8446a24c9c5cba32c563c235301e638e0ffb55 |
 | smooth_concrete_floor.webp | [Smooth Concrete Floor](https://polyhaven.com/a/smooth_concrete_floor), Dimitrios Savva | 079587ae48fb3e2bfb0d0f9209eb75dc26ee30e213403d96377a30f6f6955092 |
+
+
+### Weathered Finish
+
+The variants are derived from these same five textures, with no additional
+assets. Asphalt combines millimeter grain with world-space oxidation and
+road-aligned utility cuts. Muted weathering modifies line pigment without
+moving the line edges or changing marking widths; the repair masks fall
+away from intersections, road edges and the distant pixel footprint.
+Conceptually, the goal is to make surfaces read at normal walking/driving
+distance on low-budget hardware, not to reproduce a specific game's renderer.
+
+Sidewalk contraction joints still follow the slabs. Noise and scanned
+grain share world coordinates across corners, while the vertical curb face
+uses its own longitudinal frame. Lawn variation blends two differently
+oriented ground scans with dry pockets; ground, filled road shoulders and
+sidewalk backs use identical fields at their shared positions. No animated
+noise or added objects, geometry, collision or texture samples.
+
+Renderer references: [Godot spatial shader color-space and derivative builtins](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/spatial_shader.html),
+[shader derivative semantics](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/shader_functions.html).
+
+Validation used two same-scene A/B runs of 120 measured frames per material
+version at each 1920×1080 camera. On Xena's RX 6700 XT, the GPU median rose
+0.12–0.15 ms on West Main and 0.02–0.08 ms at Park/Oxford. Draw calls and
+primitive counts stayed identical within each camera (360 / 440,507;
+171 / 170,274). The baked raster fixture verified that near paint remains
+readable, a known repair is visible at walking distance, and the painted-road
+to junction-apron transition gives zero measured luma difference in its test
+patch. This is a desktop renderer check, not a Steam Deck or Android benchmark.

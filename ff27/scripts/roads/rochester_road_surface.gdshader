@@ -2,6 +2,7 @@
 // UV2.x full cross-section half-width; UV2.y signed packed game marking profile (see surface kit).
 shader_type spatial;
 render_mode cull_back;
+#include "res://ff27/scripts/roads/rochester_finish_fields.gdshaderinc"
 uniform sampler2D aggregate : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 white_paint : source_color = vec4(0.81,0.80,0.77,1.0);
 uniform vec4 yellow_paint : source_color = vec4(0.82,0.67,0.32,1.0);
@@ -14,14 +15,17 @@ float stripe(float d,float halfw,float foot) {
  return clamp((halfw+0.5*foot-abs(d))/foot,0.0,1.0)*min(1.0,2.0*halfw/foot);
 }
 void fragment() {
- float gray=dot(texture(aggregate,world_xz/2.3).rgb,vec3(0.2126,0.7152,0.0722));
- float macro=dot(texture(aggregate,world_xz/18.73+vec2(0.17,0.63)).rgb,vec3(0.2126,0.7152,0.0722));
+ float gray=dot(texture(aggregate,finish_rotate(world_xz)/2.3).rgb,vec3(0.2126,0.7152,0.0722));
+ float macro=dot(texture(aggregate,world_xz/14.7+vec2(0.17,0.63)).rgb,vec3(0.2126,0.7152,0.0722));
  // Compatibility lights in display-space; Forward+/Mobile decode source_color.
  // Remap the measured scan around its midgray in either renderer, never crush it twice.
  float grain_luma=OUTPUT_IS_SRGB?gray:pow(max(gray,0.0),1.0/2.2);
  float macro_luma=OUTPUT_IS_SRGB?macro:pow(max(macro,0.0),1.0/2.2);
- float exposed=.70*smoothstep(.39,.62,grain_luma)+.30*smoothstep(.43,.57,macro_luma);
+ // Stable broad oxidation changes the binder, not the driving surface.
+ float oxidation=finish_field(world_xz*0.035+vec2(4.9,12.3));
+ float exposed=.60*smoothstep(.39,.63,grain_luma)+.24*smoothstep(.40,.61,macro_luma)+.16*oxidation;
  vec3 base=mix(binder.rgb,worn_aggregate.rgb,exposed);
+ base*=mix(vec3(0.88,0.92,0.95),vec3(1.10,1.06,1.02),oxidation);
  float u=UV.x*sign(UV2.y), station=UV.y;
  float footprint=clamp(fwidth(UV.x),0.008,12.0);
  float longitudinal=max(0.02,fwidth(station));
@@ -38,13 +42,42 @@ void fragment() {
  // before the asphalt switches to the shared intersection polygon; otherwise
  // every port exposes a black rectangular border even on a welded deck.
  float road_wear=0.0;
+ float repaired=0.0;
+ float sealed=0.0;
+ float meter_px=length(fwidth(world_xz));
  if(nf+nr>0){
    float lane_u=fract((u+span)/lane);
    float distance_to_track=min(abs(lane_u-0.25),abs(lane_u-0.75));
    float tire=1.0-smoothstep(0.005,0.165,distance_to_track);
    float apron=smoothstep(0.46,0.62,COLOR.r);
    road_wear=tire*apron*(1.0-smoothstep(span-0.5,span,abs(u)));
-   base*=1.0-0.055*road_wear*(0.75+0.25*macro_luma);
+   base*=1.0-0.075*road_wear*(0.75+0.25*macro_luma);
+   // Cut-in utility repairs run along the corridor. Shapes stay inside their
+   // stable longitudinal cells, vanish into apron seams, and cost no extra maps,
+   // decals, nodes, triangles or collision. Inset from outer shoulder and curb.
+   vec2 slot=vec2((u+1.7)/3.4,(station+5.9)/17.2);
+   vec2 key=floor(slot);
+   float seed=finish_hash(key+vec2(41.7,27.9));
+   float shape=finish_hash(key+vec2(52.1,11.4));
+   vec2 loc=fract(slot)-vec2(0.50);
+   loc.y+=0.19*(seed-0.5);
+   loc.x+=loc.y*(shape-0.5)*0.29;
+   vec2 size=vec2(0.20+0.16*shape,0.105+0.16*shape);
+   float corner=0.04+0.085*shape;
+   vec2 q=abs(loc)-size+vec2(corner);
+   float sd=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-corner;
+   sd+=0.070*(grain_luma-0.50);
+   float soft=max(0.017,meter_px*0.14);
+   float patch_gate=step(0.79,seed)*apron*(1.0-smoothstep(span-0.46,span-0.12,abs(u)));
+   patch_gate*=1.0-smoothstep(0.21,0.89,meter_px);
+   repaired=(1.0-smoothstep(-soft,soft,sd))*patch_gate;
+   sealed=max(0.0,1.0-abs(sd)/max(0.018,soft*1.3))*patch_gate;
+   // Most fills fade toward the surrounding binder. Occasionally show
+   // a fresher cut; no rubber-stamp black rectangles on every block.
+   float age=shape*shape*shape;
+   float contrast=mix(0.07,0.25,age)*(0.82+0.18*oxidation);
+   base*=1.0-repaired*contrast*vec3(1.0,0.97,0.93);
+   base*=1.0-sealed*mix(0.026,0.07,age);
  }
  float white=0.0, yellow=0.0;
  if((flags&1)!=0){
@@ -71,7 +104,10 @@ void fragment() {
  float ink_clearance=smoothstep(3.65,3.75,COLOR.r*8.0);
  white*=ink_clearance;
  yellow*=ink_clearance;
- float wear=clamp(0.66+0.26*grain_luma,0.66,0.85);
+ // Don't jitter stripe edges. Only pigment inside the analytic line breaks up.
+ float micro_fade=1.0-smoothstep(0.026,0.13,meter_px);
+ float abrasion=(1.0-smoothstep(0.42,0.57,grain_luma))*micro_fade;
+ float wear=clamp(0.82+0.07*macro_luma-0.19*abrasion-0.13*repaired-0.10*sealed,0.48,0.88);
  ALBEDO=mix(mix(base,white_paint.rgb,white*wear),yellow_paint.rgb,yellow*wear);
  // Recover millimetre-scale light response from the filtered CC0 aggregate,
  // using view-space position derivatives (no tangent channel/textures needed).
@@ -82,10 +118,10 @@ void fragment() {
  vec3 ny=cross(NORMAL,px);
  float area=dot(px,nx);
  float paint=max(white,yellow);
- float detail=1.0-smoothstep(0.07,0.23,length(fwidth(world_xz)));
+ float detail=1.0-smoothstep(0.07,0.23,meter_px);
  float bump=0.0013*detail*(1.0-0.65*paint);
  vec3 gradient=sign(area)*(dFdx(grain_luma)*nx+dFdy(grain_luma)*ny)*bump/max(abs(area),0.0000001);
  NORMAL=normalize(NORMAL-gradient/max(1.0,5.5*length(gradient)));
- ROUGHNESS=mix(0.91+0.045*(1.0-exposed)-0.040*road_wear,0.80,paint);
+ ROUGHNESS=mix(0.91+0.045*(1.0-exposed)-0.040*road_wear-0.045*repaired,0.80,paint);
  SPECULAR=0.23;
 }

@@ -91,11 +91,24 @@ func _run() -> void:
 			var x:float=-6.91+i*0.071
 			var z:float=-3.16-j*0.11
 			seam_error=maxf(seam_error,absf(_read(a_img,x,z).get_luminance()-_read(b_img,x,z).get_luminance()))
+	# Real lane-profile patch at a deterministic station: compare it with a
+	# shader rendered at the exact same world position without a lane profile.
+	var inside_patch:=_mean_sample(img,3.4,2.0)
+	var outside_patch:=_mean_sample(img,3.4,-3.9)
+	mesh_node.hide()
+	_quad(Kit.asphalt(),5.1,-20,20,0,0)
+	for frame in range(3):
+		await RenderingServer.frame_post_draw
+	var anonymous:=get_viewport().get_texture().get_image()
+	var repaired_contrast:=_mean_sample(anonymous,3.4,2.0)-inside_patch
+	var outside_variation:=absf(_mean_sample(anonymous,3.4,-3.9)-outside_patch)
+	print("FQ_FINISH_REPAIR contrast=",repaired_contrast," nearby_unrepaired_delta=",outside_variation)
+
 	print("FQ_FINISH_RASTER left=",a.to_html()," right=",b.to_html()," dash=",dash.to_html(),
 		" gap=",gap.to_html()," footway=",walk_col.to_html()," joint=",joint.to_html()," masked_line=",mask_ink.to_html()," concrete_grain_range=",foot_range," asphalt_grain_range=",road_range," apron_to_patch_max_luma_delta=",seam_error," file=",path)
 	var good:=a.r>a.b*1.19 and b.b>b.r*0.75 and b.get_luminance()>gap.get_luminance()*1.8 \
 		and dash.get_luminance()>gap.get_luminance()*1.7 and walk_col.get_luminance()>gap.get_luminance()*1.15 \
-		and foot_range>0.04 and road_range>0.04 and mask_ink.r<mask_plain.r*1.5 and mask_ink.r<mask_ink.b*1.15 and seam_error<0.009
+		and foot_range>0.04 and road_range>0.04 and mask_ink.r<mask_plain.r*1.5 and mask_ink.r<mask_ink.b*1.15 and seam_error<0.009 and repaired_contrast>0.018 and outside_variation<0.022
 	get_tree().quit(0 if good and result==OK else 1)
 
 
@@ -111,3 +124,11 @@ func _grain_range(img:Image,center_x:float)->float:
 			values.append(_read(img,center_x+(i-15)*0.021,0.28+j*0.029).get_luminance())
 	values.sort()
 	return values[int(values.size()*0.9)]-values[int(values.size()*0.1)]
+
+
+func _mean_sample(img: Image, x: float, z: float) -> float:
+	var amount:=0.0
+	for i in range(7):
+		for j in range(7):
+			amount+=_read(img,x+(i-3)*0.04,z+(j-3)*0.045).get_luminance()
+	return amount/49.0
