@@ -5,6 +5,7 @@ signal initial_content_ready
 signal initial_spawn_known
 
 const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
+const RoadAudit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
 const BootData := preload("res://ff27/scripts/rochester/rochester_load_data.gd")
 
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
@@ -121,6 +122,8 @@ var _initial_load_failed := false
 var _initial_phase := ""
 var _boot_data: RefCounted
 var _boot_job_delivered := false
+var _road_audit_data: Dictionary = {}
+var _road_audit_pending := false
 var _boot_visuals: RefCounted
 var _travel_pending := false
 var _ground_material: ShaderMaterial
@@ -529,6 +532,31 @@ func can_dev_fast_travel() -> bool:
 		return false
 	var controller := ctx.get_parent().get_node_or_null("BuildModeController") as BuildModeController
 	return is_instance_valid(controller) and controller.allows_dev_world_tools()
+
+
+## Dev-only by the same gate as other world tools. The first visible map
+## starts the read-only audit; no rendering or physics work happens on its job.
+func road_audit_issues_near(point: Vector2,radius: float,max_count: int=32) -> Array:
+	if not can_dev_fast_travel() or _boot_data==null:
+		return []
+	if _road_audit_data.is_empty() and not _road_audit_pending:
+		var data := _boot_data
+		_road_audit_pending=true
+		JobSystem.submit_streaming(func() -> Dictionary: return data.audit_road_geometry(),
+			_road_audit_finished,1.0e12,true)
+	return RoadAudit.nearby(_road_audit_data,point,radius,clampi(max_count,1,1000))
+
+
+func road_audit_status() -> String:
+	if not can_dev_fast_travel() or _boot_data==null:
+		return "unavailable"
+	return "scanning" if _road_audit_data.is_empty() else "ready"
+
+
+func _road_audit_finished(result: Variant) -> void:
+	_road_audit_pending=false
+	if result is Dictionary:
+		_road_audit_data=result
 
 
 ## Only the Rochester map dialog calls this. An explicit per-click destination

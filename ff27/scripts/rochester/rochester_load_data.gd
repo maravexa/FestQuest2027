@@ -17,6 +17,7 @@ const HighwayLanes := preload("res://ff27/scripts/roads/rochester_highway_lanes.
 const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
 const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
 const Waterfront := preload("res://ff27/scripts/rochester/rochester_waterfront.gd")
+const DotAudit := preload("res://ff27/scripts/roads/rochester_dot_audit.gd")
 const RoadSections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Parcels := preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
 const BuildingCoverage := preload("res://ff27/scripts/rochester/rochester_building_coverage.gd")
@@ -103,8 +104,23 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	return self
 
 
-func _sample_sections(row: Array) -> Array:
-	return RoadSections.sample(row,topology,junctions,_deck_height,RoadSurfaceKit.row_stations(stations,row),{})
+## Runs on a worker after the first Dev-map query, not during normal startup.
+## Use the same sections as runtime, including the persisted West Main mouth cuts.
+func audit_road_geometry() -> Dictionary:
+	var authored_cuts: Dictionary = {}
+	var tile: Vector2i = JunctionPatch.TILE
+	var rows: Array = roads.get("%d,%d" % [tile.x,tile.y],[])
+	var cuts: Dictionary = west_main_patch.get("cuts",{})
+	for row_i: int in cuts:
+		if row_i>=0 and row_i<rows.size():
+			authored_cuts[rows[row_i]]=cuts[row_i]
+	var sections := func(row: Array) -> Array:
+		return _sample_sections(row,authored_cuts.get(row,{}),false)
+	return DotAudit.scan(roads,sections,topology)
+
+
+func _sample_sections(row: Array, cut: Dictionary={}, with_shading: bool=true) -> Array:
+	return RoadSections.sample(row,topology,junctions,_deck_height,RoadSurfaceKit.row_stations(stations,row),cut,with_shading)
 
 
 func _elevation(x: float, z: float) -> float:

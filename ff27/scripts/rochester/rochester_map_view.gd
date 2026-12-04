@@ -25,6 +25,11 @@ const ZOOM_STEP := 1.3
 const ZOOM_TAU_SEC := 0.052
 const ZOOM_SETTLE_LOG := 0.002
 const DRAW_TILE_MARGIN := 1
+const AUDIT_REFRESH_SEC := 0.4
+const AUDIT_WARNING_INK := Color("#ffb477")
+const AUDIT_REVIEW_INK := Color("#e5baff")
+const AUDIT_CASE := Color("#151017")
+const AUDIT_LIST_SIZE := 4
 
 signal location_selected(point: Vector2)
 
@@ -72,6 +77,24 @@ var _traffic_batch_tiles := Rect2i()
 var _traffic_batch_band := -1
 var _traffic_batches := []
 var _traffic_batch_rebuilds := 0
+var _audit_source: Node
+var _audit_gate: Callable
+var _audit_status := ""
+var _audit_issues: Array = []
+var _audit_selected: Dictionary = {}
+var _audit_center := Vector2.INF
+var _audit_size := Vector2.ZERO
+var _audit_scale := 0.0
+var _audit_panel: PanelContainer
+var _audit_heading: Label
+var _audit_subheading: Label
+var _audit_detail: Label
+var _audit_rows: Array[Button] = []
+var _audit_page := 0
+var _audit_pages: HBoxContainer
+var _audit_page_label: Label
+var _audit_previous: Button
+var _audit_next: Button
 
 
 static func create_cache(road_tiles: Dictionary) -> Dictionary:
@@ -124,6 +147,338 @@ func configure(cache: Dictionary, districts: Array, small: bool) -> void:
 	resized.connect(_on_resize)
 
 
+## One source shared by both views; no scan is requested by normal play.
+func set_road_audit_source(source: Node, dev_gate: Callable) -> void:
+	if is_instance_valid(_audit_source):
+		return
+	_audit_source = source
+	_audit_gate = dev_gate
+	_create_audit_panel()
+	var refresh := Timer.new()
+	refresh.name = "RoadAuditRefresh"
+	refresh.wait_time = AUDIT_REFRESH_SEC
+	refresh.autostart = true
+	refresh.timeout.connect(_refresh_road_audit)
+	add_child(refresh)
+	visibility_changed.connect(_refresh_road_audit)
+
+
+func _refresh_road_audit() -> void:
+	if not is_visible_in_tree() or not is_instance_valid(_audit_source) \
+			or not _audit_gate.is_valid() or not _audit_gate.call():
+		_apply_audit_view("", [])
+		return
+	if not _audit_source.has_method("road_audit_issues_near") or not _audit_source.has_method("road_audit_status"):
+		return
+	# The published scan is immutable for this map session. A stationary
+	# open map does not requery/re-sort the same city-scale lens each tick.
+	if _audit_status == "ready" and _audit_source.call("road_audit_status") == "ready" \
+			and _audit_center.distance_squared_to(_center) < 0.25 and _audit_size == size \
+			and is_equal_approx(_audit_scale,_meters_per_pixel):
+		return
+	_audit_center = _center
+	_audit_size = size
+	_audit_scale = _meters_per_pixel
+	# Overscan the whole rectangle with a circle; clip and order visible
+	# results locally. A capped draw list keeps metro zoom from hiding roads.
+	var radius := size.length() * _meters_per_pixel * 0.5 + 10.0
+	var raw: Array = _audit_source.call("road_audit_issues_near",_center,radius,64 if _small else 320)
+	var found := []
+	for entry: Variant in raw:
+		if not entry is Dictionary or not entry.get("position") is Vector2:
+			continue
+		if Rect2(Vector2.ZERO,size).has_point(_to_view(entry.position)):
+			found.append(entry)
+	found.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var aw: bool = a.get("severity") == "warning"
+		var bw: bool = b.get("severity") == "warning"
+		if aw != bw:
+			return aw
+		var da := _center.distance_squared_to(a.position)
+		var db := _center.distance_squared_to(b.position)
+		return str(a.get("id",a.position)) < str(b.get("id",b.position)) if da == db else da < db)
+	_apply_audit_view(str(_audit_source.call("road_audit_status")), found)
+
+
+func _apply_audit_view(status: String, issues: Array) -> void:
+	if status == _audit_status and issues == _audit_issues:
+		return
+	_audit_status = status
+	_audit_issues = issues
+	_audit_page = mini(_audit_page,_audit_page_count()-1)
+	if status.is_empty() or not issues.has(_audit_selected):
+		_audit_selected = {}
+	_update_audit_panel()
+	queue_redraw()
+
+
+func _create_audit_panel() -> void:
+	_audit_panel = PanelContainer.new()
+	_audit_panel.name = "DevRoadAudit"
+	_audit_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if _small else Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#15202bf2")
+	style.border_color = AUDIT_WARNING_INK
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8.0
+	style.content_margin_right = 8.0
+	style.content_margin_top = 4.0
+	style.content_margin_bottom = 4.0
+	_audit_panel.add_theme_stylebox_override("panel",style)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation",3)
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_audit_panel.add_child(body)
+	_audit_heading = _audit_label(UITextStandard.Role.CAPTION if _small else UITextStandard.Role.HEADER)
+	_audit_heading.add_theme_color_override("font_color",AUDIT_WARNING_INK)
+	body.add_child(_audit_heading)
+	if not _small:
+		_audit_subheading = _audit_label(UITextStandard.Role.CAPTION)
+		body.add_child(_audit_subheading)
+		for i in range(AUDIT_LIST_SIZE):
+			var button := Button.new()
+			button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.clip_text = true
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.custom_minimum_size = Vector2(0,36)
+			UITextStandard.attach(button,UITextStandard.Role.BODY)
+			button.pressed.connect(_select_audit_index.bind(i))
+			_audit_rows.append(button)
+			body.add_child(button)
+		_audit_pages = HBoxContainer.new()
+		_audit_pages.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_audit_previous = _audit_page_button("Prev",-1)
+		_audit_next = _audit_page_button("Next",1)
+		_audit_page_label = _audit_label(UITextStandard.Role.CAPTION)
+		_audit_page_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_audit_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_audit_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_audit_pages.add_child(_audit_previous)
+		_audit_pages.add_child(_audit_page_label)
+		_audit_pages.add_child(_audit_next)
+		body.add_child(_audit_pages)
+		_audit_detail = _audit_label(UITextStandard.Role.BODY)
+		_audit_detail.clip_text = true
+		_audit_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_audit_detail.max_lines_visible = 5
+		body.add_child(_audit_detail)
+	add_child(_audit_panel)
+	_audit_panel.hide()
+	_audit_panel.minimum_size_changed.connect(_layout_audit_panel.call_deferred)
+
+
+func _audit_label(role: int) -> Label:
+	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(label,role)
+	return label
+
+
+func _audit_page_button(label: String,delta: int) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.custom_minimum_size = Vector2(52.0,34.0)
+	UITextStandard.attach(button,UITextStandard.Role.CAPTION)
+	button.pressed.connect(_change_audit_page.bind(delta))
+	return button
+
+
+func _audit_page_count() -> int:
+	return maxi(1,ceili(float(_audit_issues.size())/AUDIT_LIST_SIZE))
+
+
+func _change_audit_page(delta: int) -> void:
+	_audit_page = clampi(_audit_page+delta,0,_audit_page_count()-1)
+	_update_audit_panel()
+	# A controller can immediately page back when it reaches either end.
+	if not _audit_next.disabled and _audit_previous.has_focus() and _audit_previous.disabled:
+		_audit_next.grab_focus()
+	elif not _audit_previous.disabled and _audit_next.has_focus() and _audit_next.disabled:
+		_audit_previous.grab_focus()
+
+
+func _update_audit_panel() -> void:
+	if not is_instance_valid(_audit_panel):
+		return
+	_audit_panel.visible = not _audit_status.is_empty()
+	if _audit_status.is_empty():
+		return
+	if _small:
+		match _audit_status:
+			"ready":
+				_audit_heading.text = "AUDIT %d" % _audit_issues.size()
+			"scanning":
+				_audit_heading.text = "AUDIT …"
+			_:
+				_audit_heading.text = "AUDIT N/A"
+		_layout_audit_panel()
+		return
+	_audit_heading.text = "Road audit"
+	match _audit_status:
+		"ready":
+			_audit_subheading.text = "Screening only · No nearby flags" if _audit_issues.is_empty() else \
+				"%d shown · Not certification" % _audit_issues.size()
+		"scanning":
+			_audit_subheading.text = "Scanning road geometry…"
+		_:
+			_audit_subheading.text = "Audit data unavailable"
+	var page_count := _audit_page_count()
+	_audit_pages.visible = page_count > 1
+	_audit_page_label.text = "%d / %d" % [_audit_page+1,page_count]
+	_audit_previous.disabled = _audit_page == 0
+	_audit_next.disabled = _audit_page == page_count-1
+	for i in range(_audit_rows.size()):
+		var button := _audit_rows[i]
+		var issue_index := _audit_page*AUDIT_LIST_SIZE+i
+		button.visible = issue_index < _audit_issues.size()
+		if not button.visible:
+			continue
+		var issue: Dictionary = _audit_issues[issue_index]
+		button.text = "%s · %s · %s" % [_audit_kind(issue), _audit_check_name(issue), _audit_road(issue)]
+		button.tooltip_text = _audit_detail_text(issue)
+		button.add_theme_color_override("font_color",_audit_color(issue))
+	_audit_detail.visible = not _audit_selected.is_empty()
+	if _audit_detail.visible:
+		_audit_detail.text = _audit_detail_text(_audit_selected)
+		_audit_detail.tooltip_text = _audit_detail.text
+	_layout_audit_panel()
+
+
+func _layout_audit_panel() -> void:
+	if not is_instance_valid(_audit_panel) or not _audit_panel.visible:
+		return
+	if _small:
+		_audit_panel.reset_size()
+		_audit_panel.position = Vector2(size.x-_audit_panel.size.x-6.0,6.0)
+		return
+	var inset := clampf(size.x*0.021,10.0,24.0)
+	var top := inset
+	for exclusion: Rect2 in _chrome_exclusions:
+		if exclusion.position.x<=inset+2.0 and exclusion.position.y<=inset+2.0:
+			top = maxf(top,exclusion.end.y+6.0)
+	_audit_panel.position = Vector2(inset,top)
+	_audit_panel.size = Vector2(minf(340.0,maxf(215.0,size.x*0.31)),0.0)
+
+
+func _select_audit_index(index: int) -> void:
+	var row := _audit_page*AUDIT_LIST_SIZE+index
+	if row < _audit_issues.size():
+		_select_audit_issue(_audit_issues[row])
+
+
+func _select_audit_issue(issue: Dictionary) -> void:
+	_audit_selected = issue
+	var index := _audit_issues.find(issue)
+	if index >= 0:
+		_audit_page = floori(float(index)/AUDIT_LIST_SIZE)
+	_update_audit_panel()
+	queue_redraw()
+
+
+func _select_audit_at(at: Vector2) -> bool:
+	if _audit_status!="ready" or not _audit_gate.is_valid() or not _audit_gate.call():
+		return false
+	var closest := {}
+	var distance := 11.0*11.0
+	for issue: Dictionary in _audit_visible_markers(Rect2(Vector2.ZERO,size)):
+		var d := at.distance_squared_to(_audit_marker_at(issue))
+		if d < distance:
+			closest = issue
+			distance = d
+	if closest.is_empty():
+		return false
+	_select_audit_issue(closest)
+	return true
+
+
+func _paint_road_audit(bounds: Rect2) -> void:
+	if _audit_status!="ready":
+		return
+	for issue: Dictionary in _audit_visible_markers(bounds):
+		_paint_audit_marker(_audit_marker_at(issue),issue)
+
+
+func _audit_visible_markers(bounds: Rect2) -> Array:
+	var occupied := {}
+	var markers := []
+	for severity: String in ["warning","review"]:
+		for issue: Dictionary in _audit_issues:
+			if markers.size() >= (28 if _small else 140):
+				return markers
+			if issue.get("severity","review")!=severity:
+				continue
+			var at := _audit_marker_at(issue)
+			if not _audit_marker_visible(at,bounds):
+				continue
+			var cell := Vector2i((at/(10.0 if _small else 14.0)).floor())
+			if occupied.has(cell) and issue != _audit_selected:
+				continue
+			occupied[cell] = true
+			markers.append(issue)
+	return markers
+
+
+func _audit_marker_at(issue: Dictionary) -> Vector2:
+	var at := _to_view(issue.position)
+	# A finding directly under the driver still appears offset a short way
+	# on the HUD; it keeps its true location on the interactive map.
+	if _small and at.distance_squared_to(size*0.5)<120.0:
+		at += Vector2(10,-10)
+	return at
+
+
+func _audit_marker_visible(at: Vector2, bounds: Rect2) -> bool:
+	if not bounds.grow(-7.0).has_point(at):
+		return false
+	for exclusion: Rect2 in _chrome_exclusions:
+		if exclusion.grow(7.0).has_point(at):
+			return false
+	return not is_instance_valid(_audit_panel) or not _audit_panel.visible \
+		or not _audit_panel.get_rect().grow(6.0).has_point(at)
+
+
+func _paint_audit_marker(at: Vector2, issue: Dictionary) -> void:
+	var scale_ := 0.76 if _small else 1.0
+	if issue == _audit_selected:
+		draw_arc(at,11.0,0,TAU,24,Color.WHITE,2.0,true)
+	draw_circle(at,8.0*scale_,AUDIT_CASE,true,-1,true)
+	var shape: PackedVector2Array
+	if issue.get("severity")=="warning":
+		shape = PackedVector2Array([at+Vector2(0,-6)*scale_,at+Vector2(6,5)*scale_,at+Vector2(-6,5)*scale_])
+	else:
+		shape = PackedVector2Array([at+Vector2(0,-6)*scale_,at+Vector2(5,0)*scale_,
+			at+Vector2(0,6)*scale_,at+Vector2(-5,0)*scale_])
+	draw_colored_polygon(shape,_audit_color(issue))
+
+
+static func _audit_color(issue: Dictionary) -> Color:
+	return AUDIT_WARNING_INK if issue.get("severity")=="warning" else AUDIT_REVIEW_INK
+
+
+static func _audit_kind(issue: Dictionary) -> String:
+	return "Warning" if issue.get("severity")=="warning" else "Review"
+
+
+static func _audit_check_name(issue: Dictionary) -> String:
+	return str(issue.get("code","Geometry")).replace("_"," ").capitalize()
+
+
+static func _audit_road(issue: Dictionary) -> String:
+	var road := str(issue.get("road",""))
+	return road if not road.is_empty() else "Unnamed road"
+
+
+static func _audit_detail_text(issue: Dictionary) -> String:
+	var message := "%s · %s · %s\n%s" % [_audit_road(issue),
+		_audit_kind(issue),_audit_check_name(issue),
+		str(issue.get("detail",""))]
+	var basis := str(issue.get("basis",""))
+	if not basis.is_empty() and basis not in message:
+		message += "\nBasis: %s" % basis
+	return message
+
+
 func set_marker(pos: Vector2, heading: Vector2) -> void:
 	if pos.is_equal_approx(_marker) and heading.is_equal_approx(_heading):
 		return
@@ -172,6 +527,7 @@ func set_chrome_exclusions(rects: Array) -> void:
 	if _small or _chrome_exclusions == rects:
 		return
 	_chrome_exclusions = rects.duplicate()
+	_layout_audit_panel()
 	queue_redraw()
 
 
@@ -320,6 +676,7 @@ func _cancel_zoom() -> void:
 
 
 func _on_resize() -> void:
+	_layout_audit_panel()
 	if _small:
 		_meters_per_pixel = 660.0 / maxf(1.0, minf(size.x, size.y))
 		return
@@ -362,7 +719,7 @@ func _gui_input(event: InputEvent) -> void:
 					and _press_at.distance_to(event.position) <= CLICK_DRAG_PX \
 					and Rect2(Vector2.ZERO, size).has_point(event.position)
 				reset_gesture()
-				if select:
+				if select and not _select_audit_at(event.position):
 					location_selected.emit(_to_world(event.position))
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
@@ -413,6 +770,7 @@ func _draw() -> void:
 		_paint_labels(bounds,candidates,band)
 	_paint_route()
 	_paint_waypoint()
+	_paint_road_audit(bounds)
 	var mark := _to_view(_marker).clamp(Vector2(14,14),size-Vector2(14,14))
 	var side := _heading.orthogonal()
 	draw_circle(mark,10,Color(0.03,0.07,0.08,0.95))

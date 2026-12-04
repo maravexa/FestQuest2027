@@ -130,6 +130,9 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_map_view.location_selected.connect(_choose_map_location)
 	_map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.add_child(_map_view)
+	var audit_gate := Callable(get_parent(),"can_dev_fast_travel")
+	_minimap.set_road_audit_source(get_parent(),audit_gate)
+	_map_view.set_road_audit_source(get_parent(),audit_gate)
 
 	_map_status = VBoxContainer.new()
 	_map_status.name = "RochesterMapStatus"

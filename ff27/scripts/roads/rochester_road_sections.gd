@@ -9,7 +9,8 @@ const RATE := 0.020
 const MAX_BEND_SHIFT := 0.64
 const PILOT_CROSSING_FLAT_M := 5.5
 
-static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Callable, sta: Vector2, pilot: Dictionary) -> Array:
+static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Callable, sta: Vector2,
+		pilot: Dictionary, with_shading: bool=true) -> Array:
 	var a := Vector2(row[0],row[1])
 	var b := Vector2(row[2],row[3])
 	var length := a.distance_to(b)
@@ -126,7 +127,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			right=exact.mouth_right
 			center=(left+right)*0.5
 		var normals := PackedVector3Array()
-		if FinishKit.eligible_walk(row):
+		if with_shading and FinishKit.eligible_walk(row):
 			var base := street_shading_normal(Vector2(center.x,center.z),float(level),str(row[7]),deck)
 			var tilt := Vector3(side.x,0.0,side.y).normalized()*crown/maxf(0.1,section_width)
 			normals = PackedVector3Array([(base+tilt).normalized(),base,(base-tilt).normalized()])

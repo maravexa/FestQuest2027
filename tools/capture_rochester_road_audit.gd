@@ -25,6 +25,9 @@ func _run() -> void:
 		await tree.process_frame
 	var map: Node3D = MapContext.instance.active_map
 	var player: CharacterBody3D = MapContext.instance.player
+	if OS.get_environment("FQ_ROAD_AUDIT_DOT")=="1":
+		await _capture_dot(map,scratch)
+		return
 
 	var profile := OS.get_environment("FQ_ROCHESTER_RENDER_TIER")
 	if profile in ["0","1","2"]:
@@ -210,6 +213,76 @@ func _run() -> void:
 	report.store_string(JSON.stringify({"fixed_cameras":summary, "moving_camera":drive, "renderer":RenderingServer.get_video_adapter_name(), "method":RenderingServer.get_current_rendering_method(),"rochester_rendering":VideoSettings.rochester_rendering(), "terrain_density":VideoSettings.terrain_density(), "shadow_quality":VideoSettings.shadow_quality(),"msaa_3d":int(get_viewport().msaa_3d), "engine":Engine.get_version_info().string}, "  "))
 	report.close()
 	tree.quit(0)
+func _capture_dot(map: Node3D,scratch: String) -> void:
+	var tree := get_tree()
+	var nav: Node = map._navigation
+	if map.road_audit_status()!="unavailable" or not map._road_audit_data.is_empty():
+		print("FQ_DOT_FAIL audit started in ordinary play")
+		tree.quit(1)
+		return
+	await _tap(KEY_B)
+	if not map.can_dev_fast_travel():
+		print("FQ_DOT_FAIL real dev toggle did not activate")
+		tree.quit(1)
+		return
+	var deadline := Time.get_ticks_msec()+115000
+	while Time.get_ticks_msec()<deadline and (map.road_audit_status()!="ready" or nav._minimap._audit_issues.is_empty()):
+		await tree.process_frame
+	if map.road_audit_status()!="ready" or nav._minimap._audit_issues.is_empty():
+		print("FQ_DOT_FAIL audit never published map=",map.road_audit_status()," minimap ",nav._minimap._audit_status)
+		tree.quit(1)
+		return
+	await RenderingServer.frame_post_draw
+	if get_viewport().get_texture().get_image().save_png(scratch+"/dot-dev-minimap.png")!=OK:
+		tree.quit(1)
+		return
+	var mini_count: int = nav._minimap._audit_issues.size()
+	await _tap(KEY_M)
+	deadline=Time.get_ticks_msec()+5000
+	while Time.get_ticks_msec()<deadline and (not nav.is_map_open() or nav._map_view._audit_issues.is_empty()):
+		await tree.process_frame
+	if not nav.is_map_open() or nav._map_view._audit_issues.is_empty():
+		print("FQ_DOT_FAIL M map did not populate")
+		tree.quit(1)
+		return
+	nav._map_view._select_audit_index(0)
+	await RenderingServer.frame_post_draw
+	if get_viewport().get_texture().get_image().save_png(scratch+"/dot-dev-full-map.png")!=OK:
+		tree.quit(1)
+		return
+	var data: Dictionary = map._road_audit_data
+	var out := {"rows":data.rows_checked,"findings":data.count,"by_code":data.by_code,
+		"scan_ms":data.scan_ms,"full_map_flags_shown":nav._map_view._audit_issues.size(),
+		"minimap_flags_shown":mini_count,"resolved_details":not nav._map_view._audit_selected.is_empty(),
+		"rochester_rendering":VideoSettings.rochester_rendering(),"terrain_density":VideoSettings.terrain_density()}
+	await _tap(KEY_M)
+	await _tap(KEY_B)
+	await tree.create_timer(.6).timeout
+	if map.road_audit_status()!="unavailable" or not nav._minimap._audit_issues.is_empty():
+		print("FQ_DOT_FAIL audit markers leaked outside Dev")
+		tree.quit(1)
+		return
+	out["hidden_outside_dev"]=true
+	var report := FileAccess.open(scratch+"/result.json",FileAccess.WRITE)
+	report.store_string(JSON.stringify(out,"  "))
+	report.close()
+	print("FQ_DOT_RENDER ",JSON.stringify(out))
+	tree.quit(0)
+
+
+func _tap(key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode=key
+	event.physical_keycode=key
+	event.pressed=true
+	Input.parse_input_event(event)
+	await get_tree().process_frame
+	var release := event.duplicate() as InputEventKey
+	release.pressed=false
+	Input.parse_input_event(release)
+	await get_tree().process_frame
+
+
 func _ford_contact_check(map: Node3D) -> int:
 	var fit: Dictionary = map._vertical_alignment.repairs._paths.get("ford_genesee", {})
 	if fit.is_empty():
