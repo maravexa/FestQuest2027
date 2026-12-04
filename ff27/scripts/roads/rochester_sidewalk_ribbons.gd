@@ -8,7 +8,7 @@ const CURB_RISE := 0.145
 const END_SETBACK := 1.1
 
 
-static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null) -> Dictionary:
+static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable()) -> Dictionary:
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var cap := 0
@@ -16,6 +16,8 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var offset := Vector3(origin.x,0,origin.y)
 	for run: Dictionary in runs:
+		if tick.is_valid():
+			await tick.call()
 		var sections: Array = run.sections
 		if run.get("west_main",false) or sections.size() < 2 or not Kit.eligible_walk(run.row):
 			continue
@@ -53,10 +55,18 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
 					sampler.emit(banks,sampler.apron(q0[2]+offset,a_out),sampler.apron(q1[2]+offset,b_out),offset)
 				cap += 1
-	cap += Corners.emit(walk,curb,patches,origin,banks,sampler)
+	if tick.is_valid():
+		for patch: Dictionary in patches:
+			await tick.call()
+			cap += Corners.emit(walk,curb,[patch],origin,banks,sampler)
+		await tick.call()
+	else:
+		cap += Corners.emit(walk,curb,patches,origin,banks,sampler)
 	if cap == 0:
 		return {}
 	walk.index()
+	if tick.is_valid():
+		await tick.call()
 	curb.index()
 	return {"walk":walk.commit(),"curb":curb.commit(),"strips":cap}
 

@@ -74,6 +74,12 @@ var _heights: PackedByteArray
 var _roads: Dictionary
 var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
+# Build off-tree. A tile is visible and driveable only once every core part
+# is installed together. Pace live streaming, never the loading screen.
+const STREAM_SLICE_US := 7000
+var _stream_stage: Node3D
+var _stream_tile := Vector2i(10000,10000)
+var _stream_slice_start := 0
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
 var _travel_pending := false
@@ -91,6 +97,8 @@ var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
 var _building_material: StandardMaterial3D
 var _building_pilot := BuildingPilot.new()
+var _city_massing := preload("res://ff27/scripts/rochester/rochester_massing.gd").new()
+var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").new()
 var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
@@ -153,8 +161,6 @@ func _ready() -> void:
 	_sync_ground_cover()
 	_make_vehicle(DOWNTOWN_SEDAN, false)
 	_make_vehicle(DOWNTOWN_MOTORCYCLE, true)
-	if not _west_main_patch.is_empty():
-		_make_downtown_corner_sign()
 	_build_drive_hud()
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
@@ -193,15 +199,6 @@ func get_default_spawn() -> Transform3D:
 
 func get_default_camera_yaw() -> float:
 	return atan2(-DOWNTOWN_HEADING.x, -DOWNTOWN_HEADING.y)
-
-
-func _make_downtown_corner_sign() -> void:
-	const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
-	var p := Vector2(-95.8, -274.5)
-	var signpost := StreetBlades.make_post([["W Main St",3.10,0.285],["S Fitzhugh St",2.73,0.285+PI/2.0]])
-	signpost.name = "WestMainFitzhughStreetSign"
-	signpost.position = Vector3(p.x,elevation_at(p.x,p.y),p.y)
-	add_child(signpost)
 
 
 func fog_override() -> Dictionary:
@@ -450,9 +447,9 @@ func _process(delta: float) -> void:
 		return
 	var player_pos := ctx.player.global_position
 	_requeue(Vector2(player_pos.x, player_pos.z))
-	if not _queue.is_empty():
-		# One ready mesh/collider package per frame; pacing is a prototype.
-		_load_tile(_queue.pop_front())
+	if not _queue.is_empty() and not is_instance_valid(_stream_stage):
+		var tile: Vector2i = _queue.pop_front()
+		_load_tile(tile,_has_warm_neighborhood())
 	_sync_ground_cover()
 	_hud_tick += delta
 	if _hud_tick >= 0.16:
@@ -563,31 +560,96 @@ func _requeue(p: Vector2) -> void:
 	for x in range(-RING, RING + 1):
 		for z in range(-RING, RING + 1):
 			var id := _center + Vector2i(x, z)
-			if _in_bounds(id) and not _loaded.has(id):
+			if _in_bounds(id) and not _loaded.has(id) and id!=_stream_tile:
 				_queue.append(id)
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return (a - _center).length_squared() < (b - _center).length_squared())
 
 
-func _load_tile(tile: Vector2i) -> void:
+func _has_warm_neighborhood() -> bool:
+	# A real fast-travel builds its safety ring under the existing loading
+	# veil. Keep dev teleports/re-entry safe when the center is not resident.
+	return _loaded.has(_center) and not _travel_pending
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_stream_stage) and not _stream_stage.is_inside_tree():
+		_stream_stage.free()
+	_stream_stage = null
+	super._exit_tree()
+
+
+func _allow_stream_publish(tile: Vector2i) -> bool:
+	var d := (tile-_center).abs()
+	return not _travel_pending and not _loaded.has(tile) and maxi(d.x,d.y)<=RETAIN_RING
+
+
+func _yield_if_budget() -> void:
+	var tree := get_tree()
+	if tree and Time.get_ticks_usec()-_stream_slice_start > STREAM_SLICE_US:
+		await tree.process_frame
+		_stream_slice_start = Time.get_ticks_usec()
+
+
+func _finish_stream_stage(tile: Vector2i, root: Node3D) -> void:
+	_stream_stage = null
+	_stream_tile = Vector2i(10000,10000)
+	if is_instance_valid(root):
+		root.free()
+	var d := (tile-_center).abs()
+	if is_inside_tree() and not _loaded.has(tile) and maxi(d.x,d.y)<=RING and not _queue.has(tile):
+		_queue.append(tile)
+
+
+func _load_tile(tile: Vector2i, paced: bool = false) -> void:
+	var sample_perf := OS.get_environment("FQ_ROCHESTER_TILE_TIMES")=="1"
+	var t0 := Time.get_ticks_usec() if sample_perf else 0
 	var root := Node3D.new()
+	if paced:
+		_stream_stage = root
+		_stream_tile = tile
+		_stream_slice_start = Time.get_ticks_usec()
 	var origin := Vector2(tile) * TILE
 	root.position = Vector3(origin.x, 0.0, origin.y)
 	root.name = "RochesterTile_%d_%d" % [tile.x, tile.y]
 	var divisions: int = _grade.divisions_at(tile)
-	var ground_grid := _make_near_ground(root,tile,divisions)
+	var ground_grid := await _make_near_ground(root,tile,divisions,paced)
+	if not is_instance_valid(root):
+		return
+	var t1 := Time.get_ticks_usec() if sample_perf else 0
 	var rows: Array = _roads.get(_key(tile), [])
-	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {},ground_grid,divisions)
+	var ground_sampler := NetRoadBanks.new()
+	ground_sampler.initialize(tile,divisions,ground_grid,_grade)
+	await _make_roads(root,rows,origin,_west_main_patch if tile==JunctionPatch.TILE else {},ground_sampler,paced)
+	if paced:
+		await _yield_if_budget()
+		if not is_instance_valid(root) or not _allow_stream_publish(tile):
+			_finish_stream_stage(tile,root)
+			return
 	if tile == JunctionPatch.TILE and not _west_main_patch.is_empty():
 		if _west_main_streetscape.is_empty():
-			var ground_sampler := NetRoadBanks.new()
-			ground_sampler.initialize(tile,divisions,ground_grid,_grade)
 			_west_main_streetscape=Streetscape.bake(rows,_west_main_patch,_deck_height,ground_sampler.sample)
 		if not _west_main_streetscape.is_empty():
 			_make_streetscape(root,origin)
+	var t2 := Time.get_ticks_usec() if sample_perf else 0
 	_make_city_blocks(root, tile, origin)
 	_building_pilot.mount_tile(root, tile)
+	var t3 := Time.get_ticks_usec() if sample_perf else 0
+	if paced:
+		await _yield_if_budget()
+		if not is_instance_valid(root) or not _allow_stream_publish(tile):
+			_finish_stream_stage(tile,root)
+			return
+	_greenery.mount_tile(root,tile,_roads,ground_sampler.sample,LANDMARKS)
+	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
+	if paced:
+		_stream_stage = null
+		_stream_tile = Vector2i(10000,10000)
+	if sample_perf:
+		print("FQ_ROCHESTER_TILE ",tile," div=",divisions," paced=",paced," ground_wall_ms=",(t1-t0)*0.001,
+			" road=",(t2-t1)*0.001," buildings=",(t3-t2)*0.001,
+			" plants=",(t4-t3)*0.001," attach=",(Time.get_ticks_usec()-t4)*0.001)
 	_loaded[tile] = root
 	_ground_cover.set_pixel(tile.x+36,tile.y+24,Color.WHITE)
 	_ground_cover_dirty = true
@@ -597,7 +659,7 @@ func _terrain_color(y: float, p: Vector2) -> Color:
 	return NetRoadBanks.ground_tint(y,p)
 
 
-func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVector3Array:
+func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int, paced: bool) -> PackedVector3Array:
 	var origin := Vector2(tile)*TILE
 	var spacing := TILE/float(divisions)
 	var v := PackedVector3Array()
@@ -607,6 +669,10 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVe
 	var pitch := divisions+1
 	_grade.begin_patch()
 	for z in range(pitch):
+		if paced:
+			await _yield_if_budget()
+			if not is_instance_valid(root):
+				return PackedVector3Array()
 		for x in range(pitch):
 			var local := Vector2(x,z)*spacing
 			var wp := origin+local
@@ -673,7 +739,7 @@ func _sync_ground_cover() -> void:
 		_ground_cover_dirty = false
 
 
-func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, grid: PackedVector3Array, div: int) -> void:
+func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, bank_sampler: RefCounted, paced: bool) -> void:
 	var shift := Vector3(origin.x,0,origin.y)
 	var asphalt := SurfaceTool.new()
 	var fascia := SurfaceTool.new()
@@ -691,6 +757,10 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			lips.append(outline[(i+1)%outline.size()])
 		patches.append({"faces":patch.faces,"fascia":lips})
 	for node: Dictionary in patches:
+		if paced:
+			await _yield_if_budget()
+			if not is_instance_valid(root):
+				return
 		var faces: PackedVector3Array = node.faces
 		for i in range(0,faces.size(),3):
 			var a := faces[i]
@@ -714,13 +784,15 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			var bottom := outward*0.45-Vector3.UP*0.38
 			NetRoadSections._wall(fascia,a,b,a+bottom,b+bottom,outward)
 		count+=1
-	var bank_sampler := NetRoadBanks.new()
-	bank_sampler.initialize(_tile_for(origin+Vector2.ONE),div,grid,_grade)
 	var banks := SurfaceTool.new()
 	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bank_emits := false
 	var edge_runs: Array = []
 	for row_index in rows.size():
+		if paced:
+			await _yield_if_budget()
+			if not is_instance_valid(root):
+				return
 		var row: Array = rows[row_index]
 		var station := RoadSurfaceKit.row_stations(_road_stations,row)
 		var cut: Dictionary = cuts.get(row_index,{})
@@ -760,12 +832,21 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	var pavement := _add_mesh(root,asphalt.commit(),_road_material,true,true)
 	pavement.name="RochesterRoadDeck"
 	pavement.set_meta("junctions",patches.size())
+	if paced:
+		await _yield_if_budget()
+		if not is_instance_valid(root):
+			return
 	# Every emitted road or junction owns at least one exterior fascia.
 	fascia.index()
 	_add_mesh(root,fascia.commit(),_edge_material,false).name="RochesterDeckEdges"
 	if not edge_runs.is_empty() or not patches.is_empty():
-		bank_emits = _make_network_walks(root,edge_runs,origin,patches,banks,bank_sampler) or bank_emits
+		var added_walks := await _make_network_walks(root,edge_runs,origin,patches,banks,bank_sampler,paced)
+		bank_emits = added_walks or bank_emits
 	if bank_emits:
+		if paced:
+			await _yield_if_budget()
+		if not is_instance_valid(root):
+			return
 		banks.index()
 		_add_mesh(root,banks.commit(),_ground_material,true,false,true).name="RochesterGradeJoin"
 		var bank_body := root.get_child(-1) as StaticBody3D
@@ -773,9 +854,10 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 
 
 func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array,
-		banks: SurfaceTool, sampler: RefCounted) -> bool:
-	var result := NetworkWalks.bake(runs,origin,patches,banks,sampler)
-	if result.is_empty():
+		banks: SurfaceTool, sampler: RefCounted, paced: bool) -> bool:
+	var tick := Callable(self,"_yield_if_budget") if paced else Callable()
+	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick)
+	if result.is_empty() or not is_instance_valid(root):
 		return false
 	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
 	var walk_body := root.get_child(-1) as StaticBody3D
@@ -783,6 +865,10 @@ func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Ar
 	walk_body.add_to_group("rochester_sidewalk_surface")
 	var walk_shape := (walk_body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
 	walk_shape.backface_collision = false
+	if paced:
+		await _yield_if_budget()
+	if not is_instance_valid(root):
+		return false
 	_add_mesh(root,result.curb,_curb_material,true,false,true).name = "RochesterNetworkCurb"
 	var curb_body := root.get_child(-1) as StaticBody3D
 	curb_body.name = "RochesterNetworkCurbCollider"
@@ -936,10 +1022,9 @@ func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 		transforms.append(Transform3D(Basis.IDENTITY.scaled(size), Vector3(p.x,low+size.y*0.5,p.y)))
 	if transforms.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = BoxMesh.new()
-	mm.instance_count = transforms.size()
+	var mi := _city_massing.mount(transforms,id) as MeshInstance3D
+	mi.add_to_group(ProfilerGroups.BUILDINGS)
+	VideoSettings.apply_object_shadows_to(mi)
 	var body := StaticBody3D.new()
 	body.name = "RochesterLegacyBuildingCollider"
 	body.collision_layer = 1
@@ -947,20 +1032,12 @@ func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 	body.add_to_group("rochester_legacy_building_surface")
 	for i in transforms.size():
 		var form := transforms[i]
-		mm.set_instance_transform(i,form)
 		var shape := BoxShape3D.new()
 		shape.size = form.basis.get_scale()
 		var proxy := CollisionShape3D.new()
 		proxy.position = form.origin
 		proxy.shape = shape
 		body.add_child(proxy)
-	var mi := MultiMeshInstance3D.new()
-	mi.name = "RochesterLegacyCityBlocks"
-	# Draw transforms aren't available from a headless MultiMesh.
-	mi.set_meta("authored_blocks", transforms)
-	mi.multimesh = mm
-	mi.material_override = _building_material
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	root.add_child(body)
 

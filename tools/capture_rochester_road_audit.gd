@@ -75,7 +75,7 @@ func _run() -> void:
 		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
 		camera.look_at(Vector3(at.x,camera.global_position.y+float(shot[6]),at.y))
 		camera.make_current()
-		for i in range(500):
+		for i in range(1400):
 			await RenderingServer.frame_post_draw
 			if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(pt):
 				break
@@ -126,7 +126,7 @@ func _stream_corridor(map: Node3D, player: CharacterBody3D, camera: Camera3D, cl
 		camera.global_position = Vector3(point.x,h+1.75,point.y)
 		camera.look_at(camera.global_position + Vector3(heading.x,-0.014,heading.y))
 	position_camera.call(route[0],route[0].direction_to(route[1]))
-	for i in range(500):
+	for i in range(1400):
 		await RenderingServer.frame_post_draw
 		if i >= 10 and map._queue.is_empty() and map._center == map._tile_for(route[0]):
 			break

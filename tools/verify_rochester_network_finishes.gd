@@ -48,7 +48,7 @@ func _initialize() -> void:
 	var secs := []
 	for i in [0,12,24]:
 		secs.append({"left":Vector3(i,10,4.2),"right":Vector3(i,10,-4.2),"width":4.2,"station":100.0+i})
-	var batch := Walk.bake([{"row":small,"sections":secs,"opening_a":true}],Vector2.ZERO)
+	var batch := await Walk.bake([{"row":small,"sections":secs,"opening_a":true}],Vector2.ZERO)
 	check(not batch.is_empty() and batch.strips==4 and batch.walk.get_surface_count()==1,"sidewalks batched per tile with a junction clearance")
 	var vertices:PackedVector3Array = batch.walk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var hit := false
