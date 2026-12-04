@@ -19,7 +19,7 @@ const SPEED_SOURCES := ["authored", "posted"]
 ## Return either {ok:false, error} or one immutable-by-convention result of JSON graph input.
 ## Geometry triangles use Godot's clockwise winding as seen from above. A consumer may
 ## attach a collider to these faces; render deck sides are deliberately not baked into them.
-static func bake(graph: Dictionary) -> Dictionary:
+static func bake(graph: Dictionary, sample_port_height: Callable = Callable()) -> Dictionary:
 	if not _integer(graph.get("format"), FORMAT, FORMAT) or not _valid_id(graph.get("map_id")):
 		return _error("Expected a format-1 graph with a stable map_id.")
 	for key in ["nodes", "profiles", "segments"]:
@@ -105,6 +105,13 @@ static func bake(graph: Dictionary) -> Dictionary:
 		var port_ids := PackedStringArray()
 		for port in ports:
 			var center: Vector3 = port.position.lerp(port.next, port.trim_m / port.first_leg_m)
+			# Legacy terrain-conforming roads can supply the exact cut elevation.
+			# Pure authored graphs use their interpolated segment grade by default.
+			if sample_port_height.is_valid() and port.trim_m > EPSILON:
+				var height: Variant = sample_port_height.call(port.segment, _xz(center))
+				if not _number(height, -10_000_000.0, 10_000_000.0):
+					return _error("Invalid sampled elevation at node '%s'." % id)
+				center.y = float(height)
 			var basis: Vector2 = port.heading
 			port.left = center + _point(_left(basis) * port.left_m)
 			port.right = center - _point(_left(basis) * port.right_m)

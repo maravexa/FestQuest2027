@@ -4,6 +4,7 @@ extends OverworldMap
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
+const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
@@ -42,6 +43,9 @@ const LANDMARKS := [
 	[Vector2(109, -72), Vector3(34, 64, 24), "Gannett Building"],
 ]
 
+@export var enable_west_main_junction_proof := true
+
+var _west_main_patch: Dictionary = {}
 var _heights: PackedByteArray
 var _roads: Dictionary
 var _loaded: Dictionary = {}
@@ -89,6 +93,8 @@ func _ready() -> void:
 	_building_material = _material(Color(0.43, 0.50, 0.58))
 	_grade = TerrainGrade.new()
 	_grade.build(_roads,elevation_at,_deck_height)
+	if enable_west_main_junction_proof:
+		_west_main_patch = JunctionPatch.prepare(_roads.get(_key(JunctionPatch.TILE), []), _deck_height)
 	_make_far_ground()
 	_make_landmarks()
 	_requeue(DOWNTOWN_SPAWN)
@@ -374,7 +380,7 @@ func _load_tile(tile: Vector2i) -> void:
 	var divisions := 32 if _grade.is_fine(tile) else 16
 	_make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
-	_make_roads(root, rows, origin)
+	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {})
 	_make_city_blocks(root, tile, rows, origin)
 	add_child(root)
 	_loaded[tile] = root
@@ -465,7 +471,7 @@ func _sync_ground_cover() -> void:
 		_ground_cover_dirty = false
 
 
-func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
+func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary) -> void:
 	var asphalt := SurfaceTool.new()
 	var marks := SurfaceTool.new()
 	var fascia := SurfaceTool.new()
@@ -474,9 +480,34 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
 	fascia.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 0
 	var painted := 0
-	for row: Array in rows:
+	var cuts: Dictionary = patch.get("cuts", {})
+	if not patch.is_empty():
+		root.set_meta("road_junction", JunctionPatch.ID)
+		var outline: PackedVector3Array = patch.outline
+		for v: Vector3 in patch.faces:
+			asphalt.set_normal(Vector3.UP)
+			asphalt.add_vertex(v - Vector3(origin.x, 0.0, origin.y))
+		for i in range(1, outline.size(), 2):
+			# Only the outside sectors receive fascia, not the shared lane mouths.
+			var p := outline[i] - Vector3(origin.x, 0.0, origin.y)
+			var q := outline[(i + 1) % outline.size()] - Vector3(origin.x, 0.0, origin.y)
+			var direction := q - p
+			var side := Vector3(direction.z, 0.0, -direction.x).normalized()
+			var bottom := side * 0.62 - Vector3.UP * 0.38
+			_side_quad(fascia, p, q, p + bottom, q + bottom, (side + Vector3.UP * 0.28).normalized())
+		count += 1
+	for row_index in range(rows.size()):
+		var row: Array = rows[row_index]
 		var a := Vector2(float(row[0]), float(row[1]))
 		var b := Vector2(float(row[2]), float(row[3]))
+		var cut: Dictionary = cuts.get(row_index, {})
+		if not cut.is_empty():
+			# One top surface owns the seam. Keep source rows unchanged for
+			# navigation, posted limits, city setbacks and legacy terrain fitting.
+			if cut.from_center:
+				a = cut.point
+			else:
+				b = cut.point
 		var delta := b-a
 		var distance := delta.length()
 		if distance <= 0.06:
@@ -494,7 +525,16 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
 			var q := a.lerp(b,t1)
 			var h0 := _deck_height(p, lerpf(float(row[4]),float(row[5]),t0), route)
 			var h1 := _deck_height(q, lerpf(float(row[4]),float(row[5]),t1), route)
-			_road_quad(asphalt, p-origin, q-origin, normal*width, h0, h1)
+			var mouth_at_start: bool = not cut.is_empty() and cut.from_center and k == 0
+			var mouth_at_end: bool = not cut.is_empty() and not cut.from_center and k == pieces - 1
+			var mouth := PackedVector3Array()
+			if mouth_at_start or mouth_at_end:
+				# Preserve the exact baked vertex coordinates rather than asking
+				# the shortened legacy row to recalculate its port perpendicular.
+				var shift := Vector3(origin.x, 0.0, origin.y)
+				mouth = PackedVector3Array([cut.right-shift, cut.left-shift] if mouth_at_start
+					else [cut.left-shift, cut.right-shift])
+			_road_quad(asphalt, p-origin, q-origin, normal*width, h0, h1, mouth, mouth_at_start)
 			var thickness := 0.65 if elevated else 0.38
 			if h0-elevation_at(p.x,p.y) > 0.85 or h1-elevation_at(q.x,q.y) > 0.85:
 				thickness = 0.65
@@ -504,6 +544,10 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2) -> void:
 				var bp := q-origin+toward*width
 				var v0 := Vector3(ap.x,h0,ap.y)
 				var v1 := Vector3(bp.x,h1,bp.y)
+				if mouth_at_start:
+					v0 = mouth[0 if sign > 0.0 else 1]
+				if mouth_at_end:
+					v1 = mouth[0 if sign > 0.0 else 1]
 				var profile := toward*(0.22 if thickness > 0.4 else 0.62)
 				var bottom := Vector3(profile.x,-thickness,profile.y)
 				_side_quad(fascia,v0,v1,v0+bottom,v1+bottom,Vector3(toward.x,0.28,toward.y).normalized())
@@ -532,10 +576,15 @@ func _deck_height(p: Vector2, level: float, route: String) -> float:
 	return h + clampf(level, 0.0, 3.0) * 4.0
 
 
-func _road_quad(s: SurfaceTool, a: Vector2, b: Vector2, side: Vector2, ha: float, hb: float) -> void:
+func _road_quad(s: SurfaceTool, a: Vector2, b: Vector2, side: Vector2, ha: float, hb: float,
+		mouth := PackedVector3Array(), at_start := false) -> void:
 	var points: Array[Vector3] = [
 		Vector3(a.x+side.x,ha,a.y+side.y), Vector3(a.x-side.x,ha,a.y-side.y),
 		Vector3(b.x+side.x,hb,b.y+side.y), Vector3(b.x-side.x,hb,b.y-side.y)]
+	if mouth.size() == 2:
+		var i := 0 if at_start else 2
+		points[i] = mouth[0]
+		points[i + 1] = mouth[1]
 	# Godot front faces are clockwise, viewed from over the deck.
 	for i: int in [0, 1, 2, 1, 3, 2]:
 		s.set_normal(Vector3.UP)

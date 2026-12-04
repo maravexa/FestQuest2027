@@ -1,0 +1,66 @@
+## One bounded Rochester adapter: replace four ends at West Main/Fitzhugh with
+## the road graph's junction top. All other fixture routes still use legacy
+## ribbons. The source ID + endpoint + grade check fails closed on a pack change.
+extends RefCounted
+
+const Baker = preload("res://ff27/scripts/roads/road_graph_baker.gd")
+const TILE := Vector2i(-1, -2)
+const CENTER := Vector2(-88.06, -285.06)
+const ID := "west_main_fitzhugh"
+const LEGACY_HALF_M := 4.2
+const ARMS := {
+	"437631335": "West Main Street",
+	"437631336": "North Fitzhugh Street",
+	"437631424": "West Main Street",
+	"437631723": "South Fitzhugh Street"
+}
+
+
+static func prepare(rows: Array, deck_at: Callable) -> Dictionary:
+	var cuts := {}
+	var road_ids := {}
+	var nodes := {ID: {"position": [CENTER.x, deck_at.call(CENTER, 0.0, "West Main Street"), CENTER.y], "grade": 0}}
+	var segments := {}
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		if row.size() < 10:
+			continue
+		var a := Vector2(float(row[0]), float(row[1]))
+		var b := Vector2(float(row[2]), float(row[3]))
+		var at_a := a.distance_squared_to(CENTER) < 0.0004
+		var at_b := b.distance_squared_to(CENTER) < 0.0004
+		if not at_a and not at_b:
+			continue
+		# A bridge sharing only the planar center is not one of the four arms.
+		if not is_zero_approx(float(row[4])) and not is_zero_approx(float(row[5])):
+			continue
+		var road_id := str(row[9])
+		if at_a == at_b or ARMS.get(road_id) != row[7] or road_ids.has(road_id) or not is_equal_approx(float(row[6]), LEGACY_HALF_M):
+			return {}
+		if not is_zero_approx(float(row[4])) or not is_zero_approx(float(row[5])):
+			return {}
+		var end := b if at_a else a
+		road_ids[road_id] = i
+		cuts[i] = {"from_center": at_a, "source_id": road_id}
+		nodes[road_id] = {"position": [end.x, deck_at.call(end, 0.0, ARMS[road_id]), end.y], "grade": 0}
+		segments[road_id] = {"from": ID, "to": road_id, "profile": "matching_legacy"}
+	if cuts.size() != ARMS.size():
+		return {}
+	var baked := Baker.bake({
+		"format": 1, "map_id": "rochester", "nodes": nodes, "segments": segments,
+		"profiles": {"matching_legacy": {
+			"kind": "local", "surface": "asphalt", "markings": "none",
+			"lanes_forward": 1, "lanes_reverse": 1, "lane_width_m": 3.5,
+			"shoulder_left_m": 0.7, "shoulder_right_m": 0.7
+		}}
+	}, func(segment: String, p: Vector2) -> float: return deck_at.call(p, 0.0, ARMS[segment]))
+	if not baked.ok or not baked.junctions.has(ID):
+		return {}
+	for id in road_ids:
+		var arm: Dictionary = baked.segments[id]
+		var point: Vector3 = arm.centerline[0]
+		cuts[road_ids[id]].point = Vector2(point.x, point.z)
+		cuts[road_ids[id]].left = arm.left[0]
+		cuts[road_ids[id]].right = arm.right[0]
+	var patch: Dictionary = baked.junctions[ID]
+	return {"cuts": cuts, "outline": patch.outline, "faces": patch.faces}
