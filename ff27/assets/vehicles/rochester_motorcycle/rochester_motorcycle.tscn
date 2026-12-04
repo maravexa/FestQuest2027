@@ -11,3 +11,18 @@ position = Vector3(0, 0.8, -0.696)
 
 [node name="TailLightSocket" type="Marker3D" parent="."]
 position = Vector3(0, 0.64, 0.951)
+
+[node name="RideSaddle" type="Marker3D" parent="."]
+position = Vector3(0, 0.705, 0.252)
+
+[node name="GripLeft" type="Marker3D" parent="."]
+position = Vector3(-0.285, 0.949, -0.390)
+
+[node name="GripRight" type="Marker3D" parent="."]
+position = Vector3(0.285, 0.949, -0.390)
+
+[node name="PegLeft" type="Marker3D" parent="."]
+position = Vector3(-0.225, 0.250, 0.140)
+
+[node name="PegRight" type="Marker3D" parent="."]
+position = Vector3(0.225, 0.250, 0.140)

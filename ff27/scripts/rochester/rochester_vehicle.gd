@@ -1,6 +1,9 @@
 ## Small arcade driving controller. Keep physical motion separate from chassis lean and cameras.
 extends CharacterBody3D
 
+const BikeRider = preload("res://ff27/scripts/rochester/rochester_bike_rider.gd")
+const RideSurface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
+
 var world_map: Node3D
 var motorcycle: bool = false
 var driver: CharacterBody3D
@@ -19,6 +22,12 @@ var _bike_wheel_spin: float = 0.0
 var _bike_headlight_at := Vector3(0,0.82,-0.94)
 var _bike_tail_light_at := Vector3(0,0.39,0.96)
 var _bike_front_lens: StandardMaterial3D
+var _bike_saddle: Marker3D
+var _rider: SkeletonModifier3D
+var _rider_model: Node3D
+var _rider_previous_transform := Transform3D.IDENTITY
+var _bike_visual_pitch := 0.0
+var _bike_visual_heave := 0.0
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -98,6 +107,8 @@ func _ready() -> void:
 	_setup_drive_camera()
 	_setup_headlights()
 	_setup_rear_light()
+	if motorcycle:
+		_align_parked_bike.call_deferred()
 	set_process_unhandled_input(false)
 	set_physics_process(false)
 
@@ -248,7 +259,10 @@ func try_enter(player: CharacterBody3D) -> bool:
 	player.set_process_unhandled_input(false)
 	player.collision_layer = 0
 	player.collision_mask = 0
-	player.hide()
+	if motorcycle:
+		_mount_visible_rider(player)
+	else:
+		player.hide()
 	_apply_seated_camera()
 	_reset_camera_look()
 	_set_lights_power(true)
@@ -265,6 +279,7 @@ func try_exit() -> bool:
 
 
 func release_driver(reseat: bool) -> void:
+	_restore_rider()
 	if not is_instance_valid(driver):
 		driver = null
 		_set_lights_power(false)
@@ -289,6 +304,8 @@ func release_driver(reseat: bool) -> void:
 	_actual_speed = 0.0
 	_camera.fov = DRIVE_CAMERA_FOV
 	reset_developer_motion()
+	if motorcycle:
+		_align_parked_bike.call_deferred()
 	set_process_unhandled_input(false)
 	set_physics_process(false)
 
@@ -503,6 +520,12 @@ func _physics_process(dt: float) -> void:
 	driver.global_position = global_position + Vector3.UP * 1.65
 	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
+	if motorcycle:
+		var can_align := not _dev_flying and (is_on_floor() or (
+			not _dev_landing and _forward_speed < 4.0 and velocity.y > -3.0
+		))
+		_align_bike_visual(dt,can_align)
+		_update_rider_transform()
 	var measured := get_real_velocity()
 	if is_on_floor() and not _bike_wheels.is_empty():
 		# Render only: axle spin follows measured forward/reverse travel, not
@@ -516,6 +539,78 @@ func _physics_process(dt: float) -> void:
 	_camera.fov = lerpf(_camera.fov,DRIVE_CAMERA_FOV+stretch,1.0-exp(-4.0*dt))
 	_camera_arm.spring_length = lerpf(_camera_arm.spring_length,_camera_zoom_target,
 		1.0-exp(-PlayerCameraRig.CAMERA_ZOOM_SMOOTH*dt))
+
+
+func _mount_visible_rider(player: CharacterBody3D) -> void:
+	_rider_model = player.get_node_or_null("PlayerModel") as Node3D
+	if not is_instance_valid(_rider_model):
+		return
+	_rider_previous_transform = _rider_model.transform
+	_rider = BikeRider.mount(_rider_model,_chassis,_bike_saddle)
+	_update_rider_transform()
+	player.show()
+
+
+func _update_rider_transform() -> void:
+	if is_instance_valid(_rider):
+		_rider.follow_bike()
+	elif is_instance_valid(_rider_model):
+		# Preserve unrigged/custom avatars on the ride too. They follow the
+		# physical saddle, but don't get hand/foot solving on unknown bones.
+		var pose := _chassis.global_basis.orthonormalized()*Basis(Vector3.UP,PI)
+		var at := _bike_saddle.global_position if is_instance_valid(_bike_saddle) else _chassis.to_global(Vector3(0,0.51,0.16))
+		_rider_model.global_transform = Transform3D(pose.scaled_local(_rider_previous_transform.basis.get_scale()),at + pose.y*0.10)
+
+
+func _restore_rider() -> void:
+	if is_instance_valid(_rider):
+		_rider.restore_avatar()
+	_rider = null
+	if is_instance_valid(_rider_model):
+		_rider_model.transform = _rider_previous_transform
+	_rider_model = null
+
+
+func _align_parked_bike() -> void:
+	await get_tree().physics_frame
+	if not is_instance_valid(driver):
+		_align_bike_visual(0.0,true)
+
+
+func _align_bike_visual(delta: float, supported: bool) -> void:
+	if _bike_wheels.size() != 2:
+		return
+	var goal_pitch := 0.0
+	var goal_heave := 0.0
+	if supported:
+		var front: Node3D = _bike_wheels[0]
+		var rear: Node3D = _bike_wheels[1]
+		var base_front := to_global(Vector3(0,-0.18,front.position.z))
+		var base_rear := to_global(Vector3(0,-0.18,rear.position.z))
+		var f := RideSurface.below(self,base_front,0.45,0.65)
+		var r := RideSurface.below(self,base_rear,0.45,0.65)
+		if not f.is_empty() and not r.is_empty():
+			var span: float = rear.position.z-front.position.z
+			var height_delta: float = f.position.y-r.position.y
+			if absf(height_delta) < span*0.64:
+				goal_pitch = atan2(height_delta,span)
+				var ground: float = lerpf(f.position.y,r.position.y,-front.position.z/span)
+				var axle_y := maxf(0.12,front.position.y)
+				var lean_dot := maxf(0.76,cos(_chassis.rotation.z))
+				var pitch_dot := maxf(0.82,cos(goal_pitch))
+				# Tire radius is normal to the supporting slope; express it
+				# vertically without making the rigid wheelbase stretch uphill.
+				var tire_to_road := BIKE_TIRE_RADIUS*lean_dot/pitch_dot
+				goal_heave = clampf(ground-global_position.y+tire_to_road-axle_y*pitch_dot*lean_dot,-0.48,0.30)
+	var response := 1.0 if delta <= 0.0 else 1.0-exp(-19.0*delta)
+	_bike_visual_pitch = lerpf(_bike_visual_pitch,goal_pitch,response)
+	_bike_visual_heave = lerpf(_bike_visual_heave,goal_heave,response)
+	_chassis.rotation.x = _bike_visual_pitch
+	_chassis.position.y = _bike_visual_heave
+	if is_instance_valid(_headlight):
+		_headlight.position = _chassis.transform*_bike_headlight_at
+	if is_instance_valid(_tail_light):
+		_tail_light.position = _chassis.transform*_bike_tail_light_at
 
 
 func _cross_road_join(dt: float) -> bool:
@@ -576,9 +671,10 @@ func _mount_optional_motorcycle_asset() -> bool:
 	var rear_wheel := visual.find_child("RearWheel",true,false) as Node3D
 	var head := visual.find_child("HeadlightSocket",true,false) as Marker3D
 	var tail := visual.find_child("TailLightSocket",true,false) as Marker3D
+	var seat := visual.find_child("RideSaddle",true,false) as Marker3D
 	var front_lens := _copy_bike_lens(visual.find_child("FrontLens",true,false) as MeshInstance3D)
 	var tail_lens := _copy_bike_lens(visual.find_child("TailLens",true,false) as MeshInstance3D)
-	if front_wheel == null or rear_wheel == null or head == null or tail == null \
+	if front_wheel == null or rear_wheel == null or head == null or tail == null or seat == null \
 			or front_lens == null or tail_lens == null:
 		visual.free()
 		push_warning("Rochester motorcycle visual is incomplete; using its drivable fallback.")
@@ -588,6 +684,7 @@ func _mount_optional_motorcycle_asset() -> bool:
 	_bike_tail_light_at = _chassis.to_local(tail.global_position)
 	_bike_wheels.assign([front_wheel,rear_wheel])
 	_bike_front_lens = front_lens
+	_bike_saddle = seat
 	_tail_lenses.append(tail_lens)
 	return true
 

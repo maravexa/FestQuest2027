@@ -23,6 +23,9 @@ func _exercise() -> void:
 	var map: Node3D = MapContext.instance.active_map
 	var bike := map.get_node("Motorcycle") as CharacterBody3D
 	var player := MapContext.instance.player
+	var model := player.get_node("PlayerModel") as Node3D
+	var original_model_pose := model.transform
+	var original_rig := model.find_child("HumanoidAnimator",true,false) as HumanoidAnimator
 	var visual := bike.find_child("RochesterMotorcycleVisual", true, false) as Node3D
 	_check("production Rochester uses the CC0 road motorcycle rather than the block fallback", visual != null)
 	if visual == null:
@@ -46,11 +49,15 @@ func _exercise() -> void:
 		await tree.physics_frame
 	_check("real E mounts motorcycle and leaves existing chase camera and lights active",
 		bike.driver == player and map._occupied == bike and map.is_driving()
-		and bike._camera.current and not bike.has_cockpit_view() and not player.visible
+		and bike._camera.current and not bike.has_cockpit_view() and player.visible
+		and player.collision_layer == 0 and player.collision_mask == 0
 		and bike._headlight.visible and bike._tail_light.visible)
 	if bike.driver != player:
 		tree.quit(1)
 		return
+	await _check_rider(player,bike,model,original_rig)
+	if raster:
+		await _parked_photo(map,bike,"motorcycle-day-rider")
 	# The live spawn parks the sedan one car length ahead of the bike.
 	# Isolate straight-line driving by clearing that lane only in this fixture.
 	var sedan := map.get_node("Sedan") as CharacterBody3D
@@ -95,8 +102,29 @@ func _exercise() -> void:
 		await tree.physics_frame
 	_check("real E on a stopped bike restores on-foot play and disables both road lights",
 		bike.driver == null and player.visible and player.is_input_enabled()
-		and not bike._headlight.visible and not bike._tail_light.visible)
+		and not bike._headlight.visible and not bike._tail_light.visible
+		and model.get_parent() == player and model.transform.is_equal_approx(original_model_pose)
+		and not is_instance_valid(bike._rider) and player.collision_mask != 0)
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _check_rider(player: CharacterBody3D, bike: CharacterBody3D, model: Node3D,
+		animator: HumanoidAnimator) -> void:
+	var modifier: SkeletonModifier3D = bike._rider
+	if modifier == null:
+		_check("bike has mounted IK on the original skeleton", false)
+		return
+	for frame in 12:
+		if modifier.contact_errors().size() == 4:
+			break
+		await get_tree().process_frame
+	var errors: Dictionary = modifier.contact_errors()
+	var worst := 0.0
+	for value: float in errors.values():
+		worst = maxf(worst,value)
+	_check("same PlayerModel and skeleton solve four physical grip/peg contacts within 4cm (%s)" % [str(errors)],
+		model.get_parent() == player and modifier.get_parent() == animator.get_skeleton()
+		and errors.size() == 4 and worst < 0.04 and is_instance_valid(bike._rider_model))
 
 
 func _verify_model(bike: CharacterBody3D, visual: Node3D) -> void:
@@ -131,11 +159,11 @@ func _verify_model(bike: CharacterBody3D, visual: Node3D) -> void:
 		and bike._tail_lenses.size() == 1 and bike._tail_lenses[0].emission_enabled)
 
 
-func _parked_photo(map: Node3D, bike: CharacterBody3D) -> void:
+func _parked_photo(map: Node3D, bike: CharacterBody3D, key := "motorcycle-day") -> void:
 	var camera := _photo_camera(map, bike, Vector3(2.95,1.47,-2.30), Vector3(0,0.55,0))
 	var live := get_viewport().get_camera_3d()
 	camera.make_current()
-	var frame := await _frame("motorcycle-day")
+	var frame := await _frame(key)
 	_check("daytime 1080p native raster captured on the regular map", frame != null and frame.get_size() == Vector2i(1920,1080))
 	live.make_current()
 	camera.queue_free()
