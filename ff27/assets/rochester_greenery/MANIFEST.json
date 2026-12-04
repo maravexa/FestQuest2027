@@ -1,0 +1,308 @@
+[
+  {
+    "file": "fence-planks.glb",
+    "sha256": "eb814a57fdac332dd9237834177a612e1f18c6d7415c94470fbe681b9aa1a81b",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/fence-planks.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "fence-simple.glb",
+    "sha256": "bfa42c5a81e77d5a7146dee5a10d41641b5d3add8c591465c4ddfa1bd8357b16",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/fence-simple.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "fence-simplelow.glb",
+    "sha256": "926c04d6fdfc6012a79f6e1210d3f0cc7b7b9a3deaf7e0e05b78afffeb497744",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/fence-simplelow.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "flower-purplea.glb",
+    "sha256": "5972cb64ba5a0898d9658118a4151b98214a4ef6809a45b075d1b9ec065743b7",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/flower-purplea.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "flower-reda.glb",
+    "sha256": "388679f213a131619370debd604706813a05db02c45aa8f3a070bda7661bb385",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/flower-reda.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "flower-yellowa.glb",
+    "sha256": "46cb9b1206c90c3d0a7754309b974b6826e083469527db57687c449beedc2285",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/flower-yellowa.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "grass-large.glb",
+    "sha256": "69ada2c066c8a204ca0dd9f0102b648138a49f77ddec9f883d530acef5b0fd3f",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/grass-large.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "grass-leafs.glb",
+    "sha256": "aa789ab0c6c1415e34d755a15b2d6a5e629e4ea28d7d69145aa3bd91656d41c4",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/grass-leafs.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "grass-leafslarge.glb",
+    "sha256": "f8c7110b121d5770de1fecb8a85d049744db423bd7c5d56240ea45aecfdc43f3",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/grass-leafslarge.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "grass.glb",
+    "sha256": "63434210e7fe2efccf1568aedbca19650fc665049267100920f37938d9e253cb",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/grass.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "log-large.glb",
+    "sha256": "9bd757b155eabccc6d2e2c04f01e0a973d35e7e6bf3fbcea68ad12d4b54ad464",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/log-large.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "mushroom-tangroup.glb",
+    "sha256": "50a5b81dc4d59feb3f67502d466d4cc60106e856ec1055b2897bc72ee43e2095",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/mushroom-tangroup.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "plant-bush.glb",
+    "sha256": "49e77adbfe2d7508bcaa6ffc83d4245f2aa606ffcf9ee646990183aca3acb891",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/plant-bush.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "plant-bushdetailed.glb",
+    "sha256": "d5941df35a073d86b4dd56ce2aea1856718b70b8bff7d2005dfef66f7df443d5",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/plant-bushdetailed.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "plant-bushlarge.glb",
+    "sha256": "d7184641696924673a6c28ee03ae25ee70255314250b872eac936628fbcd8604",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/plant-bushlarge.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "plant-bushsmall.glb",
+    "sha256": "db1c6af8cfe80d52419339f64cb4215465ba737fe3258a55a1eeb75461ce8664",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/plant-bushsmall.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "plant-bushtriangle.glb",
+    "sha256": "7c31951ddb9104a550fba2d985f5479c987fa4c1d4c33eefc483e456edbac8ef",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/plant-bushtriangle.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "rock-largea.glb",
+    "sha256": "54d1af74f985b9fa7e2419afec7440541189ad8ee870f41841c180a62cbde247",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/rock-largea.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "rock-larged.glb",
+    "sha256": "83c0db123c179c985256f3af661879a2888c96c0e15c0dbea5ef9a32070e6024",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/rock-larged.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "rock-smallb.glb",
+    "sha256": "791a027836f276cd78b486a2cc53cb34cadc1f60b551d41fbbfe9bddb55479a5",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/rock-smallb.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "rock-smallflatb.glb",
+    "sha256": "7bb1729d497863d9ae3526f1fb6c646e86d683fdc199927d04cdfc49504a41ec",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/rock-smallflatb.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-detailed.glb",
+    "sha256": "60647f77a24f572b1407df47b10f03a2d0e2bd8ac2e6bd493547878e4bda62ad",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-detailed.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-fat.glb",
+    "sha256": "8d336c110a617b4f82f12deaf898a2b45125a63fb466f7accbf151726ad20f32",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-fat.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-oak-dark.glb",
+    "sha256": "b355a1119d49f5fb608463481eb22d81161d06bd4762f94dfd9ec8eba9a84ab6",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-oak-dark.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-oak.glb",
+    "sha256": "e40de0c66501792d5d3b5e99bad6cf63b0bb0a263d868c7571086ebefc871456",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-oak.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-pinedefaultb.glb",
+    "sha256": "0f5802f0148e3ed7dec10d3ae2c847108b113094b060918dec9b7e6f4e9878f1",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-pinedefaultb.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-pineroundc.glb",
+    "sha256": "dc69d81d0c7b563400ff407299f2fad0f172dff265e271b8fc515b4625cfe95b",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-pineroundc.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-pinetalla-detailed.glb",
+    "sha256": "a97a6c612791b9a02848036656cd67aa424097f59d148bccef9cca2e3e56eacb",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-pinetalla-detailed.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-pinetalla.glb",
+    "sha256": "1efa0434f6dcef622497e223a2a5884be78428e3e360d5913573ba9e0d9b7707",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-pinetalla.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-simple.glb",
+    "sha256": "1c9496cab32af6f267ea9a7239a879059bcee52abb90f4b83550064502c93822",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-simple.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-small.glb",
+    "sha256": "55491739cdaaff365452d3ade404389095b6ff70553bef0578665a86188c1afd",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-small.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "tree-thin.glb",
+    "sha256": "af9f334c6ae3a54560341234e573877045f1b0db30adcc2f658b997f71f30468",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/nature-kit/tree-thin.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/nature-kit"
+  },
+  {
+    "file": "urban-fence-low.glb",
+    "sha256": "e9f7800d021929752e142427aa9344f516788bac9f18b4c048a2f6deef9dbe3e",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/city-kit-suburban/fence-low.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/city-kit-suburban"
+  },
+  {
+    "file": "urban-planter.glb",
+    "sha256": "d6f20beb82f391b23e0bde43cbe000ef2645ac13d708ec8c3ce6a535540febb2",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/city-kit-suburban/planter.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/city-kit-suburban"
+  },
+  {
+    "file": "urban-tree-large.glb",
+    "sha256": "3b3396b165cedf3c5b7d3869a55ca30c6da4f3b2fa9325a0dd6eb1130ea00ab5",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/city-kit-suburban/tree-large.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/city-kit-suburban"
+  },
+  {
+    "file": "urban-tree-small.glb",
+    "sha256": "1506de6af4f5a14feaae017166c0e782d5c04b8fa984a0e58d2ff8430b30f282",
+    "mirror": "https://hidencod.github.io/tge-assets/packs/city-kit-suburban/tree-small.glb",
+    "license": "CC0-1.0",
+    "source": "https://kenney.nl/assets/city-kit-suburban"
+  },
+  {
+    "file": "roc-oak.glb",
+    "sha256": "8f292dda85e3ba003eb50f5fa888db4ad1bc9c6b48c8b57a35647c8a3da37089",
+    "license": "CC0-1.0",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/oak-street-tree-light-canopy-a469b6df",
+    "upstream_sha256": "d9e781dae1c6cb703d44b43cd50f6f7b0fcca678463ca88812df1b96fe54eb94",
+    "triangles": 6972,
+    "surfaces": 3
+  },
+  {
+    "file": "roc-pine.glb",
+    "sha256": "4cac81faf6be03c4e952b07ff086f50ba96e30dbbe2e7a3a7885ba67d81d66a0",
+    "license": "CC0-1.0",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/conifer-light-sprays-1014156d",
+    "upstream_sha256": "812f691eb68119681038aed7f45dd80bff0a152afe1fc8160ea5cbeeae9143da",
+    "triangles": 6800,
+    "surfaces": 2
+  },
+  {
+    "file": "roc-shrub-spire.glb",
+    "sha256": "3a231f3382ab94a95cbf1ebd5eda80dc4a4c87869d6bf977d138990cfb7d8318",
+    "license": "CC0-1.0",
+    "source": "https://polyhaven.com/a/shrub_03",
+    "upstream_sha256": "b76d7c14bc027e834e82d3f984c32b5d060e62908aa90ff9420a637ca253a8ea",
+    "triangles": 1978,
+    "surfaces": 1
+  },
+  {
+    "file": "roc-shrub-leafy.glb",
+    "sha256": "d5a9bf4fb1d8e20d5e645ac2a609d2882d19911e81ed7d3e67ab4704e1ff5376",
+    "license": "CC0-1.0",
+    "source": "https://polyhaven.com/a/shrub_03",
+    "upstream_sha256": "b76d7c14bc027e834e82d3f984c32b5d060e62908aa90ff9420a637ca253a8ea",
+    "triangles": 2385,
+    "surfaces": 1
+  },
+  {
+    "file": "roc-oak-far.glb",
+    "sha256": "398e85f03f2d76bdc14163df2e18c94d84e5580726926cbe11b78c3e524004e3",
+    "license": "CC0-1.0",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/oak-street-tree-light-canopy-a469b6df",
+    "upstream_sha256": "d9e781dae1c6cb703d44b43cd50f6f7b0fcca678463ca88812df1b96fe54eb94",
+    "triangles": 895,
+    "surfaces": 3
+  },
+  {
+    "file": "roc-pine-far.glb",
+    "sha256": "0d63144653f0eaf5fe29126deaaee4c2d19310674ee1bb86b75383e15cc65651",
+    "license": "CC0-1.0",
+    "source": "https://www.innerscene.com/tools/library/3d-parts/conifer-light-sprays-1014156d",
+    "upstream_sha256": "812f691eb68119681038aed7f45dd80bff0a152afe1fc8160ea5cbeeae9143da",
+    "triangles": 899,
+    "surfaces": 2
+  }
+]
