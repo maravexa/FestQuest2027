@@ -597,7 +597,6 @@ func _terrain_color(y: float, p: Vector2) -> Color:
 	return NetRoadBanks.ground_tint(y,p)
 
 
-	_grade.begin_patch()
 func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVector3Array:
 	var origin := Vector2(tile)*TILE
 	var spacing := TILE/float(divisions)
@@ -606,6 +605,7 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVe
 	var c := PackedColorArray()
 	var indices := PackedInt32Array()
 	var pitch := divisions+1
+	_grade.begin_patch()
 	for z in range(pitch):
 		for x in range(pitch):
 			var local := Vector2(x,z)*spacing
@@ -798,8 +798,6 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 		["curbs","RochesterCurbs",_curb_material,false],
 		["shoulders","RochesterSidewalkGradeJoin",_ground_material,true],
 		["crossings","RochesterCrosswalks",_material(Color(0.88,0.87,0.77)),false]
-				if part[0]=="shoulders":
-					tool.set_normal(_grade.shading_normal(Vector2(vertex.x,vertex.z)))
 	]:
 		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
 		if faces.is_empty():
@@ -810,6 +808,8 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 			var arm := NetworkWalks.approach_for(_west_main_streetscape.arms,(faces[k]+faces[k+1]+faces[k+2])/3.0)
 			for i in range(k,k+3):
 				var vertex := faces[i]
+				if part[0]=="shoulders":
+					tool.set_normal(_grade.shading_normal(Vector2(vertex.x,vertex.z)))
 				tool.set_uv(NetworkWalks.local_uv(arm,vertex))
 				if part[0]=="shoulders":
 					tool.set_color(_terrain_color(vertex.y,Vector2(vertex.x,vertex.z)))
