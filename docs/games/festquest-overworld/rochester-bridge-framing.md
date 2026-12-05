@@ -174,3 +174,21 @@ python3 -B tools/bake_rochester_bridge_framing.py --inventory /tmp/rochester-bri
 python3 -B tools/bake_rochester_bridge_framing.py --inventory /tmp/rochester-bridges.json --check
 godot --headless --path . res://tools/verify_rochester_bridge_framing.tscn
 ```
+
+### North Street / Cumberland approach wing
+
+The North Street I-490 lane photograph exposed the east Cumberland junction
+fascia beyond the span as well as the separately corrected freeway dirt
+intrusion. The fascia traced to the exact exterior corner of the junction
+at X/Z 889.99/-1037.20. The extra opening was open under the corner, not
+missing pavement and not reason to refill the freeway cut. The shared
+framing batch now wraps just that existing ~14.3 m corner in a weathered
+concrete retaining wing, under the original road/walk surfaces. It does
+not move the road or make a new rideable surface. The terminal-only
+selector uses the surveyed bridge identifier and both junction mouth
+IDs. It declines the entire addition if any sampled footing is wet,
+missing, too deep, or near a separate lower road; the mesh reaches
+under the actual rendered grade on each side, with solid side collisions.
+`verify_rochester_north_retaining_wing.gd` uses actual network geometry
+and physics rays above the upper edge and over the lower lane and
+shoulder envelope, including a synthetic conflicting underpass.

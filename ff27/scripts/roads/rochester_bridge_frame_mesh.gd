@@ -46,6 +46,7 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	var steel:SurfaceTool=null
 	var steel_collision:SurfaceTool=null
 	var heavy_feet:=0
+	var wings:Array=plan.get("retaining_wings",[])
 	var rail_collision:=SurfaceTool.new()
 	rail_collision.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for run:Dictionary in plan.get("edge_rails",[]):
@@ -68,8 +69,10 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 		_support(visual,physical,shift,support)
 		for foot:Array in support.feet:
 			if foot.size()>3 and Vector2(foot[3])!=Vector2.ZERO:heavy_feet+=1
+	if wings.size()>1:
+		_retaining_wing(visual,physical,shift,wings)
 	var batch:=ArrayMesh.new()
-	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty():
+	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1:
 		visual.set_material(m)
 		visual.index()
 		visual.commit(batch)
@@ -85,11 +88,11 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	# Below-grade details have no new shadow pass or draw-per-pier.
 	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mesh)
-	if not plan.supports.is_empty() or barrier_length>0.0:
+	if not plan.supports.is_empty() or barrier_length>0.0 or wings.size()>1:
 		var body:=StaticBody3D.new()
 		body.name="RochesterProceduralBridgeSupports"
 		body.add_to_group("rochester_structure_support")
-		if not plan.supports.is_empty():
+		if not plan.supports.is_empty() or wings.size()>1:
 			_add_collision(body,physical,"GroundedSupports")
 		if barrier_length>0.0:
 			if barrier_length-steel_length>.0001:
@@ -163,6 +166,23 @@ static func _taper_strip(st:SurfaceTool,a:Dictionary,b:Dictionary,lo:float,hi:fl
 	_quad(st,null,a3,b3,b2,a2,Vector3.DOWN,tint.darkened(.07))
 	# Low roof faces beneath the asphalt stabilize silhouettes at clipped
 	# gaps. Adjacent tiles share the same asphalt edges and flange fractions.
+
+
+static func _retaining_wing(st:SurfaceTool,col:SurfaceTool,shift:Vector3,seats:Array)->void:
+	for i in range(1,seats.size()):
+		var a:Array=seats[i-1];var b:Array=seats[i]
+		var f0:Vector3=a[0]-shift;var f1:Vector3=b[0]-shift
+		var r0:Vector3=a[1]-shift;var r1:Vector3=b[1]-shift
+		var fa:=Vector3(f0.x,a[2],f0.z);var fb:=Vector3(f1.x,b[2],f1.z)
+		var ra:=Vector3(r0.x,a[2],r0.z);var rb:=Vector3(r1.x,b[2],r1.z)
+		var out:Vector3=(f0-r0).normalized()
+		_quad(st,col,f0,f1,fb,fa,out,ABUTMENT)
+		_quad(st,col,r1,r0,ra,rb,-out,ABUTMENT)
+		_quad(st,col,f0,r0,r1,f1,Vector3.UP,CONCRETE)
+		if i==1:
+			_quad(st,col,r0,f0,fa,ra,(f0-f1).normalized(),ABUTMENT)
+		if i==seats.size()-1:
+			_quad(st,col,f1,r1,rb,fb,(f1-f0).normalized(),ABUTMENT)
 
 
 static func _support(st:SurfaceTool,col:SurfaceTool,shift:Vector3,item:Dictionary)->void:

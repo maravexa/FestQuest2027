@@ -51,6 +51,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 	var evidence_counts:Dictionary={}
 	var denied:Dictionary={}
 	var occupied:Dictionary={}
+	var retaining_wings:Array=[]
 	for row:Array in sections:
 		if tick.is_valid():
 			await tick.call()
@@ -163,7 +164,50 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 					supports.append(support)
 					occupied[mark]=true
 					_stat(evidence_counts,"junction_wing")
-	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails}
+		# The east Cumberland approach consumes the bridge terminal as a
+		# junction fan. Keep the road/sidewalk deck authoritative; finish only
+		# its observed outer bank, never the main span or the opposite bank.
+		if inventory_ids.has("1050060"):
+			retaining_wings=_north_bank_wing(junction_patches,index,sampler,ready,ground,wet)
+			if not retaining_wings.is_empty():
+				_stat(evidence_counts,"retained_approach")
+	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails,"retaining_wings":retaining_wings}
+
+
+static func _north_bank_wing(patches:Array,index:Dictionary,sampler:Callable,cache:Dictionary,
+		ground:Callable,wet:Callable)->Array:
+	for patch:Dictionary in patches:
+		if not patch.has("center") or _xz(patch.center).distance_to(Vector2(889.99,-1037.2))>.14:
+			continue
+		for border:Dictionary in patch.get("corners",[]):
+			if str(border.start_row[9])!="437628765" or str(border.end_row[9])!="442396042":
+				continue
+			var edge:PackedVector3Array=border.edge
+			var upper_ids:Dictionary={}
+			for side:Dictionary in patch.corners:
+				upper_ids[str(side.start_row[9])]=true
+			var seats:Array=[]
+			for i in range(1,edge.size()):
+				var a:=edge[i-1];var b:=edge[i]
+				var count:=maxi(1,ceili(a.distance_to(b)/.35))
+				for j in range(count+(1 if i==edge.size()-1 else 0)):
+					var top:=a.lerp(b,float(j)/count)
+					var front:=_xz(top)
+					var rear:=front+front.direction_to(_xz(patch.center))*.42
+					var h:=top.y-.10
+					var lower:=INF
+					for q:Vector2 in [front,front.lerp(rear,.5),rear]:
+						var grade:=float(ground.call(q))
+						if not index.has(_cell(q)) or not is_finite(grade) or h-grade>6.4 \
+								or (wet.is_valid() and bool(wet.call(q))) \
+								or _support_strikes(q,[],index,sampler,cache,.35,h,upper_ids):
+							return [] # Never leave an isolated hanging wall tooth.
+						lower=minf(lower,grade)
+					# Base is buried on both faces, not offset along the bank.
+					var base:=minf(h-.09,lower-.25)
+					seats.append([Vector3(front.x,h,front.y),Vector3(rear.x,h,rear.y),base])
+			return seats
+	return []
 
 
 ## Cover only the small exposed cheek below a *real* junction/shared approach,
@@ -543,10 +587,10 @@ static func _lower_road(center:Vector2,a:Dictionary,b:Dictionary,row:Array,index
 
 
 static func _support_strikes(at:Vector2,row:Array,index:Dictionary,sampler:Callable,
-		cache:Dictionary,margin:float,top:float)->bool:
+		cache:Dictionary,margin:float,top:float,known_upper:Dictionary={})->bool:
 	for item:Array in index.get(_cell(at),[]):
 		var other:Array=item[0]
-		if row==other or str(row[9])==str(other[9]):
+		if other==row or (not row.is_empty() and str(row[9])==str(other[9])) or known_upper.has(str(other[9])):
 			continue
 		var q:=Geometry2D.get_closest_point_to_segment(at,item[1],item[2])
 		var gap:=float(other[6])+margin+1.5
