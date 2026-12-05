@@ -123,6 +123,20 @@ func _run() -> void:
 	await _drive(lab)
 	if OS.get_environment("FQ_LAB_CAPTURE")=="1" and DisplayServer.get_name()!="headless":
 		await _capture_laboratory()
+	var template_path := "res://plugin_api/templates/world_packs/road_lab_sample/world_pack.json"
+	var sample: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(template_path))
+	_write(PackStore.DIR.path_join("road_lab_sample").path_join(PackStore.MANIFEST),sample)
+	_write(PackStore.DIR.path_join("enabled.json"),{"schema":1,"maps":{str(Lab.ID):["road_lab_sample"]}})
+	DevTools.set_dev_tools_enabled(false)
+	var previous:=lab.get_instance_id()
+	router.load_map(Lab.ID)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	lab=MapContext.instance.active_map
+	if _check(lab.get_instance_id()!=previous and not lab.has_road_graph_authoring()
+			and _road_hit(Vector3(-256,.08,-75.45)) and _road_hit(entry),
+			"Distributed sample mounts real T and parking via the read-only route with DEV TOOLS off"):
+		await _drive(lab)
 	_finish()
 
 

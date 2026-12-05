@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "pack_id": "road_lab_sample",
+  "map_id": "fq_road_lab",
+  "base_sha256": "63bcaf33a754e82f125b0b5a9d2ebcfd5059fe181476f2519882b23177702561",
+  "operations": [
+    {
+      "table": "nodes",
+      "id": "sample_n_1",
+      "op": "add",
+      "value": {
+        "grade": 0.0,
+        "position": [
+          -330.0,
+          0.07999999821186066,
+          -75.99999237060547
+        ]
+      }
+    },
+    {
+      "table": "nodes",
+      "id": "sample_n_2",
+      "op": "add",
+      "value": {
+        "grade": 0.0,
+        "position": [
+          47.99998092651367,
+          0.07999999821186066,
+          -75.99999237060547
+        ]
+      }
+    },
+    {
+      "table": "nodes",
+      "id": "sample_n_3",
+      "op": "add",
+      "value": {
+        "grade": 0.0,
+        "position": [
+          -124.99999237060548,
+          0.07999999821186066,
+          -140.0
+        ]
+      }
+    },
+    {
+      "table": "nodes",
+      "id": "sample_t_joint_3",
+      "op": "add",
+      "value": {
+        "grade": 0.0,
+        "position": [
+          -131.00064086914065,
+          0.07999999821186066,
+          -72.80638885498047
+        ]
+      }
+    },
+    {
+      "table": "segments",
+      "id": "sample_road_1",
+      "op": "add",
+      "value": {
+        "from": "sample_n_1",
+        "points": [
+          [
+            -245.0,
+            0.07999999821186066,
+            -75.99999237060547
+          ],
+          [
+            -203.0,
+            0.07999999821186066,
+            -70.0
+          ],
+          [
+            -160.0,
+            0.07999999821186066,
+            -70.0
+          ]
+        ],
+        "profile": "painted_pavement",
+        "to": "sample_t_joint_3"
+      }
+    },
+    {
+      "table": "segments",
+      "id": "sample_t_branch_2",
+      "op": "add",
+      "value": {
+        "from": "sample_t_joint_3",
+        "profile": "painted_pavement",
+        "to": "sample_n_3"
+      }
+    },
+    {
+      "table": "segments",
+      "id": "sample_t_branch_2_through",
+      "op": "add",
+      "value": {
+        "from": "sample_t_joint_3",
+        "points": [
+          [
+            -97.99999237060548,
+            0.07999999821186066,
+            -75.99999237060547
+          ]
+        ],
+        "profile": "painted_pavement",
+        "to": "sample_n_2"
+      }
+    },
+    {
+      "table": "parking",
+      "id": "sample_bay_1",
+      "op": "add",
+      "value": {
+        "access": [
+          -25.00000762939453,
+          0.07999999821186066,
+          -72.54999542236328
+        ],
+        "polygon": [
+          [
+            -28.00000762939453,
+            0.07999999821186066,
+            -72.54999542236328
+          ],
+          [
+            -22.00000762939453,
+            0.07999999821186066,
+            -72.54999542236328
+          ],
+          [
+            -22.00000762939453,
+            0.07999999821186066,
+            -65.54999542236328
+          ],
+          [
+            -28.00000762939453,
+            0.07999999821186066,
+            -65.54999542236328
+          ]
+        ],
+        "segment": "sample_t_branch_2_through"
+      }
+    }
+  ]
+}

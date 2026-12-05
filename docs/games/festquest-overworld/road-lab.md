@@ -31,6 +31,14 @@ Already loaded maps remain fixed until re-entry. Choose **Return from Road Lab**
 to go back. No editor or DEV TOOLS is needed for read-only play, and the
 road editor and Core write stay editor-only.
 
+A ready-to-install [sample pack](../../../plugin_api/templates/world_packs/road_lab_sample/world_pack.json)
+follows the exact curved road, junction and parking apron tested natively.
+Copy its folder to `user://world_packs/road_lab_sample/`. On a fresh setup,
+the [example selection](../../../plugin_api/templates/world_packs/enabled.example.json)
+can be copied to `user://world_packs/enabled.json`; otherwise add its ID under
+`maps.fq_road_lab` without replacing your existing selection. It is not
+installed or enabled automatically.
+
 Road Lab uses local XYZ metres, ground Y=0, pavement Y=0.08, usable test
 area X -360…160 and Z -190…110. The sedan spawns around x=-310,z=-76:
 
