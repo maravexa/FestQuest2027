@@ -173,7 +173,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			var next_i:=mini(k+1,sample_stations.size()-1)
 			while next_i+1<sample_stations.size() and absf(sample_stations[next_i]-t)<0.000005:
 				next_i+=1
-			lane_data["strip_code"]=HighwayLanes.paint_code_at(row,(t+sample_stations[next_i])*0.5)
+			lane_data["strip_code"]=HighwayLanes.paint_code_at(row,(t+sample_stations[next_i])*0.5,t,sample_stations[next_i],first,last)
 		var station := {"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
 			"lane_meta":lane_data,"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,

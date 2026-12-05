@@ -9,6 +9,7 @@ const EPS := 0.000015
 const ROUTES := ["I-390","I-490","I-590","S-390","S-590","S-104"]
 const TAPER_M := 34.0
 const BASIC_EDGE_M := 0.68
+const FULL_WIDTH_MARKINGS := 32 # Quality flag on bounded verified inventory rows.
 
 
 static func apply(roads: Dictionary) -> Dictionary:
@@ -190,9 +191,17 @@ static func seams_in(row: Array,lo:float,hi:float) -> PackedFloat64Array:
 
 
 
-static func paint_code_at(row: Array,t: float) -> int:
+static func paint_code_at(row:Array,t:float,a:float=-1.,z:float=-1.,trim_a:float=0.,trim_b:float=1.)->int:
 	var b:=_band(row[10][TABLE_FIELD],t)
 	var lanes:=2 if b.is_empty() else int(b[2])
+	if not b.is_empty() and int(b[8])&FULL_WIDTH_MARKINGS!=0:
+		# The physical transition fades into the narrower unverified road.
+		# Paint only full-width travel lanes; do not squeeze three marks
+		# onto it or transition in the middle of a rendered strip.
+		var minimum:=lanes*float(b[3])*.5-.08
+		var lo:=float(sample(row,a if a>=0. else t,trim_a,trim_b).paint_span)
+		var hi:=float(sample(row,z if z>=0. else t,trim_a,trim_b).paint_span)
+		if minf(lo,hi)<minimum:return 0
 	return (1 if row[8]=="FT" else -1)*(8*lanes+5)
 
 

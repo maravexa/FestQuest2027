@@ -42,3 +42,21 @@ The five local Dewitt features were not enough to make a reachable road. Two omi
 Native source/network checks measured a 2.68% maximum grade on the nine fitted Dewitt rows, zero same-level endpoint step, and 6.61 / 6.98 m upper-to-lower roadway separation over the westbound/eastbound centerlines. The measured upper samples are 123.50 / 123.58 m. The lower game surfaces are unchanged at 116.89 / 116.60 m. The framing planner builds 14 beam sections, 28 rail spans and two approach bearings. Native route checks traversed the mapped Bay Road ramps, both approaches and the deck in both directions; a through route on lower NY‑104 remained entirely on its own carriageway.
 
 The fresh High/Forward+ game boot on Xena passed all 38 physical pavement probes after the shared cut-and-fill bake: 32 upper deck/approach contacts and six lower highway contacts. The scene mounted a 51.60 m girder span, two approach bearings, and 99.39 m of collidable steel rail across both edges. The isolated `--dewitt` capture records the aerial and the highway-height views; the horizontal highway remains independently drivable. Existing intermittent NY‑104 road paint is visible in the screenshots but wasn't changed as part of this crossing.
+
+## Lower NY-104 lane continuity
+
+The follow-up geometry binds ten complete NYS Streets fragments across 456.20
+directional metres to [NYSDOT RIS](https://gis.dot.ny.gov/hostingny/rest/services/Roadways/RoadwayData/MapServer/0)
+records 34671 and 616. Both directions use three actual 12 ft (3.6576 m)
+travel lanes and the reported 10 ft (3.048 m) outside shoulder where the
+ramp envelope permits it; an unreported inside shoulder is not added. The
+extension ends at exact source ports, westbound (7715.36, −6555.25) and
+eastbound (7766.31, −6537.93). Beyond the westbound port, connector 437615324
+uses the real Bay Road ramp envelope, so the compiler leaves the unmatched
+fragments and wider network alone rather than widening across the ramp.
+
+The shared lane renderer declines to paint three lanes on terminal strips
+that are too narrow for them. `tools/verify_rochester_dewitt_lanes.tscn` uses
+the live sections: 76 full-width marked strips, 23 tapered strips left
+unpainted, and continuous painted/paved edges at both lower bridge ports.
+The surveyed upper deck and both lower route profiles remain unchanged.
