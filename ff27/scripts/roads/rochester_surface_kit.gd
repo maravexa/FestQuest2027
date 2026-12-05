@@ -2,6 +2,7 @@
 ## All inferred markings are GAME profiles; NYS data provides direction, not paint surveys.
 extends RefCounted
 
+const TurnaroundRecords = preload("res://ff27/data/rochester/rochester_turnaround_records.gd")
 const Finish = preload("res://ff27/scripts/roads/rochester_road_surface.gdshader")
 const Aggregate = preload("res://ff27/assets/rochester_surfaces/asphalt_floor.webp")
 const NYSClasses = preload("res://ff27/data/rochester/rochester_street_paint_ids.gd")
@@ -114,7 +115,7 @@ static func eligible_walk(row: Array) -> bool:
 	var core := center.length_squared() < 2000.0*2000.0
 	var east_side := Rect2(1200.0,-1250.0,2650.0,3000.0).has_point(center)
 	var municipal_street: bool = row.size()>10 and row[10] is Dictionary and str(row[10].get("road_class","")) in ["local","collector","arterial"] and row[10].has("nys_fcc")
-	return (core or east_side or municipal_street) and minf(float(row[4]),float(row[5])) < 0.11 \
+	return (core or east_side or municipal_street or TurnaroundRecords.SITES.has(str(row[9]))) and minf(float(row[4]),float(row[5])) < 0.11 \
 		and maxf(float(row[4]),float(row[5])) < 0.11 and float(row[6]) >= 3.8 \
 		and not (name.begins_with("I-") or name.begins_with("Exit") or name.begins_with("Ramp"))
 

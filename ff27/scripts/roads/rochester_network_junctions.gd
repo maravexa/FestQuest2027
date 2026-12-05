@@ -2,6 +2,7 @@
 ## footprints. A junction either owns its whole patch or leaves every arm intact.
 extends RefCounted
 
+const Turnaround = preload("res://ff27/scripts/roads/rochester_turnaround.gd")
 const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const MotorwayFork = preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
 const MAX_CHAIN_M := 110.0
@@ -34,8 +35,9 @@ func build(rows_by_tile: Dictionary, topo: RefCounted, height: Callable, pilot_p
 	_height = height
 	endpoints.clear()
 	by_tile.clear()
-	stats = {"created":0, "short_or_turn":0, "ambiguous":0, "stage_height":0, "crossed_outline":0, "multirow_arms":0}
+	stats = {"created":0, "short_or_turn":0, "ambiguous":0, "stage_height":0, "crossed_outline":0, "multirow_arms":0, "turnarounds":0, "turnarounds_rejected":0}
 	var checked := {}
+	var turnaround_candidates: Array[Dictionary] = []
 	for rows: Array in rows_by_tile.values():
 		for row: Array in rows:
 			for start: bool in [true,false]:
@@ -55,6 +57,39 @@ func build(rows_by_tile: Dictionary, topo: RefCounted, height: Callable, pilot_p
 					_bake(center,level,port.legs)
 				elif port.degree >= 3:
 					stats.ambiguous += 1
+				elif port.degree == 1 and port.kind == "end":
+					var item := Turnaround.spec(row,center,level)
+					if not item.is_empty():
+						turnaround_candidates.append({"data":item,"arm":port.legs[0]})
+	# Let genuine nearby intersections claim their mouths first.
+	for candidate: Dictionary in turnaround_candidates:
+		if _bake_turnaround(candidate.data,candidate.arm):
+			stats.turnarounds += 1
+		else:
+			stats.turnarounds_rejected += 1
+
+
+func _bake_turnaround(data: Array, arm: Dictionary) -> bool:
+	var mouth := _walk_to_mouth(arm,float(data[1]),1.35)
+	if mouth.is_empty():
+		return false
+	# Never undo an intersection's cut, even when two sites are close.
+	for cut: Array in mouth.cuts:
+		if (endpoints.get(cut[0],{}) as Dictionary).has(cut[1]):
+			return false
+	var patch := Turnaround.patch(data,arm,mouth,_height)
+	if patch.is_empty():
+		return false
+	(by_tile.get_or_add(arm.tile,[]) as Array).append(patch)
+	for cut: Array in mouth.cuts:
+		var changes: Dictionary = endpoints.get_or_add(cut[0],{})
+		changes[cut[1]] = {"t":cut[2]}
+	var last: Array = mouth.cuts[-1]
+	var opening: Dictionary = endpoints[last[0]][last[1]]
+	opening.corners = {1:true,-1:true}
+	opening.mouth_left = mouth.hi if last[1] else mouth.lo
+	opening.mouth_right = mouth.lo if last[1] else mouth.hi
+	return true
 
 func _bake(center: Vector2, level: float, legs: Array, refine_curves: bool = true) -> void:
 	var arms := legs.duplicate()
