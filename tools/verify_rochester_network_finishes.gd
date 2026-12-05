@@ -49,12 +49,42 @@ func _initialize() -> void:
 	for i in [0,12,24]:
 		secs.append({"left":Vector3(i,10,4.2),"right":Vector3(i,10,-4.2),"width":4.2,"station":100.0+i})
 	var batch := await Walk.bake([{"row":small,"sections":secs,"opening_a":true}],Vector2.ZERO)
-	check(not batch.is_empty() and batch.strips==4 and batch.walk.get_surface_count()==1,"sidewalks batched per tile with a junction clearance")
+	check(not batch.is_empty() and batch.strips==6 and batch.walk.get_surface_count()==1,"sidewalk and taper segments batched per tile with a junction clearance")
 	var vertices:PackedVector3Array = batch.walk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var hit := false
 	for v in vertices:
 		hit = hit or v.x<7.34
 	check(not hit and batch.walk.get_aabb().size.z>12.0,"actual footway geometry trims to intersection margin and flanks the road")
+	var first := 100.0
+	var first_height := -INF
+	for v in vertices:
+		first=minf(first,v.x)
+	for v in vertices:
+		if absf(v.x-first)<0.001:
+			first_height=maxf(first_height,v.y)
+	check(absf(first_height-10.0)<0.001 and batch.walk.get_aabb().end.y>10.15,
+		"unresolved corner sidewalk closes at pavement height instead of an exposed 145 mm end")
+	var frames:Array=[]
+	for i in [248,256,264]:
+		var base:=Vector3(i,10.0+(i-248)*.018,6.0)
+		frames.append({"left":base+Vector3(0,0,4.2),"right":base-Vector3(0,0,4.2),"width":4.2,"station":float(i)})
+	var left_row:Array=[248,6,256,6,0,0,4.2,"Main Street","","123"]
+	var right_row:Array=[256,6,264,6,0,0,4.2,"Main Street","","123"]
+	var left_walk:Dictionary=await Walk.bake([{"row":left_row,"sections":frames.slice(0,2)}],Vector2.ZERO)
+	var right_walk:Dictionary=await Walk.bake([{"row":right_row,"sections":frames.slice(1,3)}],Vector2(256,0))
+	var joint_size:=0
+	var joint_matches:=0
+	var left_positions:PackedVector3Array=left_walk.walk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var right_positions:PackedVector3Array=right_walk.walk.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for v:Vector3 in left_positions:
+		if absf(v.x-256.0)>0.001:
+			continue
+		joint_size+=1
+		for w:Vector3 in right_positions:
+			if v.distance_to(w+Vector3(256,0,0))<0.001:
+				joint_matches+=1
+				break
+	check(joint_size==4 and joint_matches==4,"streamed sidewalk weld: both sides retain all four world vertices across a 256 m tile boundary")
 	var pck := FileAccess.get_file_as_bytes("res://ff27/data/rochester/rochester.gis.gz").decompress_dynamic(15*1024*1024,FileAccess.COMPRESSION_GZIP)
 	var data:Dictionary=JSON.parse_string(pck.get_string_from_utf8())
 	var t:=Time.get_ticks_msec()

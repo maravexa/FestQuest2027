@@ -85,3 +85,38 @@ matched all 5,783 IDs. The game never queries New York State while running.
   source rows; 3,302/4,174 local source rows (the remaining 872 are one-way
   single-lane); 0/3,439 excluded rows painted. These are split mesh source rows,
   not a count of separately named streets. No extra mesh or collision instances.
+
+## Sidewalk grade joins and detectable warnings
+
+A sidewalk with a matching road-edge ribbon now owns the street-to-terrain
+join. At grade, fill starts at the outer concrete edge instead of drawing a
+second apron from the asphalt under the concrete. Closed or ambiguous corner
+approaches taper curb height and width to the pavement over the last 1.3 m;
+ordinary joined ends keep their shared section. Where there is no sidewalk
+section, the existing asphalt bank remains. Grade-separated spans never get
+an at-grade earthwork skirt.
+
+The starting West Main/Fitzhugh junction and admitted marked signal crossings
+use the same 1.40 × 0.61 m red-orange detectable-warning profile and material.
+Sidewalk collision lowers to an 18 mm lip; the tactile material follows the
+concrete 3 mm above it and carries no second collider. The 60 mm dot pitch
+loses contrast as it approaches a pixel, avoiding a separate drawn mesh per
+dome. Each loaded tile needs at most one additional mesh for network pads, with
+the same streetlight shading as road paint.
+
+The [City's S608-29 construction detail](https://www.cityofrochester.gov/departments/department-environmental-services-des/public-works-construction-details)
+and the [NYSDOT sidewalk and curb ramp sheets](https://www.dot.ny.gov/main/business-center/engineering/cadd-info/drawings/standard-sheets-us/608)
+are visual references, not a surveyed inventory or an accessibility
+compliance claim. Where compiled crossing geometry or a compatible walk is
+missing, no pad is invented. This corrects the duplicate street-edge apron;
+it does not claim to straighten every legacy road seam, building overlap,
+or unusual intersection.
+
+`verify_rochester_network_finishes.gd` tests zero height at tapered ends and
+all four matching vertices at a synthetic 256 m tile seam.
+`verify_festquest_rochester_streetscape.tscn` loads the game as a player and
+raycasts 40 sidewalk points, including the ramp lips.
+`verify_rochester_curb_ramps.tscn` visits the arrival crossing and a second
+streamed signal crossing, raycasts every rendered pad triangle onto its
+physical sidewalk, and writes native reference photos to
+`FQ_CONTRACT_USER_ROOT` when run against a real renderer.

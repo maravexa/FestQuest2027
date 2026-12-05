@@ -66,9 +66,14 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 						bank_only=true
 					continue
 				var cuts:Array[float]=[lo,hi]
-				for pos:float in [inset_a+CLOSED_WALK_TAPER_M,length-inset_b-CLOSED_WALK_TAPER_M]:
-					if pos>lo and pos<hi:
-						cuts.append(pos)
+				if inset_a>0.0:
+					var taper_end:=inset_a+CLOSED_WALK_TAPER_M
+					if taper_end>lo and taper_end<hi:
+						cuts.append(taper_end)
+				if inset_b>0.0:
+					var taper_start:=length-inset_b-CLOSED_WALK_TAPER_M
+					if taper_start>lo and taper_start<hi:
+						cuts.append(taper_start)
 				for ramp:Vector2 in ranges:
 					for pos:float in Ramps.split(lo,hi,ramp):
 						if not cuts.has(pos):
