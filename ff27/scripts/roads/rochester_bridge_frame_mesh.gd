@@ -71,8 +71,10 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 			if foot.size()>3 and Vector2(foot[3])!=Vector2.ZERO:heavy_feet+=1
 	if wings.size()>1:
 		_retaining_wing(visual,physical,shift,wings)
+	var special:Array=plan.get("special_members",[])
+	for member:Array in special:_member(visual,physical if member[5] else null,member,shift)
 	var batch:=ArrayMesh.new()
-	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1:
+	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1 or not special.is_empty():
 		visual.set_material(m)
 		visual.index()
 		visual.commit(batch)
@@ -88,11 +90,11 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	# Below-grade details have no new shadow pass or draw-per-pier.
 	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mesh)
-	if not plan.supports.is_empty() or barrier_length>0.0 or wings.size()>1:
+	if not plan.supports.is_empty() or barrier_length>0.0 or wings.size()>1 or not special.is_empty():
 		var body:=StaticBody3D.new()
 		body.name="RochesterProceduralBridgeSupports"
 		body.add_to_group("rochester_structure_support")
-		if not plan.supports.is_empty() or wings.size()>1:
+		if not plan.supports.is_empty() or wings.size()>1 or not special.is_empty():
 			_add_collision(body,physical,"GroundedSupports")
 		if barrier_length>0.0:
 			if barrier_length-steel_length>.0001:
@@ -101,9 +103,25 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 				_add_collision(body,steel_collision,"SteelDeckEdgeRails")
 			body.add_to_group("rochester_bridge_edge_barrier")
 		root.add_child(body)
-	return {"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
+	return {"special_members":special.size(),"special_ids":plan.get("special_ids",{}),"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
 
+
+## Closed oriented rectangular members, merged with the tile batch: no
+## individual nodes or physics bodies for each truss diagonal or arch rib.
+static func _member(st:SurfaceTool,col:SurfaceTool,r:Array,shift:Vector3)->void:
+	var a:Vector3=r[0]-shift;var b:Vector3=r[1]-shift;var d:=a.direction_to(b)
+	var w:=d.cross(Vector3.UP)
+	if w.length_squared()<.0001:w=Vector3.RIGHT
+	w=w.normalized()
+	var up:=w.cross(d).normalized()
+	var right:Vector3=w*float(r[2])*.5;var high:Vector3=up*float(r[3])*.5;var color:Color=r[4]
+	var v:=[right+high,-right+high,-right-high,right-high]
+	for i in 4:
+		var j:=(i+1)%4
+		_quad(st,col,a+v[i],a+v[j],b+v[j],b+v[i],(Vector3(v[i])+Vector3(v[j])).normalized(),color)
+	_quad(st,col,a+v[0],a+v[1],a+v[2],a+v[3],-d,color)
+	_quad(st,col,b+v[0],b+v[1],b+v[2],b+v[3],d,color)
 
 static func _add_collision(body:StaticBody3D,mesh:SurfaceTool,id:String)->void:
 	var shape:=CollisionShape3D.new()

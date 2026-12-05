@@ -28,6 +28,16 @@ func _exercise()->void:
 		while (not map.ready_for_motion(player.global_position) or tiles.keys().any(func(c):return not map._loaded.has(c))) and Time.get_ticks_msec()<deadline:
 			await tree.process_frame
 		for j in 4:await tree.physics_frame
+		var members:=0
+		for tile:Vector2i in map._loaded:
+			var cell:Node3D=map._loaded[tile]
+			var stats:Dictionary=cell.get_meta("bridge_framing",{})
+			if stats.get("special_ids",{}).has(group[0]):
+				members+=int(stats.special_members)
+				_check("batched visual and solid bridge shell "+str(group[0]),
+					cell.has_node("RochesterProceduralBridgeFraming") and cell.has_node("RochesterProceduralBridgeSupports/GroundedSupports"))
+		print("FQ_SPECIAL_FRAME ",group[0]," members=",members)
+		_check("nonempty special family "+str(group[0]),members>=25)
 		var good:=0;var err:=0.
 		for pos:Vector3 in checks:
 			var q:=PhysicsRayQueryParameters3D.create(pos+Vector3.UP*.6,pos-Vector3.UP*.6,1,[player.get_rid()])
