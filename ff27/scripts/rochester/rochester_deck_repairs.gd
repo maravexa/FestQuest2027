@@ -17,6 +17,8 @@ var _spans: Dictionary = {}
 var _paths: Dictionary = {}
 var _survey_rows := {}
 var _survey_ids := {}
+var _ground_rows := {}
+var _ground_ids := {}
 var _structures := DeckStructures.new()
 
 
@@ -28,6 +30,8 @@ func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PA
 	_paths.clear()
 	_survey_rows.clear()
 	_survey_ids.clear()
+	_ground_rows.clear()
+	_ground_ids.clear()
 	var wanted := {}
 	for profile: Array in profiles:
 		for edge: Array in profile[4]:
@@ -108,22 +112,8 @@ func _publish(built: Dictionary) -> void:
 		var payload := [a,b,g0,g1,float(edge[7]),float(edge[8]),built.knots]
 		match_rows[_key(a,b,g0,g1,route)]=true
 		match_rows[_key(b,a,g1,g0,route)]=true
-		var bands:Array=Records.MEASURED_DECK_BANDS.get(label,[])
-		if not bands.is_empty():
-			var clips:Array=[]
-			var s0:float=edge[7]
-			var s1:float=edge[8]
-			for band:Array in bands:
-				var start:float=maxf(s0,band[0])
-				var end:float=minf(s1,band[1])
-				if end>start+.01:
-					clips.append(Vector2((start-s0)/(s1-s0),(end-s0)/(s1-s0)))
-			if not clips.is_empty():
-				_survey_ids[str(edge[6])]=true
-				_survey_rows[_key(a,b,g0,g1,route)]=clips
-				var rev:Array=[]
-				for clip:Vector2 in clips:rev.append(Vector2(1.0-clip.y,1.0-clip.x))
-				_survey_rows[_key(b,a,g1,g0,route)]=rev
+		_clip_bands(Records.MEASURED_DECK_BANDS.get(label,[]),edge,route,_survey_rows,_survey_ids)
+		_clip_bands(Records.MEASURED_GROUND_BANDS.get(label,[]),edge,route,_ground_rows,_ground_ids)
 		var lo := _cell(a.min(b)-Vector2.ONE*MATCH_M)
 		var hi := _cell(a.max(b)+Vector2.ONE*MATCH_M)
 		for x in range(lo.x,hi.x+1):
@@ -132,6 +122,28 @@ func _publish(built: Dictionary) -> void:
 	_paths[label]=built
 	active[label]={"route":route,"length_m":built.length_m,"max_grade":built.max_grade}
 
+
+
+func _clip_bands(bands:Array,edge:Array,route:String,rows:Dictionary,ids:Dictionary)->void:
+	if bands.is_empty():return
+	var a:=Vector2(edge[0],edge[1]); var b:=Vector2(edge[2],edge[3])
+	var s0:float=edge[7]; var s1:float=edge[8]
+	var clips:Array=[]; var rev:Array=[]
+	for band:Array in bands:
+		var start:float=maxf(s0,band[0]); var end:float=minf(s1,band[1])
+		if end<=start+.01:continue
+		var clip:=Vector2((start-s0)/(s1-s0),(end-s0)/(s1-s0))
+		clips.append(clip)
+		rev.append(Vector2(1.0-clip.y,1.0-clip.x))
+	if clips.is_empty():return
+	ids[str(edge[6])]=true
+	rows[_key(a,b,edge[4],edge[5],route)]=clips
+	rows[_key(b,a,edge[5],edge[4],route)]=rev
+
+
+func surveyed_ground_bands(row:Array)->Array:
+	if row.size()<10 or not _ground_ids.has(str(row[9])):return []
+	return _ground_rows.get(_key(Vector2(row[0],row[1]),Vector2(row[2],row[3]),row[4],row[5],row[7]),[])
 
 
 ## Returns a small immutable list only when an exact *active* survey row

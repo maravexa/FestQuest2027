@@ -108,6 +108,40 @@ for _label, _course in SURVEYED.items():
     SPECS.append((_label, _course["route"], _course["limit"], [(tuple(p), None) for p in _ends]))
 
 
+# Field Street / NY-31: bare-earth 3DEP omits the diagonally flared bridge
+# landing where the state centerline has 0 relative tier. Class-17 deck or
+# class-2 pavement medians (NY_FEMAR2_Central_3_2018) anchor the exact ports.
+# All incident arms at moved ports participate in the atomic monroefield group.
+FIELD_COURSES=[
+    ("ny31","S-31",[
+        (2053.4,1173.03,0,None),(2097.46,1209.08,0,156.36),(2107.39,1217.17,0,156.54),
+        (2118.11,1225.95,0,156.60),(2133.84,1238.33,1,156.61),(2152.55,1252.02,1,156.40),
+        (2160.09,1258.37,0,156.26),(2168.26,1265.18,0,156.04),(2174.37,1270.37,0,155.83),
+        (2185.55,1279.83,0,None)]),
+    ("field","Field Street",[
+        (2160.09,1258.37,0,156.26),(2154.87,1271.66,0,155.94),(2149.31,1277.71,0,155.66),
+        (2142.46,1280.84,0,155.54),(2127.18,1282.81,0,155.48),(2097.01,1284.32,0,155.76),
+        (2090.72,1287.58,0,155.81),(2086.27,1297.44,0,None)]),
+    ("wbentry","Monroe Avenue to Interstate 490",[
+        (2048.58,1234.14,0,None),(2092.13,1229.04,0,156.07),(2118.11,1225.95,0,156.60)]),
+    ("wbexit","Exit 18 Interstate 490 Westbound to Monroe Avenue",[
+        (2118.11,1225.95,0,156.60),(2236.55,1212.71,0,None)]),
+    ("ebentry","Monroe Avenue to Interstate 490 Eastbound",[
+        (2174.37,1270.37,0,155.83),(2192.06,1264.14,0,155.32),(2200.67,1262.29,0,155.00),
+        (2304.0,1250.02,0,None)]),
+    ("ebexit","Exit 18 Interstate 490 Eastbound to Monroe Avenue",[
+        (2086.27,1297.44,0,None),(2110.42,1300.97,0,155.96),(2130.88,1299.93,0,156.00),
+        (2146.81,1295.42,0,155.93),(2157.69,1288.53,0,155.82),(2165.52,1280.0,0,155.73),
+        (2174.37,1270.37,0,155.83)])]
+FIELD_OBSERVATIONS=json.loads((SURVEY_INPUT.parent/"rochester-monroe-field-lidar.json").read_text())["profiles"]
+for label,route,controls in FIELD_COURSES:
+    samples={(s[1],s[2]):s[5] for s in FIELD_OBSERVATIONS["monroefield_"+label]}
+    for x,z,tier,y in controls:
+        if y is not None and samples.get((x,z))!=y:
+            raise ValueError(f"unsurveyed Field Street control: {label} {(x,z)}")
+    SPECS.append(("monroefield_"+label,route,.065,[(tuple(p[:3]),p[3]) for p in controls]))
+
+
 def measured_knots(label, nodes, controls, spans):
     """Pavement observations only: retain exact existing branch/abutment ties."""
     doc = SURVEYED[label]
@@ -141,6 +175,18 @@ def measured_deck_bands(course):
         else:
             bands.append([first,last])
     return [[round(a,3),round(b,3)] for a,b in bands if b-a>.05]
+
+
+def classified_bands(obs, classification):
+    # Use the actual consecutive samples, never extend either end or join a
+    # data gap. Rows are ~4.8 m apart; ROI/rejected classes break a series.
+    bands=[]
+    for pair in zip(obs,obs[1:]):
+        a,b=pair
+        if a[3]!=classification or b[3]!=classification or b[0]-a[0]>6: continue
+        if bands and abs(a[0]-bands[-1][1])<.02: bands[-1][1]=b[0]
+        else: bands.append([a[0],b[0]])
+    return bands
 
 
 def compile_paths(rows, specs=None):
@@ -214,6 +260,13 @@ def main():
     parts.extend(["]", "", "const MEASURED_DECK_BANDS := {"])
     for label,doc in SURVEYED.items():
         parts.append("\t"+json.dumps(label)+":"+json.dumps(measured_deck_bands(doc),separators=(",",":"))+",")
+    for label,obs in FIELD_OBSERVATIONS.items():
+        bands=classified_bands(obs,17)
+        if bands: parts.append("\t"+json.dumps(label)+":"+json.dumps(bands,separators=(",",":"))+",")
+    parts.extend(["}", "", "const MEASURED_GROUND_BANDS := {"])
+    for label,obs in FIELD_OBSERVATIONS.items():
+        bands=classified_bands(obs,2)
+        if bands: parts.append("\t"+json.dumps(label)+":"+json.dumps(bands,separators=(",",":"))+",")
     parts.extend(["}", ""])
     source="\n".join(parts)
     if args.check:

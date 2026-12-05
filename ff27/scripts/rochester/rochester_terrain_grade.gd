@@ -149,7 +149,8 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			# Resolve route identity once when reading the GIS, not per projection.
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
 				not _protected_route(route),route=="I-490" or fitted or ordinary,
-				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b),monroe]
+				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b),monroe,
+				alignment.repairs.surveyed_ground_bands(row) if alignment!=null else []]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -252,6 +253,13 @@ func sample(p: Vector2) -> float:
 			continue
 		var deck: float
 		var fit_delta := 0.0
+		var ground_seat:=false
+		if not (hint[16] as Array).is_empty():
+			var station:float=(closest-Vector2(hint[0])).dot(Vector2(hint[1])-Vector2(hint[0]))*float(hint[14])
+			for band:Vector2 in hint[16]:
+				if station>=band.x and station<=band.y:
+					ground_seat=true
+					break
 		var curve:PackedInt32Array=hint[13]
 		if _use_rochester_reference and not hint[12] and (not hint[7] or not curve.is_empty()):
 			var raw := source if distance_squared==0.0 else float(_elevation.call(closest.x,closest.y))
@@ -265,10 +273,13 @@ func sample(p: Vector2) -> float:
 				var b: Vector2=hint[1]
 				level=lerpf(hint[10],hint[11],clampf(a.distance_to(closest)/a.distance_to(b),0.0,1.0))
 			deck=float(_deck_height.call(closest,level,hint[3]))
-			if deck-float(_elevation.call(closest.x,closest.y))>0.60:
+			var rise:=deck-float(_elevation.call(closest.x,closest.y))
+			if ground_seat:
+				fit_delta=rise # surveyed class-2 support; never fill class-17 bridge returns
+			elif rise>0.60:
 				continue
 		var extent := 1.0-smoothstep(width+SHOULDER_FULL,width+SHOULDER_FEATHER,distance)
-		var clearance := FITTED_ROAD_CLEARANCE if hint[12] else ROAD_CLEARANCE
+		var clearance := FITTED_ROAD_CLEARANCE if hint[12] and not ground_seat else ROAD_CLEARANCE
 		if hint[15]:
 			# Bank toes meet the pavement seat, then rise over a shorter cut
 			# shoulder. Do not flatten 8 m of the hillside past the edge.
