@@ -270,12 +270,12 @@ static func dem_height(samples: PackedByteArray, north: RefCounted, x: float, z:
 
 static func imported_height(samples: PackedByteArray, north: RefCounted, terrain: RefCounted,
 		p: Vector2, level: float, route: String) -> float:
-	var surface: float = north.elevation_at(p.x,p.y,true) if north.complete and p.y < -DZ else dem_height(samples,north,p.x,p.y)
+	var surface: float = north.imported_road_surface(p,route) if north.complete and p.y < -DZ else dem_height(samples,north,p.x,p.y)
 	var h := surface + 0.25 - float(terrain.cut_at(p,level,route))
 	if route == "I-490" and p.x > 110 and p.x < 470 and p.y > 70 and p.y < 400:
 		# Authored bridge-deck approximation through the river, not survey.
 		h = lerpf(h,maxf(h,155.0),smoothstep(110.0,180.0,p.x)*(1.0-smoothstep(405.0,470.0,p.x)))
-	return h + clampf(level,0.0,3.0)*4.0
+	return h + clampf(north.imported_deck_level(p,level,route) if north.complete else level,0.0,3.0)*4.0
 
 ## The imported city uses baked clearance. Only changed Core arms and their
 ## owned intersection need any triangle processing at startup.

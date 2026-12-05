@@ -50,8 +50,20 @@ func _ready() -> void:
 	_check(overview.size()==128 and overview.any(func(f): return f.id=="far"),
 		"city-scale view reserves room for outlying findings under marker cap")
 
-	var data := LoadData.new().prepare(true,null,0,[])
+	var density_text := OS.get_environment("FQ_ROAD_AUDIT_DENSITY")
+	var density := 0
+	if not density_text.is_empty():
+		if not density_text in ["0","1","2"]:
+			push_error("FQ_ROAD_AUDIT_DENSITY must be 0, 1, or 2")
+			get_tree().quit(2)
+			return
+		density = int(density_text)
+	var data := LoadData.new().prepare(true,null,density,[])
 	_check(data.error.is_empty(),"Rochester source and production sections load")
+	_verify_parkway_underpass(data)
+	if OS.get_environment("FQ_ROAD_GROUND_PASSAGES_ONLY")=="1":
+		get_tree().quit(0 if failed==0 else 1)
+		return
 	var city_rows: Array = data.roads.get("-1,-2",[])
 	var verified := 0
 	for road: Array in city_rows.slice(0,28):
@@ -69,7 +81,10 @@ func _ready() -> void:
 		"bounded network fit present; cannot change a separately graded bridge")
 	var result: Dictionary = data.audit_road_geometry()
 	print("FQ_ROAD_DOT ",JSON.stringify({"total":result.count,"by_code":result.by_code,
-		"ms":result.scan_ms,"rows":result.rows_checked,"excluded":result.rows_excluded,"unsampled":result.rows_unmeasurable}))
+		"ms":result.scan_ms,"rows":result.rows_checked,"excluded":result.rows_excluded,
+		"unsampled":result.rows_unmeasurable,"terrain_density":density}))
+	_check(int(result.by_code.get("terrain_intrusion",0))==0,
+		"selected terrain density keeps the complete paved envelope clear")
 	_check(result.rows_checked>10000 and result.count>100 and result.by_code.has("grade") and result.by_code.has("curve_radius"),
 		"full map scan finds real Rochester slopes and bends")
 	var output:=OS.get_environment("FQ_ROAD_ISSUES_JSON")
@@ -106,6 +121,62 @@ func _ready() -> void:
 	for f: Dictionary in west.slice(0,3):
 		print("FQ_DOT_EXAMPLE ",f.road," @ ",f.position," ",f.detail)
 	get_tree().quit(0 if failed==0 else 1)
+
+
+## The parkway is the road *under* the railroad, unlike the actual upper
+## bridge repairs that flow through the separately graded deck layer.
+func _verify_parkway_underpass(data:RefCounted)->void:
+	var water:RefCounted=data.waterfront
+	var site:=Vector2(-1925.84,-11977.46)
+	_check(water.imported_deck_level(site,1.0,"P-947A")==0.0
+		and water.imported_deck_level(site,1.0,"C-132")==1.0
+		and water.imported_deck_level(Vector2(-2358.5,-12168.81),1.0,"P-947A")==1.0
+		and water.imported_deck_level(Vector2(-2402.0,-11339.29),1.0,"C-132")==0.0
+		and water.imported_deck_level(Vector2(-2402.0,-11339.29),1.0,"Fawn Hill Road")==1.0,
+		"surveyed lower parkway suppresses false level height only at the bound crossing")
+	var watched:Dictionary={"437607409":true,"437607558":true,"441651300":true,"441651298":true}
+	var found:Dictionary={}
+	var peak:=0.0
+	var probes:=0
+	var peak_point:=Vector2.ZERO
+	for key:String in ["-8,-47","-8,-46","-7,-47","-7,-46"]:
+		for row:Array in data.roads.get(key,[]):
+			if not watched.has(str(row[9])):
+				continue
+			var frames:Array=data._sample_sections(row,{},false)
+			if frames.size()<2:
+				continue
+			found[str(row[9])]=true
+			for i:int in range(1,frames.size()):
+				var a:Vector3=frames[i-1].mid
+				var b:Vector3=frames[i].mid
+				var run:=Vector2(a.x-b.x,a.z-b.z).length()
+				if run>=1.0:
+					var percent:=100.0*absf(a.y-b.y)/run
+					if percent>peak:
+						peak=percent
+						peak_point=Vector2((a.x+b.x)*0.5,(a.z+b.z)*0.5)
+					probes+=1
+	print("FQ_PARKWAY_LOWER road_ids=",found.size()," checked_intervals=",probes," max_grade_pct=",peak," peak_xz=",peak_point)
+	_check(found.size()==watched.size() and probes>=20 and peak<4.0,
+		"both parkway carriageways have gradual final pavement beneath railroad")
+	var local_rows:=0
+	var local_peak:=0.0
+	for row:Array in data.roads.get("-10,-45",[]):
+		if str(row[9]) not in ["437607911","437607917"]:
+			continue
+		var frames:Array=data._sample_sections(row,{},false)
+		if frames.size()<2:
+			continue
+		local_rows+=1
+		for i:int in range(1,frames.size()):
+			var a:Vector3=frames[i-1].mid
+			var b:Vector3=frames[i].mid
+			var run:=Vector2(a.x-b.x,a.z-b.z).length()
+			if run>=1.0:
+				local_peak=maxf(local_peak,100.0*absf(a.y-b.y)/run)
+	print("FQ_FAWN_HILL road_rows=",local_rows," max_grade_pct=",local_peak)
+	_check(local_rows==2 and local_peak<4.0,"Fawn Hill approach cannot inherit a false four-metre road rise")
 
 
 func _f(x:float,y:float,z:float,bank_y:float=0.0) -> Dictionary:

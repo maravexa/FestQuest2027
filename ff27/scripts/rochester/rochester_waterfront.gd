@@ -13,6 +13,21 @@ const MAX_BYTES := 18*1024*1024
 var complete := false
 var heights: PackedByteArray
 var _road_heights: PackedByteArray
+# NYSDOT BIN 7036000 carries the railroad over this stretch of Lake Ontario
+# State Parkway. Both Parkway carriageways run on the surveyed ground below.
+# Fractional road levels here identify topology, not a four-metre road ramp.
+const GROUND_PASSAGES := {
+	"P-947A":{"bounds":Rect2(-1965.0,-11984.0,215.0,216.0),"rows":{
+		"437607409":Vector2(-1963.99,-11980.01),"437607558":Vector2(-1937.21,-11958.37),
+		"441651300":Vector2(-1927.23,-11978.51),"441651298":Vector2(-1924.46,-11976.42),
+	}},
+	# Immediately north of Fawn Hill Road the isolated raised node would
+	# make a four-metre spike on level ground with no road running below it.
+	"C-132":{"bounds":Rect2(-2404.0,-11346.1,4.0,12.0),"rows":{
+		"437607911":Vector2(-2402.0,-11339.29),"437607917":Vector2(-2401.98,-11334.84),
+	}},
+}
+var _ground_passages := {}
 var water: Array[PackedVector2Array] = []
 # Generalized blueprints laid along the official river/lake outlines (metres).
 # West-pier bends align with the charted edge; pier/terminal art is illustrative.
@@ -61,16 +76,54 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 			_lower_river.append(poly)
 	if _lake.is_empty():
 		return false
+	# Disarm a local vertical interpretation when a source revision has
+	# moved either passage or changed the route identities.
+	var matched_ground_passages := {}
 	for key: String in data.roads:
+		for row: Array in data.roads[key]:
+			if row.size()<10 or not GROUND_PASSAGES.has(row[7]):
+				continue
+			var expected:Vector2=GROUND_PASSAGES[row[7]].rows.get(str(row[9]),Vector2.INF)
+			if Vector2(row[0],row[1]).distance_squared_to(expected)<0.0004:
+				var hits:Dictionary=matched_ground_passages.get_or_add(row[7],{})
+				hits[str(row[9])]=true
 		if not roads.has(key):
 			roads[key] = data.roads[key]
 		else:
 			roads[key].append_array(data.roads[key])
 	heights=new_heights
 	_road_heights=road_heights
+	_ground_passages.clear()
+	for route:String in matched_ground_passages:
+		var spec:Dictionary=GROUND_PASSAGES[route]
+		if matched_ground_passages[route].size()==spec.rows.size():
+			_ground_passages[route]=spec.bounds
 	spot=PORT
 	complete=true
 	return true
+
+
+## Return only the vertical input; preserve the original GIS value for
+## routing, layering and junction matching.
+func imported_deck_level(point:Vector2, level:float, route:String)->float:
+	if _ground_passages.has(route) and Rect2(_ground_passages[route]).has_point(point):
+		return 0.0
+	return level
+
+
+## Regularize the 16 m roadway raster longitudinally at this lower
+## passage only. The original ground/terrain raster stays unchanged.
+func imported_road_surface(point:Vector2,route:String)->float:
+	var h:=elevation_at(point.x,point.y,true)
+	if route!="P-947A" or not _ground_passages.has(route) or not Rect2(_ground_passages[route]).has_point(point):
+		return h
+	# Approximate local travel tangent from the packed lane pairs. Fade to
+	# the original ground-following road outside the verified corridor.
+	var along:=Vector2(0.77,0.64)*28.0
+	var w:=smoothstep(-1965.0,-1939.0,point.x)*(1.0-smoothstep(-1759.0,-1750.0,point.x))
+	var pooled:=(elevation_at(point.x-along.x,point.y-along.y,true)*2.0+h
+		+elevation_at(point.x+along.x,point.y+along.y,true)*2.0)*0.2
+	return lerpf(h,pooled,w)
 
 
 func elevation_at(x: float, z: float, road_deck: bool = false) -> float:
