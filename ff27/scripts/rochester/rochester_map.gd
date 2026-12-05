@@ -257,7 +257,11 @@ func _initialize_map() -> void:
 	_speed_policy = _boot_data.speed_policy
 	_building_coverage = _boot_data.building_coverage
 	if _pace_initial_load:
-		if RenderingServer.get_current_rendering_method()=="gl_compatibility" and DisplayServer.get_name()!="headless":
+		var renderer:=RenderingServer.get_current_rendering_method()
+		# First tile draw compiles many unrelated material variants together
+		# on Forward+ High, even though installing its colliders is cheap.
+		var stagger_high_forward:=renderer=="forward_plus" and VideoSettings.rochester_rendering()==2
+		if (renderer=="gl_compatibility" or stagger_high_forward) and DisplayServer.get_name()!="headless":
 			_boot_visuals = BootVisuals.new()
 		initial_spawn_known.emit()
 
@@ -1081,7 +1085,12 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		return -INF if (_airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
+	var t_before_attach := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
+	if sample_perf:
+		print("FQ_ROCHESTER_TILE_PUBLISH ",tile," ",_initial_phase,
+			" group_count=",visual_batches.size()," stage_cpu_ms=",(t_before_attach-t4)*.001,
+			" node_attach_cpu_ms=",(Time.get_ticks_usec()-t_before_attach)*.001)
 	if not visual_batches.is_empty():
 		await _boot_visuals.present(visual_batches,get_tree(),root)
 		if not is_instance_valid(root) or not root.is_inside_tree():

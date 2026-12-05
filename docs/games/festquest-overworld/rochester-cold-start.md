@@ -85,3 +85,38 @@ start. Separate tile CPU build, install and render measurements before
 changing content budgets or moving all the cost to the first interactive
 frame. See [Godot's pipeline counters](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html)
 for what the counters do and do not prove.
+
+### First-tile Forward+ High rendering
+
+A matched 1080p native comparison used the final roadside source at
+`84a3871a`, fresh caches in each run, and the same High video settings.
+CPU measurements time around the synchronous node publication (which
+includes registering existing collision); frame gaps and pipeline monitor
+deltas capture the following draw. They do not distinguish individual GPU
+shaders or measure GPU time.
+
+| Metric | Same-frame publication | Material families across veil frames |
+|---|---:|---:|
+| Synchronous first tile node/collision publication | 1.40 ms | 1.52 ms |
+| Worst first spawn-tile frame | 10,460 ms | 2,443 ms |
+| Demand-draw pipelines on that frame | 26 | 2 |
+| Worst loading frame anywhere | 10,460 ms | 5,714 ms |
+| Fully restored player controls | 51.46 s | 51.14 s |
+| Worst frame in first five seconds after reveal | 286 ms | 278 ms |
+
+The staged run rendered all first tile material families before clearing the
+veil. Both sides reached the same nine real spawn colliders and both rides;
+2× MSAA, SSAO, SSIL and AgX stayed enabled. Both logged zero demand-draw
+compilations in the first five seconds of play and exited normally afterward.
+This reduces freeze length, not overall load time. The remaining longest
+gap was the pre-map shell, outside the first-tile change. No change to
+default Compatibility, graphics preferences, or saves is needed.
+
+For focused reruns set `FQ_ROCHESTER_TILE_TIMES=1`,
+`FQ_LOADING_TRACE=1` and `FQ_LOADING_POST_SECONDS=5` through the isolated
+`--cold-release` runner. Record process exit as well as the frame metrics.
+
+A separate native test exercised the normal Forward+ High branch (no
+experimental switch) and immediate exit. It passed the same input guard,
+render settings and physical spawn checks, the 9 s maximum-gap budget,
+and exited normally.

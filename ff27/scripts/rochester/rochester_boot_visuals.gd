@@ -1,5 +1,5 @@
 ## On first Rochester entry, present initial tile material families on
-## separate frames under the opaque veil. GL compiles at first visible draw;
+## separate frames under the opaque veil. Renderers can compile on first draw;
 ## adding a cold tile's asphalt, ground, windows, foliage and marks together
 ## otherwise makes one large driver stall even with a budgeted CPU builder.
 extends RefCounted
@@ -63,7 +63,7 @@ func _mat_key(material: Material) -> String:
 		return str(material.shader.get_instance_id())
 	if material is BaseMaterial3D:
 		# Per-instance pigment isn't a shader variant. Keep separate the
-		# surface features that do change the Compatibility shader program.
+		# material features that can change first-draw shader specialization.
 		return "%d:%d:%d:%d:%d:%d:%d" % [
 			material.shading_mode,material.transparency,material.cull_mode,
 			int(material.vertex_color_use_as_albedo),int(material.normal_enabled),

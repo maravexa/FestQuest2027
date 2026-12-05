@@ -61,6 +61,9 @@ func _exercise() -> void:
 		return
 	_check_origin_and_colliders()
 	if OS.get_environment("FQ_LOADING_COLD_ONLY")=="1":
+		var sample_seconds:=clampf(float(OS.get_environment("FQ_LOADING_POST_SECONDS")),0.0,12.0)
+		if sample_seconds>0.0:
+			await _observe_first_play(sample_seconds)
 		tree.quit(0 if _failures==0 else 1)
 		return
 
@@ -108,6 +111,28 @@ func _exercise() -> void:
 		return
 	_check("Festival Continue restores the live Festival", MapContext.instance.player.is_input_enabled())
 	tree.quit(0 if _failures==0 else 1)
+
+
+## Verify that staggering behind the veil did not merely push the expensive
+## first view into the opening playable frames.
+func _observe_first_play(seconds: float) -> void:
+	var start:=Time.get_ticks_usec()
+	var until:=start+roundi(seconds*1000000.0)
+	var last:=start
+	var gaps: Array[float]=[]
+	var first:=_pipeline_counts()
+	while last<until:
+		await get_tree().process_frame
+		var now:=Time.get_ticks_usec()
+		gaps.append((now-last)*.001)
+		last=now
+	gaps.sort()
+	var max_ms:=gaps[-1]
+	var cap:=float(OS.get_environment("FQ_LOADING_POST_MAX_GAP_MS"))
+	print("FQ_LOADING first_play frames=%d p95_ms=%.1f max_ms=%.1f demand_draw=%d" % [
+		gaps.size(),gaps[floori((gaps.size()-1)*.95)],max_ms,_pipeline_counts()[3]-first[3]])
+	if cap>0.0:
+		_check("first playable view stays below the same post-reveal stall budget",max_ms<cap)
 
 
 func _open_title() -> void:

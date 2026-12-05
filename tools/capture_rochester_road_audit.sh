@@ -68,7 +68,7 @@ for ((i=0; i<70; i++)); do
 done
 test -S "$XDG_RUNTIME_DIR/wayland-fq-audit"
 WAYLAND_DISPLAY=wayland-fq-audit XDG_DATA_HOME="$p/data" XDG_CONFIG_HOME="$p/config" XDG_CACHE_HOME="$p/cache" \
- FQ_CONTRACT_USER_ROOT="$p" timeout 480s "$godot" --display-driver wayland --rendering-method "$FQ_AUDIT_RENDERER" \
+ FQ_CONTRACT_USER_ROOT="$p" timeout --kill-after=8s "${FQ_AUDIT_TIMEOUT_SECONDS:-480}s" "$godot" --display-driver wayland --rendering-method "$FQ_AUDIT_RENDERER" \
  --audio-driver Dummy --path "$repo" --script "$p/bootstrap.gd" >"$p/run.log" 2>&1
 INNER
 test -s "$p/$required"
