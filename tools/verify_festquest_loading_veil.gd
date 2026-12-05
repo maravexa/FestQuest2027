@@ -71,6 +71,7 @@ func _on_draw() -> void:
 
 func _exercise() -> void:
 	var tree := get_tree()
+	await _check_visual_batch_replacement()
 	tree.current_scene = null
 	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
 	await tree.scene_changed
@@ -146,6 +147,23 @@ func _exercise() -> void:
 	_check("Continue identifies reading and save-state restoration in order", _ordered_activities([
 		"Reading your saved game", "Restoring your character and world", "Preparing the restored world"]))
 	tree.quit(0 if _failures==0 else 1)
+
+
+func _check_visual_batch_replacement() -> void:
+	var parent := Node3D.new()
+	add_child(parent)
+	var replaced := MeshInstance3D.new()
+	var retained := MeshInstance3D.new()
+	parent.add_child(replaced)
+	parent.add_child(retained)
+	var warmer := LoadingScreen.BootVisuals.new()
+	var batches := warmer.collect(parent)
+	_check("visual warmup stages both initial meshes",not replaced.visible and not retained.visible)
+	await get_tree().process_frame
+	replaced.free()
+	await warmer.present(batches,get_tree(),parent)
+	_check("replacing a queued visual does not strand other meshes hidden",retained.visible)
+	parent.queue_free()
 
 
 ## Verify that staggering behind the veil did not merely push the expensive

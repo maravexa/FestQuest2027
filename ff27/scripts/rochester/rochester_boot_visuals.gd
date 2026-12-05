@@ -20,7 +20,8 @@ func _collect_meshes(parent: Node, batches: Dictionary) -> void:
 			if not _presented.has(key):
 				child.hide()
 				var group: Array = batches.get_or_add(key,[])
-				group.append(child)
+				# Continue can replace equipped meshes before their draw batch.
+				group.append(weakref(child))
 		_collect_meshes(child,batches)
 
 
@@ -28,8 +29,9 @@ func present(batches: Dictionary,tree: SceneTree,root: Node) -> void:
 	for key: String in batches:
 		if not is_instance_valid(root) or not root.is_inside_tree():
 			return
-		for mesh: GeometryInstance3D in batches[key]:
-			if is_instance_valid(mesh):
+		for candidate: WeakRef in batches[key]:
+			var mesh := candidate.get_ref() as GeometryInstance3D
+			if mesh != null:
 				mesh.show()
 		_presented[key] = true
 		# Advance after one ordinary frame. No render sync/barrier: a renderer
