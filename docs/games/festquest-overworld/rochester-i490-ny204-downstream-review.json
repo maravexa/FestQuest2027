@@ -1,0 +1,51 @@
+{
+  "default_authority": false,
+  "witness_id": "e83b8235887dbf04",
+  "signed_station_reference_m": 967.88912,
+  "registration_epsg": 26918,
+  "vintages": {
+    "2020": {
+      "source_service": "https://orthos.its.ny.gov/arcgis/rest/services/wms/2020/MapServer",
+      "source_sha256": "461704e5b1666a9cf01d5563aafc06afb98a24a22d241d2802dc6a9b3b5125d1",
+      "registered_sha256": "c975c1ba07695cf4bd2ac78339d4265c99f3f1163d81a6858b1e045715df8a8a",
+      "status": "independent_usable"
+    },
+    "2023": {
+      "source_service": "https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer",
+      "source_sha256": "e907ff51c478117ee4c69dded1dd33b72685903e45a0e9a216105b179321c8ee",
+      "registered_sha256": "10edf4e4f24152367fa02603041585443a554cc3c9893b0f4bc24dcf73eb21af",
+      "status": "original_fit"
+    },
+    "2024_and_2025": {
+      "source_sha256": "8a73b1f25ef6c97d3742ae2978855e369ed318439fd542024c6d12ac6739f4a7",
+      "status": "blank_identical_fallbacks_not_evidence"
+    }
+  },
+  "left_boundary": {
+    "first_visible_new_dash_leading_edge_relative_m": [-8, -6],
+    "left_edge_widening_starts_before_dash": true,
+    "evidence_status": "same_mark_visible_in_both_registers",
+    "lane_permissions": "not verified"
+  },
+  "right_boundary": {
+    "dotted_separator_visible_past_relative_m": 100,
+    "joins_right_edge_band_relative_m": [119, 130],
+    "evidence_status": "same_taper_visible_in_both_registers_edge_contact_bracket_not_exact",
+    "lane_permissions": "not verified"
+  },
+  "holdout_2020": {
+    "fields": ["station_relative_m", "feature", "driver_right_m", "review_tolerance_m"],
+    "observations": [
+      [-6.25, "left_dashed_line", -2.5, 0.7],
+      [18.75, "left_dashed_line", -2.8125, 0.7],
+      [67.5, "left_dashed_line", -3.125, 0.7],
+      [93.125, "left_dashed_line", -3.125, 0.7],
+      [116.875, "left_dashed_line", -2.5, 0.7],
+      [-16.875, "right_short_dot", 4.6875, 0.85],
+      [24.375, "right_short_dot", 4.6875, 0.85],
+      [55.3125, "right_short_dot", 4.375, 0.85],
+      [100.625, "right_short_dot", 4.6875, 1.0],
+      [115.625, "right_short_dot_curving_out", 5.625, 1.0]
+    ]
+  }
+}

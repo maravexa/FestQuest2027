@@ -1,0 +1,167 @@
+{
+  "schema": "fq-i490-ny204-survey-reference-review-1",
+  "default_authority": false,
+  "source": {
+    "bbox": [
+      [
+        278868.3591919002,
+        4779365.072856349
+      ],
+      [
+        278992.80565026985,
+        4779638.434707822
+      ]
+    ],
+    "counts": {
+      "1": 62248,
+      "17": 6348,
+      "2": 100811,
+      "7": 610
+    },
+    "horizontal_epsg": 6347,
+    "scales": [
+      0.01,
+      0.01,
+      0.01
+    ],
+    "sha256": "c1d3b43c9d4ce3eb8dcffabae9932eb931f193c8c09a89aa76ff6a048ce10203",
+    "source": "https://gisdata.ny.gov/elevation/LIDAR/FEMA_2019/Monroe/18TTN775790.las",
+    "vertical_epsg": 5703
+  },
+  "witness": "e83b8235887dbf04",
+  "anchor_station_m": 967.88912,
+  "supporting_lidar_reduced_sha256": "64a650dbff2d9ffd01789fc7a14b789c8199f37e8d4d4e0349073ce22f520053",
+  "fit": {
+    "grade_knots": [
+      [
+        -100,
+        178.91
+      ],
+      [
+        -88,
+        179.06
+      ],
+      [
+        -76,
+        179.22
+      ],
+      [
+        -64,
+        179.34
+      ],
+      [
+        -52,
+        179.48
+      ],
+      [
+        -40,
+        179.57
+      ],
+      [
+        -28,
+        179.64
+      ],
+      [
+        -16,
+        179.765
+      ],
+      [
+        -4,
+        179.81
+      ],
+      [
+        8,
+        179.87
+      ],
+      [
+        20,
+        179.89
+      ],
+      [
+        32,
+        179.885
+      ],
+      [
+        44,
+        179.885
+      ],
+      [
+        56,
+        179.875
+      ],
+      [
+        68,
+        179.815
+      ],
+      [
+        80,
+        179.755
+      ],
+      [
+        92,
+        179.62
+      ],
+      [
+        104,
+        179.56
+      ],
+      [
+        116,
+        179.435
+      ],
+      [
+        128,
+        179.33
+      ],
+      [
+        140,
+        179.19
+      ],
+      [
+        152,
+        179.025
+      ],
+      [
+        162.0,
+        178.8875
+      ]
+    ],
+    "holdout_max_abs_error_m": 0.034007936507947534,
+    "holdout_stations": 66,
+    "observed_range_m": [
+      -100,
+      162.0
+    ],
+    "qualified_stations": 135,
+    "reference_max_abs_grade_pct": 1.4123726377533785
+  },
+  "matched_structure_summaries": {
+    "class_17_bridge": {
+      "max_abs_grade_12m_pct": 0.8750000000001515,
+      "max_mismatch": {
+        "native_minus_observed_m": 0.18643421577070285,
+        "observed_y": 179.83,
+        "station_m": 64.0
+      },
+      "median_abs_diff_m": 0.11698028451046127,
+      "stations": 36
+    },
+    "class_2_road_course": {
+      "max_abs_grade_12m_pct": 1.5000000000000568,
+      "max_mismatch": {
+        "native_minus_observed_m": 3.017993370423568,
+        "observed_y": 179.41,
+        "station_m": 118.0
+      },
+      "median_abs_diff_m": 1.2931911934564795,
+      "stations": 84
+    }
+  },
+  "gates_open": [
+    "ramp grade independently surveyed",
+    "approach tie-ins outside observed window",
+    "crossfall and terrain/structure seating",
+    "collider and live drive",
+    "whole I-490 release"
+  ]
+}

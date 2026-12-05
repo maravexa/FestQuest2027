@@ -46,6 +46,18 @@ func _ready()->void:
 		for id:String in subset:
 			branch_ids[id]=true
 	var xyz:=args.has("--xyz")
+	var surface_points:Array=[]
+	var points_i:=args.find("--surface-points")
+	if points_i>=0:
+		if points_i+1>=args.size():get_tree().quit(2);return
+		var request:Variant=JSON.parse_string(FileAccess.get_file_as_string(args[points_i+1]))
+		if not request is Array or request.size()>16000:get_tree().quit(2);return
+		for point:Variant in request:
+			if not point is Array or point.size()!=2 or not (point[0] is float or point[0] is int) or not (point[1] is float or point[1] is int):
+				get_tree().quit(2)
+				return
+			var p:=Vector2(point[0],point[1])
+			surface_points.append({"xz":point,"terrain_y":boot.grade.triangle_height(p),"dem_y":boot._elevation(p.x,p.y)})
 	var graph:FileAccess
 	var graph_i:=args.find("--network")
 	if graph_i>=0:
@@ -162,6 +174,8 @@ func _ready()->void:
 					var record:Dictionary=encoded.all_records.back()
 					record["frame_start_xyz"]=_xyz_frame(a)
 					record["frame_end_xyz"]=_xyz_frame(b)
+	if points_i>=0:
+		encoded["surface_points"]=surface_points
 	# This is a lane-evidence gate, not an attestation of aerial agreement.
 	var collected:bool=encoded.source_rows>0 and encoded.strips>0 and (encoded.ris_m>0. or subset_i>=0)
 	encoded["lane_evidence_clear"]=collected and encoded.flag_strips.is_empty()
@@ -173,5 +187,6 @@ func _ready()->void:
 		dst.store_string(JSON.stringify(encoded))
 		dst.close()
 	encoded.erase("all_records")
+	encoded.erase("surface_points")
 	print("FQ_I490_LANE_TRUTH ",JSON.stringify(encoded))
 	get_tree().quit(0 if collected and (not args.has("--require-clear") or encoded.lane_evidence_clear) else 1)

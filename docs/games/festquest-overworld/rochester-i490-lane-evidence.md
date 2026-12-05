@@ -256,3 +256,51 @@ Reproduce from the registered case, ledger and horizontal candidate:
    marking transitions, the downstream grade, and cut/fill at both ends are
    bounded and validated against the approved source evidence. Do not overwrite
    the runtime road from this prototype.
+
+### NY-204: independent lanes and elevation, not a terrain-shaping problem
+
+Registered 2020 and 2023 photos agree that the left marking first shows a new
+dash near **−8 to −6 m**, while the right short-dot separator persists past
+**+100 m** and runs into the right edge band around **+119 to +130 m**. The
+left edge starts widening before the left dash. Keep the two transitions
+independent; neither proves lane-to-lane permissions. Ten 2020 mark samples
+are held out for the downstream cross-section fit. The 2024/2025 services returned
+an identical blank image for this extent; valid extent/alpha isn't evidence.
+
+The open span is real. The [NYSDOT bridge inventory
+(BIN 1048642)](https://www.dot.ny.gov/main/bridgedata/repository/MonroeBridgeData.pdf#page=7)
+records eastbound I-490 on a three-span, 75.9 m bridge over CSX/Amtrak. The
+[official point](https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0)
+maps to +31.875 m, 0.04 m from the center in this review grid, distinct from
+the westbound bridge or I-490 over NY-204 about 223 m back. The conservative
+−22 to +79 m no-fill guard covers the oblique structure; it is not a survey.
+
+**Cause of the false hump:** native source 442397384 follows the inventory
+approach profile, which rises from about 179.9 m to 182.5 m while the observed
+road falls. The coupled fit rejects ground returns on elevated-tagged rows
+when inferred height differs from ground by at least 1.5 m. That guards against
+lower underpass returns but does not establish an upper roadway *outside* the
+carrier span. Existing vendored points confirm the discrepancy. The 12,495
+Godot terrain probes establish intentional free space under the bridge. A
+smooth candidate tied to the *existing* outside approach grades barely moves
+the peak (7.48% to 7.42%) and leaves the road floating. Filling underneath
+would conceal the grade error and risk burying the rail opening.
+
+Independent [FEMA/NY classified lidar](https://gisdata.ny.gov/elevation/LIDAR/FEMA_2019/Monroe/18TTN775790.las)
+verified 36 class-17 lane-interior bridge bins and 84 class-2 road-course bins
+outside the guard. Game deck median disagreement inside was 0.12 m; outside,
+the largest game excess was **3.02 m at +118 m**. The observed 12 m-window grade
+remains at or below 1.5% versus the abrupt simulated 7.49%. A continuous
+**−100 to +162 m** center course fit based on 135 eligible observations and
+66 holdouts had a maximum holdout residual of **0.034 m** and peak grade of
+**1.41%**. These are fit results in an approximate NAD83/NAVD88 overlay,
+not a survey-accuracy claim. Ground returns beneath the upper deck were excluded.
+
+Use the existing exact-source companion/inventory compiler for integration.
+Continue past both fit endpoints until the new profile can tie in without
+recreating a hump: the full-height difference isn't resolved at +162 m.
+Measure the ramp's own station/height bands before deciding how much to move
+either arm, rather than assuming the earlier 0.66 m ramp-only lift is right.
+Keep both carriageways and the lower rail opening separate. The profile still
+needs a terrain/shoulder, crown, paint and collider check and a native drive.
+Default road assets remain unchanged.

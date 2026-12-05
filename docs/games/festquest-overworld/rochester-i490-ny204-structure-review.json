@@ -1,0 +1,17 @@
+{
+  "default_authority": false,
+  "witness_id": "e83b8235887dbf04",
+  "structure_bin": "1048642",
+  "source": "https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0",
+  "record_source": "https://www.dot.ny.gov/main/bridgedata/repository/MonroeBridgeData.pdf#page=7",
+  "structure_utm_epsg": 26918,
+  "structure_utm_point": [278938.0599, 4779501.2104],
+  "structure_center_relative_m": 31.875,
+  "structure_length_m": 75.8952,
+  "structure_span_count": 3,
+  "crossed": "CSX TRANS/AMTRAK",
+  "protected_structure_relative_m": [-22, 79],
+  "grade_fit_relative_m": [79, 165],
+  "evidence_limits": "Station guard combines the matched inventory point/length and visible skewed abutment joints. It is a conservative no-fill review guard, not an engineering footprint or an authority to reshape the bridge.",
+  "unrelated_structures": ["1048641 (opposite carriageway)", "1040262 (I-490 over NY-204, ~223 m back)"]
+}
