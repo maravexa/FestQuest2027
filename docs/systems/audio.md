@@ -13,8 +13,19 @@ terminal cues through its scene-owned presenter; its simulation owns hit timing.
 Icon Arena consumes registered spawn/cast/impact/death/pickup/terminal cues and
 shared battle music through its scene-owned presenter, restoring prior music on
 exit. Its one-per-shot event is distinct from per-pellet hitscan. Menu music and
-the global button-click hook cover the host menus. The overworld and Icon Brawl
-have not adopted gameplay SFX or match music.
+the global button-click hook cover the host menus. Icon Brawl registers its own
+menu and match tracks.
+
+### Overworld vehicle radio
+
+Press **U** while driving the Rochester sedan or motorcycle to cycle through
+named mini-game stations, then back to Off. Rebind it under Driving. The station
+and track appear in the driving HUD; selecting Off or dismounting restores the
+previous music. Playback uses the existing Music volume, mute and crossfade.
+Icons TCG, IconsTD and Icon Arena currently share a battle theme; Empire Icon
+uses the shared host theme. Icon Brawl uses its own match theme. The Iconic
+Elements station appears when at least one included track is unlocked; the
+vehicle radio never grants a music unlock.
 
 ## Pieces
 

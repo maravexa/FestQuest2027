@@ -14,6 +14,7 @@ const GroundStream := preload("res://ff27/scripts/rochester/rochester_ground_str
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const RoadRouter = preload("res://ff27/scripts/rochester/rochester_router.gd")
 const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
+const VehicleRadio = preload("res://ff27/scripts/rochester/rochester_vehicle_radio.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
 const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
@@ -177,6 +178,7 @@ var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").n
 var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
+var _vehicle_radio := VehicleRadio.new()
 const RoadTraffic = preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
 const TowerCameras := preload("res://ff27/scripts/rochester/rochester_tower_cameras.gd")
 var _tower_cameras := TowerCameras.new()
@@ -1024,6 +1026,12 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _initially_published or _travel_pending or viewing_rochester_cameras():
 		return
+	if is_driving() and event.is_action_pressed(&"rochester_vehicle_radio", false, true):
+		if not _navigation.is_map_open() and not GameplayInputGuard.blocked(self):
+			_vehicle_radio.cycle()
+			_drive_readout.update_radio(_vehicle_radio.display())
+			get_viewport().set_input_as_handled()
+		return
 	if is_driving() and event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_occupied.adjust_drive_zoom(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
@@ -1068,6 +1076,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_ride_released(ride: CharacterBody3D) -> void:
 	if _occupied != ride:
 		return
+	_vehicle_radio.stop()
 	_occupied = null
 	var ctx := MapContext.instance
 	if ctx != null and is_instance_valid(ctx.player):
@@ -1079,6 +1088,7 @@ func is_driving() -> bool:
 
 
 func prepare_for_map_exit() -> void:
+	_vehicle_radio.stop()
 	if viewing_rochester_cameras():
 		_tower_cameras.close(false)
 	_airport.leave_observatory()
@@ -1151,6 +1161,7 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_readout.update_speed(_occupied.road_speed_mph(),ride_name,on_road,effective_mph,str(road.get("speed_source","")))
 		_drive_readout.update_cruise(_occupied.cruise_cap_status())
 		_drive_readout.update_autopilot(_occupied.autopilot_status())
+		_drive_readout.update_radio(_vehicle_radio.display())
 		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
 	else:
 		_drive_readout.visible = map_closed and player.is_on_foot_speed_available() and not player.favorites_open()
@@ -1277,6 +1288,7 @@ func _on_render_profile_change(key:StringName)->void:
 
 
 func _exit_tree() -> void:
+	_vehicle_radio.stop()
 	if _ground_stream!=null:
 		_ground_stream.set_interest([] as Array[Vector2i])
 	_render_profile.restore()

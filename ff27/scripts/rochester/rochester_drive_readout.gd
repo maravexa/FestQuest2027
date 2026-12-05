@@ -8,6 +8,7 @@ var vehicle_name: Label
 var _help: Label
 var _cruise: Label
 var _autopilot: Label
+var _radio: Label
 var _divider: VSeparator
 var _signpost: VBoxContainer
 var _foot_mode := false
@@ -67,6 +68,10 @@ func _ready() -> void:
 	_autopilot=_label(stack,"",UITextStandard.Role.CAPTION)
 	_autopilot.name="AutopilotStatus"
 	_autopilot.hide()
+	_radio = _label(stack, "", UITextStandard.Role.CAPTION)
+	_radio.name = "VehicleRadioStation"
+	_radio.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_radio.hide()
 	_help = _label(stack,"WASD drive  ·  Space brake  ·  E exit",UITextStandard.Role.CAPTION)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
@@ -81,6 +86,12 @@ func set_developer_controls(active: bool, has_cockpit: bool = false) -> void:
 	if KeybindManager.get_keycode(&"rochester_autopilot") != 0:
 		help += "  ·  %s autopilot" % KeybindManager.get_key_label(&"rochester_autopilot")
 	_help.text = help
+
+
+func update_radio(status: String) -> void:
+	var key := KeybindManager.get_key_label(&"rochester_vehicle_radio") if KeybindManager.get_keycode(&"rochester_vehicle_radio") != 0 else ""
+	_radio.text = ("%s  ·  " % key if not key.is_empty() else "") + status
+	_radio.visible = not _foot_mode
 
 
 func update_autopilot(status: Dictionary) -> void:
@@ -123,6 +134,7 @@ func _set_foot_mode(enabled: bool) -> void:
 	if enabled:
 		_cruise.hide()
 		_autopilot.hide()
+		_radio.hide()
 	offset_left = -244 if enabled else -396
 	# Re-apply the desired width after hiding a previous container's contents.
 	# Their cached minimum size otherwise keeps the old driver's width.

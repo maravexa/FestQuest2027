@@ -26,12 +26,7 @@ const Progression = preload("res://mods/iconic_elements/scripts/progression_poli
 const MUSIC_INTRO_EXTENDED: StringName = &"iconic_elements_intro_extended"
 const MUSIC_FALSE_GOD: StringName = &"iconic_elements_false_god"
 const LOCKED_FALSE_GOD_COLOR := Color("777777")
-const MUSIC_TRACKS: Array[Dictionary] = [
-	{"id": MUSIC_INTRO_EXTENDED, "path": "res://mods/iconic_elements/assets/music/etg_intro_piano_extended.mp3", "title": "Elements Intro — Piano (Extended)", "gain_db": 20.7},
-	{"id": &"iconic_elements_intro_piano", "path": "res://mods/iconic_elements/assets/music/etg_intro_piano.mp3", "title": "Elements Intro — Piano", "gain_db": 1.2},
-	{"id": &"iconic_elements_intro_guitar", "path": "res://mods/iconic_elements/assets/music/etg_intro_guitar.mp3", "title": "Elements Intro — Guitar", "gain_db": 8.0},
-	{"id": MUSIC_FALSE_GOD, "path": "res://mods/iconic_elements/assets/music/etg_false_god.mp3", "title": "False God", "gain_db": -5.9},
-]
+const MusicCatalog = preload("res://shared/audio/iconic_elements_music_catalog.gd")
 
 var _menu_rebuilding:=false
 var _menu_oracle:RefCounted
@@ -1409,9 +1404,7 @@ func _close() -> void:
 		closed.emit()
 
 func _register_music() -> void:
-	for track: Dictionary in MUSIC_TRACKS:
-		AudioMgr.register_music(track.id, track.path, track.title, "Iconic Elements", true,
-			float(track.get("gain_db", 0.0)))
+	MusicCatalog.register()
 
 func _open_private_audio() -> void:
 	if not OS.has_feature("private_elements_audio") or OS.has_feature("private_elements_audio_bundled"):
