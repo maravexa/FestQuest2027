@@ -57,3 +57,32 @@ Other legacy inventory records are left alone.
   terrain cache after modifying either the new recipe or the component.
   Native bridge collision and driver recovery have separate fixtures;
   this fixture is not a claim that every I-490 design element was surveyed.
+
+### Detecting sawtooth edges
+
+The nominal pavement width and a centerline by themselves don't reveal a
+fold. Run the native city scan against the same compiled sections used by the
+game, using the pinned engine and a fresh, disk-backed test profile:
+
+```sh
+godot --headless --path . res://tools/audit_rochester_road_edges.tscn -- /tmp/road-edges.json
+```
+
+- **Inverted strip:** at least one of the four pavement triangles has reversed
+  orientation in plan view with area above 0.0025 m². The report identifies
+  the source row, tile, station and coordinates. Pass `--require-clean`
+  after the JSON path to also fail on non-fork inversions.
+- **Backward projection:** a side moves more than 2.5 cm backward along the
+  station chord. A skewed strip can do this without a reversed triangle.
+- **Width step:** a lateral edge moves more than 0.75 m over less than half
+  a metre (and by more than 1.25 times the station spacing). Inspect these
+  even when every triangle is upright. The two sides of an intentional split
+  do *not* have to match each other: the check applies to each emitted strip
+  independently, using its own side of the mouth.
+
+The scan covers ordinary road ribbons and fork strips, not every mesh in a
+junction or a whole final landscape. Use mounted and aerial inspection for
+soil, lighting, curb and material artifacts. The approved South Avenue test
+drives both vehicles; `verify_rochester_clinton_exit.tscn` also checks the
+westbound Exit 16 remains driveable below the footbridge. Keep visual
+evidence and these geometry/physics checks separate.

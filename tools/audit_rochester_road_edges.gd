@@ -13,7 +13,7 @@ func _ready() -> void:
 	d.prepare(false,null,2,[])
 	if not d.error.is_empty():
 		push_error(d.error); get_tree().quit(2); return
-	var out := {"rows":0,"strips":0,"folded":[],"authored_strips":0,"south_strips":0,"inverted":[],"backward_only":0,"south_inverted":0,"authored_inverted":0}
+	var out := {"rows":0,"strips":0,"folded":[],"authored_strips":0,"south_strips":0,"inverted":[],"backward_only":0,"south_inverted":0,"authored_inverted":0,"width_steps":[],"authored_width_steps":0}
 	for key: String in d.roads:
 		var rows: Array = d.roads[key]
 		var cuts: Dictionary = d.west_main_patch.get("cuts",{}) if key=="%d,%d"%[Patch.TILE.x,Patch.TILE.y] else {}
@@ -41,10 +41,20 @@ func _ready() -> void:
 				# Old left/mid/right to new left/mid/right: actual winding [0,1,2,1,3,2].
 				var area := minf(minf((am-al).cross(bl-al),(bm-am).cross(bl-am)),
 					minf((ar-am).cross(bm-am),(br-ar).cross(bm-ar)))*0.5
-				if back<-.025 or area<-.0025:
-					var record:Dictionary={"back_m":snappedf(-back,.001),"length":snappedf(len_m,.001),"site":site,
+				# Geometrically positive triangles can still grow a multi-metre
+				# shoulder over a millimetre interval. Flag (do not automatically
+				# "correct") jumps in width normal to the local chord. Different
+				# adjacent fork-mouth profiles at the *same* station are legal.
+				var step:=maxf(absf(forward.cross((bl-bm)-(al-am))),absf(forward.cross((br-bm)-(ar-am))))
+				var abrupt:=len_m<.5 and step>maxf(.75,1.25*len_m)
+				if back<-.025 or area<-.0025 or abrupt:
+					var record:Dictionary={"back_m":snappedf(maxf(0.,-back),.001),"length":snappedf(len_m,.001),"site":site,
 						"road":str(row[7]),"id":str(row[9]),"tile":key,"x":a.mid.x,"z":a.mid.z,
 						"left":back_l,"right":back_r,"start":[row[0],row[1]],"end":[row[2],row[3]],"sample":i,"negative_area_m2":maxf(0.,-area)}
+					if abrupt:
+						record["lateral_step_m"]=step
+						out.width_steps.append(record)
+						out.authored_width_steps+=int(not site.is_empty())
 					if back<-.025: out.folded.append(record)
 					if area<-.0025:
 						out.inverted.append(record)
@@ -60,7 +70,7 @@ func _ready() -> void:
 		if file==null: get_tree().quit(2); return
 		file.store_string(JSON.stringify(out)); file.close()
 	print("ROAD_EDGE_AUDIT rows=",out.rows," strips=",out.strips," authored=",out.authored_strips,
-		" south=",out.south_strips," backward=",count," backward_only=",out.backward_only," inverted=",out.inverted.size()," south_inverted=",out.south_inverted," worst=",flds.slice(0,3))
+		" south=",out.south_strips," backward=",count," backward_only=",out.backward_only," inverted=",out.inverted.size()," south_inverted=",out.south_inverted," width_steps=",out.width_steps.size()," authored_width_steps=",out.authored_width_steps," worst=",flds.slice(0,3))
 	var ok:bool=out.rows>0 and out.south_strips>0 and out.authored_inverted==0
 	if args.has("--require-clean"):
 		ok=ok and out.inverted.is_empty()
