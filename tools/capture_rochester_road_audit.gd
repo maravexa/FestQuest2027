@@ -196,6 +196,15 @@ func _run() -> void:
 				["aerial-custom-plan",point,point,"",-1,250.0,-250.0,"noon",220.0],
 				["aerial-custom-oblique",point+Vector2(-116.0,-106.0),point,"",-1,69.0,0.0,"noon",0.0],
 			]
+	if OS.get_environment("FQ_ROAD_AUDIT_NORTH_CLEARANCE") == "1":
+		# Exact fixed camera from the player-reported shoulder occlusion;
+		# the extra deck height is absolute so A/B stays aligned after cuts.
+		var north := Vector2(875.7,-1005.9)
+		shots = [
+			["north-street-clearance",north,Vector2(889,-1030),"",-1,
+				163.0-float(map.elevation_at(north.x,north.y)),-2.8,"noon"],
+			["north-street-i490-edge",Vector2(928.0,-1019.77),Vector2(878,-1014.8),"I-490",0,1.7,1.25,"noon"],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:

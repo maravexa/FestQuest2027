@@ -22,6 +22,7 @@ const CIVILIAN_MAX_ABOVE_SEAT := 0.630
 const MAX_ACTORS := 68
 const MAX_CRASH_BODIES := 8
 const PEDESTRIAN_HITBOX_LAYER := 1 << 10
+const FALLING_FIXTURE_LAYER := 1 << 12
 const ON_FOOT_PLAYER_HITBOX_LAYER := 1 << 13
 const HUMAN_IMPACT_MASK := PEDESTRIAN_HITBOX_LAYER | ON_FOOT_PLAYER_HITBOX_LAYER
 
@@ -764,7 +765,7 @@ func _on_traffic_contact(contact: AnimatableBody3D, point: Vector3, normal: Vect
 		body.name = "CrashedTraffic_%d" % id
 		body.mass = 10.0
 		body.collision_layer = 1
-		body.collision_mask = 1 | HUMAN_IMPACT_MASK
+		body.collision_mask = 1 | HUMAN_IMPACT_MASK | FALLING_FIXTURE_LAYER
 		body.continuous_cd = true
 		body.contact_monitor = true
 		body.max_contacts_reported = 6

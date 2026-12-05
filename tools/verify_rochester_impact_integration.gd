@@ -81,6 +81,32 @@ func _exercise() -> void:
 		car.set_physics_process(true)
 	_check("falling fixture makes real contact and ragdolls a separate live walker", falling_actor.has("ragdoll"))
 
+	if not await _mount(car, driver, course + Vector3(-3.0, 0.0, 0.0)):
+		_check("E mounts sedan for contact with traffic", false)
+		tree.quit(1)
+		return
+	var npc_traffic := preload("res://ff27/scripts/rochester/rochester_road_traffic.gd").new()
+	map.add_child(npc_traffic)
+	npc_traffic._build_contacts()
+	var npc_transform := Transform3D(Basis.IDENTITY, course + Vector3(-3.0, 0.035, -8.0))
+	npc_traffic._actors.append({"id": 802, "heading": Vector3.FORWARD, "speed": 0.0})
+	npc_traffic._sync_contacts({802: {"transform": npc_traffic.global_transform.affine_inverse() * npc_transform, "distance": 24.0}})
+	for tick in 3:
+		await tree.physics_frame
+	_drive(car, 13.0)
+	var traffic_body: RigidBody3D
+	for tick in 60:
+		await tree.physics_frame
+		traffic_body = npc_traffic._crash_bodies.get(802)
+		if is_instance_valid(traffic_body):
+			break
+	_check("player sedan really hits the pooled NPC car without deleting its identity",
+		is_instance_valid(traffic_body) and traffic_body.linear_velocity.z < -2.0
+		and int(npc_traffic._actors[0].id) == 802)
+	car.release_driver(true)
+	npc_traffic.queue_free()
+	await tree.physics_frame
+
 	if not await _mount(bike, driver, course + Vector3(4.0, 0.0, 0.0)):
 		_check("E from actual controls mounts motorcycle", false)
 		tree.quit(1)
