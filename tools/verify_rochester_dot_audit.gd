@@ -216,6 +216,17 @@ func _verify_parkway_underpass(data:RefCounted)->void:
 				clarkson_through_foliage=clarkson_through_foliage or float(row[1])>-2559.9
 	_check(west_ave_capped and clarkson_access and not clarkson_through_foliage,
 		"West Avenue A and Clarkson preserve verified access without past-pavement hillsides")
+	var westwood_stubs:=0
+	var has_rudman:=false
+	var westwood_fake_middle:=false
+	for row:Array in data.roads.get("22,-26",[]):
+		if str(row[9])=="443591482":
+			westwood_stubs+=1
+			westwood_fake_middle=westwood_fake_middle or is_equal_approx(row[0],5704.22)
+		if str(row[9]) in ["437615498","437615623"]:
+			has_rudman=true
+	_check(westwood_stubs==2 and has_rudman and not westwood_fake_middle,
+		"Westwood leaves the Rudman tie and does not pave the unsupported ravine")
 
 
 func _f(x:float,y:float,z:float,bank_y:float=0.0) -> Dictionary:

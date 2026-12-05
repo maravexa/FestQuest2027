@@ -39,6 +39,9 @@ var _ground_passages := {}
 # ~3 m of full road width. Dropping precisely this source continuation
 # keeps the remaining 76 m gorge fall off the mesh, route and earthwork.
 const SPENCER_GORGE_CONTINUATION := Rect2(-809.0,-1639.0,72.6,18.0)
+# 3DEP/Aerial show a wooded ravine over this exact subspan. Do not
+# bulldoze the ravine for a planned road, or drop the Rudman tie.
+const WESTWOOD_UNBUILT_MIDDLE := Rect2(5693.00,-6503.69,102.47,58.0)
 var water: Array[PackedVector2Array] = []
 # Generalized blueprints laid along the official river/lake outlines (metres).
 # West-pier bends align with the charted edge; pier/terminal art is illustrative.
@@ -99,7 +102,7 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 				var hits:Dictionary=matched_ground_passages.get_or_add(row[7],{})
 				hits[str(row[9])]=true
 		var incoming:Array=data.roads[key]
-		if key in ["-4,-7","-3,-7","-4,-11","-5,-10"]:
+		if key in ["-4,-7","-3,-7","-4,-11","-5,-10","22,-26"]:
 			incoming=_verified_waterfront_rows(incoming)
 		if not roads.has(key):
 			roads[key] = incoming
@@ -127,6 +130,8 @@ static func _verified_waterfront_rows(rows:Array)->Array:
 		var b:=Vector2(row[2],row[3])
 		var id:=str(row[9])
 		if row[7]=="Spencer Street" and id=="800004270" 			and SPENCER_GORGE_CONTINUATION.has_point(a) and SPENCER_GORGE_CONTINUATION.has_point(b):
+			continue
+		if row[7]=="Westwood Drive" and id=="443591482" 			and WESTWOOD_UNBUILT_MIDDLE.has_point(a) and WESTWOOD_UNBUILT_MIDDLE.has_point(b):
 			continue
 		# City pavement polygon 580 covers a ~6 m full-width cap here,
 		# stopping short of the mapped but not paved Brewer alignment.
