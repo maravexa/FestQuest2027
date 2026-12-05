@@ -72,7 +72,11 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	if wings.size()>1:
 		_retaining_wing(visual,physical,shift,wings)
 	var special:Array=plan.get("special_members",[])
-	for member:Array in special:_member(visual,physical if member[5] else null,member,shift)
+	for member:Array in special:
+		if member.size()==3:
+			_cell_shell(visual,physical if member[2] else null,member[0],shift,member[1])
+		else:
+			_member(visual,physical if member[5] else null,member,shift)
 	var batch:=ArrayMesh.new()
 	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1 or not special.is_empty():
 		visual.set_material(m)
@@ -105,6 +109,18 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 		root.add_child(body)
 	return {"special_members":special.size(),"special_ids":plan.get("special_ids",{}),"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
+
+
+static func _cell_shell(st:SurfaceTool,col:SurfaceTool,p:PackedVector3Array,shift:Vector3,color:Color)->void:
+	var middle:=Vector3.ZERO
+	for q:Vector3 in p:middle+=q*.125
+	var faces:=[[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[0,3,2,1],[4,5,6,7]]
+	for ids:Array in faces:
+		var a:=p[ids[0]];var b:=p[ids[1]];var c:=p[ids[2]];var d:=p[ids[3]]
+		var n:Vector3=(d-a).cross(b-a).normalized()
+		if n.dot((a+b+c+d)*.25-middle)<0.:
+			n=-n
+		_quad(st,col,a-shift,b-shift,c-shift,d-shift,n,color)
 
 
 ## Closed oriented rectangular members, merged with the tile batch: no

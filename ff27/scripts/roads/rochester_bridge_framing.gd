@@ -175,8 +175,8 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 	var special_members:Array=[];var special_ids:Dictionary={}
 	Special.add(special_members,special_ids,origin,roads,
 		func(r:Array,p:Vector2)->Dictionary:return _section_at(r,p,ready,sampler),
-		ground,func(p:Vector2,r:Array,top:float,upper:Dictionary,w:float)->bool:
-			return not wet.call(p) and not _support_strikes(p,r,index,sampler,ready,w,top,upper))
+		ground,func(p:Vector2,r:Array,top:float,upper:Dictionary,w:float,allow_wet:bool)->bool:
+			return (allow_wet or not wet.call(p)) and not _support_strikes(p,r,index,sampler,ready,w,top,upper))
 	inventory_ids.merge(special_ids)
 	return {"special_members":special_members,"special_ids":special_ids,"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails,"retaining_wings":retaining_wings}
 

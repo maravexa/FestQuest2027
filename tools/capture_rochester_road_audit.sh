@@ -15,12 +15,13 @@ case "${1:-}" in
   --corridor-drive) export FQ_BROAD_NATIVE=1; capture=tools/verify_rochester_broad_south.gd; required=result.json ;;
   --aqueduct-shell) capture=tools/verify_rochester_aqueduct_shell.gd; required=result.json ;;
   --high-falls) capture=tools/verify_rochester_high_falls.gd; required=result.json ;;
+  --followup-bridges) export FQ_FOLLOWUP_CAPTURE=1; capture=tools/verify_rochester_followup_bridge_physics.gd; required=bridge-3368180.png ;;
   --aerial) export FQ_ROAD_AUDIT_AERIAL=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --corridor) export FQ_ROAD_AUDIT_CORRIDOR=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--curb-ramps|--pavement-release|--cold-release|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--curb-ramps|--pavement-release|--cold-release|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--followup-bridges|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac
@@ -76,5 +77,5 @@ test -s "$p/$required"
 if [[ "$required" == result.json ]]; then
   cat "$p/result.json"
 else
-  grep -E '^FQ_(CELESTIAL|ROC|LOADING|PAVEMENT)' "$p/run.log"
+  grep -E '^FQ_(CELESTIAL|ROC|LOADING|PAVEMENT|FOLLOWUP)' "$p/run.log"
 fi
