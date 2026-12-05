@@ -91,10 +91,26 @@ func _run() -> void:
 	var first: Vector3 = rag.core_position()
 	var upper := rag._bones[0] as PhysicalBone3D
 	var calf := rag._bones.back() as PhysicalBone3D
+	var skeleton := rag._rig as Skeleton3D
+	var visual := {"max_error":0.0,"count":0,"first":Vector3.INF,"last":Vector3.INF}
+	var capture_skinned_pose := func() -> void:
+		var pelvis_id := upper.get_bone_id()
+		var render_pose := skeleton.global_transform*skeleton.get_bone_global_pose(pelvis_id)
+		var simulation_pose := upper.global_transform*upper.body_offset.affine_inverse()
+		if not (visual.first as Vector3).is_finite():
+			visual.first = render_pose.origin
+		visual.last = render_pose.origin
+		visual.count += 1
+		visual.max_error = maxf(float(visual.max_error),render_pose.origin.distance_to(simulation_pose.origin))
+	skeleton.skeleton_updated.connect(capture_skinned_pose)
 	var limb_basis := upper.global_basis.orthonormalized().inverse()*calf.global_basis.orthonormalized()
 	await _step(105)
 	var last: Vector3 = rag.core_position()
 	var pose_motion := limb_basis.get_rotation_quaternion().angle_to((upper.global_basis.orthonormalized().inverse()*calf.global_basis.orthonormalized()).get_rotation_quaternion())
+	skeleton.skeleton_updated.disconnect(capture_skinned_pose)
+	print("Skinned pelvis follows simulation samples=%d max_error=%.3f" % [visual.count,visual.max_error])
+	_check("final skinned pose follows simulated bones; cloth is not left in the standing pose",
+		visual.count>=18 and (visual.first as Vector3).distance_to(visual.last)>0.6 and visual.max_error<0.15)
 	var minimum := INF
 	for bone: PhysicalBone3D in rag._bones:
 		minimum = minf(minimum,bone.global_position.y)
