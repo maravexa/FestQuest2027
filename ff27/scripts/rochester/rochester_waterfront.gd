@@ -2,6 +2,7 @@
 ## checked before adding new roads, so local editor documents keep their base.
 extends RefCounted
 
+const BayWaterline := preload("res://ff27/data/rochester/rochester_bay_waterline.gd")
 const PACK := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const WIDTH := 1153
 const ORIGINAL_NORTH := 6144.0
@@ -234,8 +235,15 @@ func mount(parent: Node3D, shared_water: Material = null, replaced_river: bool =
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	mat.roughness=0.27
 	mat.metallic_specular=0.52
+	var open_water:Material=shared_water if shared_water!=null else mat
 	for outline: PackedVector2Array in _lake:
-		_mount_water(root,outline,shared_water if shared_water!=null else mat)
+		_mount_water(root,outline,open_water)
+	# Preserve every original physics/water query; this official Bay
+	# shoreline only mounts the existing visual lake surface.
+	var bay := Node3D.new()
+	bay.name="RochesterIrondequoitBaySurface"
+	root.add_child(bay)
+	_mount_water(bay,PackedVector2Array(BayWaterline.POINTS),open_water)
 	# The river's plotted connection extends farther upstream than the 3D
 	# lake-level pool. Clip the visual sheet before the first upstream grade.
 	var pool := PackedVector2Array([Vector2(WORLD_WEST,-NORTH),Vector2(9216,-NORTH),Vector2(9216,-8705),Vector2(WORLD_WEST,-8705)])
