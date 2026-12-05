@@ -33,6 +33,15 @@ const GROUND_PASSAGES := {
 	"Hoffman Road":{"bounds":Rect2(3723.0,-7979.0,135.0,196.0),"rows":{
 		"437612667":Vector2(3857.44,-7787.5),"437612647":Vector2(3848.14,-7788.15),
 	}},
+	# City aerials show both approaches are continuous ground roads, not
+	# bridges: Denise at Ripplewood and Britton at Fleming Creek / Cor Mar.
+	# Keep both original links and junctions; remove only the phantom rise.
+	"Denise Road":{"bounds":Rect2(-1767.5,-9968.0,106.0,13.0),"rows":{
+		"437609662":Vector2(-1662.16,-9958.61),"437609660":Vector2(-1673.04,-9959.06),
+	}},
+	"C-101":{"bounds":Rect2(-1542.5,-9342.0,65.0,13.0),"rows":{
+		"438832610":Vector2(-1477.97,-9333.02),"438832611":Vector2(-1488.83,-9333.81),
+	}},
 }
 var _ground_passages := {}
 # City pavement polygon 3342 ends at the Spencer / Cliff turnaround.

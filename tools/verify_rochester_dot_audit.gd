@@ -204,6 +204,34 @@ func _verify_parkway_underpass(data:RefCounted)->void:
 	_check(hoffman_frames>=2 and hoffman_peak<3.0
 		and water.imported_deck_level(Vector2(3850,-7788),1.0,"Hoffman Road")==0.0,
 		"Hoffman retains its paved connection and follows its real hillside without an invented bridge tier")
+	var denise_britton_cases:=[
+		["Denise Road",Vector2(-1673.04,-9959.06),["-7,-39"],["437609662","437609660"],Vector2(-1662.16,-9958.61)],
+		["C-101",Vector2(-1488.83,-9333.81),["-6,-37","-7,-37"],["438832610","438832611"],Vector2(-1477.97,-9333.02)],
+	]
+	for spec:Array in denise_britton_cases:
+		var seen:Dictionary={}
+		var intervals:=0
+		var worst:=0.0
+		var approach_seen:=false
+		for key:String in spec[2]:
+			for row:Array in data.roads.get(key,[]):
+				if row[7]!=spec[0] or str(row[9]) not in spec[3]:
+					continue
+				seen[str(row[9])]=true
+				var sections:Array=data._sample_sections(row,{},false)
+				for i:int in range(1,sections.size()):
+					var a:Vector3=sections[i-1].mid
+					var b:Vector3=sections[i].mid
+					var at:=Vector2(a.x,a.z)
+					var run:=at.distance_to(Vector2(b.x,b.z))
+					approach_seen=approach_seen or at.distance_to(spec[4])<0.10
+					if run>=1.0:
+						intervals+=1
+						worst=maxf(worst,100.0*absf(a.y-b.y)/run)
+		print("FQ_GROUND_JUNCTION ",spec[0]," segments=",intervals," max_grade_pct=",worst)
+		_check(seen.size()==2 and intervals>=4 and approach_seen and worst<10.0
+			and water.imported_deck_level(spec[1],1.0,spec[0])==0.0,
+			"%s keeps its connected at-grade intersection without an invented bridge tier"%spec[0])
 	var west_ave_capped:=false
 	var clarkson_access:=false
 	var clarkson_through_foliage:=false
