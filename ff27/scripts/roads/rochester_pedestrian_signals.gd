@@ -2,7 +2,7 @@
 ## Heads are batched, non-colliding streetscape art, not a surveyed inventory.
 extends RefCounted
 
-const Marking := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
+const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const Face := preload("res://ff27/scripts/roads/rochester_pedestrian_signal.gdshader")
 const WALK_S := 7.0
 const CLEAR_SPEED := 1.0668 # Monroe County documents 3.5 ft/s; game model only.
@@ -24,32 +24,7 @@ static var _mesh_cache: Dictionary = {}
 
 
 static func stamp(draw:PackedVector3Array, arm:Dictionary, source_id:String, evidence:String=PROVENANCE) -> Dictionary:
-	if float(arm.length)<END_M+0.35:
-		return {}
-	var frame:=Marking._frame_at(arm,CENTER_M)
-	var half_width:float=frame.width
-	if half_width<2.7 or half_width>8.25:
-		return {}
-	var inset:=half_width*0.90
-	var a:=Marking._point_at(arm,Vector2(-inset,CENTER_M))
-	var b:=Marking._point_at(arm,Vector2(inset,CENTER_M))
-	var a_edge:=Marking._point_at(arm,Vector2(-half_width,CENTER_M))
-	var b_edge:=Marking._point_at(arm,Vector2(half_width,CENTER_M))
-	if not a.is_finite() or not b.is_finite() or not a_edge.is_finite() or not b_edge.is_finite():
-		return {}
-	var distance:=Vector2(a_edge.x-b_edge.x,a_edge.z-b_edge.z).length()
-	var layout:={"source_id":source_id,"a":a_edge,"b":b_edge,"distance_m":distance,"provenance":evidence,
-		"near_station_m":START_M,"far_station_m":END_M}
-	var count:=clampi(floori((inset*2.0)/0.73)+1,7,21)
-	var old_size:=draw.size()
-	for i in count:
-		var x:=lerpf(-inset,inset,float(i)/float(count-1))
-		var quad:=PackedVector2Array([Vector2(x-0.16,START_M),Vector2(x+0.16,START_M),
-			Vector2(x+0.16,END_M),Vector2(x-0.16,END_M)])
-		if not Marking._stamp(draw,arm,quad):
-			draw.resize(old_size)
-			return {}
-	return layout
+	return Ramps.stamp_crossing(draw,arm,Vector2.ONE*CENTER_M,(END_M-START_M)*0.5,source_id,evidence)
 
 
 func configure(layout:Array,approaches:Dictionary)->void:
@@ -66,7 +41,8 @@ func configure(layout:Array,approaches:Dictionary)->void:
 		var a:Vector3=crossing.get("a",Vector3.INF)
 		var b:Vector3=crossing.get("b",Vector3.INF)
 		var distance:=Vector2(a.x-b.x,a.z-b.z).length()
-		if not a.is_finite() or not b.is_finite() or distance<5.0 or distance>17.0:
+		if not a.is_finite() or not b.is_finite() or distance<5.0 or distance>17.0 \
+				or not crossing.has("out_a") or not crossing.has("out_b") or not crossing.has("half_depth_m"):
 			continue
 		var resolved:=crossing.duplicate(true)
 		resolved.axis=1-int(approaches[id].axis)
@@ -109,12 +85,16 @@ func mount(parent:Node3D,origin:Vector2)->void:
 	_face_ids.clear()
 	for id:String in crossings:
 		var crossing:Dictionary=crossings[id]
-		for ends:Array in [[crossing.a,crossing.b],[crossing.b,crossing.a]]:
+		for ends:Array in [[crossing.a,crossing.b,crossing.out_a],[crossing.b,crossing.a,crossing.out_b]]:
 			var at:Vector3=ends[0]
 			var toward:Vector3=ends[1]-at
 			toward.y=0.0
 			toward=toward.normalized()
-			var base:=at-toward*HEAD_OFFSET_M+Vector3.UP*0.13
+			# The center station is the pedestrian entry, not a post anchor.
+			# Put the pole outside the crossing's wider painted envelope.
+			var away:Vector2=ends[2]
+			var clearance:=float(crossing.half_depth_m)+0.25
+			var base:=at-toward*HEAD_OFFSET_M+Vector3(away.x*clearance,0.13,away.y*clearance)
 			var pose:=Transform3D(Basis.looking_at(toward,Vector3.UP,true),base+Vector3.UP*HEAD_HEIGHT_M-shift)
 			housing.append(pose)
 			displays.append(pose.translated_local(Vector3(0.0,0.0,0.081)))

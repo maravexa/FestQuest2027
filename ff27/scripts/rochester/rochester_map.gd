@@ -1056,7 +1056,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			return
 	if tile == JunctionPatch.TILE and not _west_main_patch.is_empty():
 		if _west_main_streetscape.is_empty():
-			_west_main_streetscape=Streetscape.bake(rows,_west_main_patch,_deck_height,ground_sampler.sample)
+			_west_main_streetscape=Streetscape.bake(rows,_west_main_patch,_deck_height,ground_sampler.sample,_sample_production_sections)
 		if not _west_main_streetscape.is_empty():
 			_make_streetscape(root,origin)
 		if is_instance_valid(_west_main_signals):

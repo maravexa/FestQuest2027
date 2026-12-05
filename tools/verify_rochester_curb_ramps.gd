@@ -27,6 +27,11 @@ func _exercise()->void:
 	_check("default West Main Fitzhugh pilot mounts one render-only orange pad mesh",is_instance_valid(pilot))
 	if is_instance_valid(pilot):
 		await _surface_contract(map,pilot)
+		var street:Dictionary=map._west_main_streetscape
+		var layouts:Array=street.crossing_layouts
+		await _crossing_contract(map,layouts,street.crossings,[pilot],"West Main/Fitzhugh")
+		if not layouts.is_empty():
+			await _capture_crossing(map,layouts[0],"west-main-crosswalk-fit.png")
 		var lighting:=map.get_node_or_null("RoadLightingPilot")
 		if is_instance_valid(lighting):
 			var fixture_deadline:=Time.get_ticks_msec()+25000
@@ -79,6 +84,25 @@ func _exercise()->void:
 		_check("streamed signal crossing has a tactile mesh on the owning approach tile",is_instance_valid(network))
 		if is_instance_valid(network):
 			await _surface_contract(map,network)
+			var net:Node=map._signal_network
+			var site_id:=str(selected.plan.id).trim_prefix("mc_")
+			var pads:Array[MeshInstance3D]=[]
+			for pos:Vector2i in map._loaded:
+				var warning:MeshInstance3D=map._loaded[pos].get_node_or_null("RochesterDetectableWarnings")
+				if is_instance_valid(warning):
+					pads.append(warning)
+			await _crossing_contract(map,selected.plan.crossings,selected.faces,pads,"streamed signal site")
+			net.refresh(selected.center)
+			var active:Dictionary=net.controllers.get(site_id,{})
+			var heads:Node3D=active.visual.get_node_or_null("PedestrianSignalHeads") if active.has("visual") else null
+			var min_clear:=INF
+			if heads!=null:
+				var facets:=_tactile_facets(pads)
+				for info:Dictionary in heads.get_meta("head_aims",[]):
+					min_clear=minf(min_clear,_distance_to_tactile(info.base,facets))
+			_check("network WALK signal posts stay off the warning plates (nearest %.2f m)"%min_clear,
+				heads!=null and is_finite(min_clear) and min_clear>0.22)
+			await _capture_crossing(map,selected.plan.crossings[0],"network-crosswalk-fit.png")
 			await _capture(map,network,"network-tactile.png")
 	print("FQ_TACTILE complete problems=",_fail)
 	tree.quit(0 if _fail==0 else 1)
@@ -121,6 +145,86 @@ func _surface_contract(map:Node3D,mesh:MeshInstance3D)->void:
 	_check("%s: %d/%d tactile triangles sit on real sidewalk collision (worst %.1f mm)" % [mesh.name,valid,tries,worst_abs_mm],tries>=16 and valid==tries)
 	_check("no raised plate collider; UV is in real metres and plate material is shared",mesh.get_child_count()==0
 		and uv.size()==positions.size() and mesh.material_override.shader==Ramps.TEXTURE)
+
+
+func _crossing_contract(map:Node3D,layouts:Array,faces:PackedVector3Array,pads:Array,label:String)->void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var facets:=_tactile_facets(pads)
+	var entries_ok:=0
+	var samples:=0
+	var supported:=0
+	var worst_delta:=0.0
+	for crossing:Dictionary in layouts:
+		for pair:Array in [[crossing.a,crossing.b,crossing.out_a],[crossing.b,crossing.a,crossing.out_b]]:
+			var direction:Vector3=pair[0]-pair[1]
+			var outward:=Vector3(direction.x,0,direction.z).normalized()
+			var tangent:Vector2=pair[2]
+			var entry:Vector3=pair[0]+outward*0.60
+			var near:=true
+			for shift:float in [-0.53,0.0,0.53]:
+				near=near and _distance_to_tactile(entry+Vector3(tangent.x*shift,0.0,tangent.y*shift),facets)<0.11
+			if near:
+				entries_ok+=1
+			else:
+				print("FQ_TACTILE misaligned crossing=",crossing.source_id," endpoint=",pair[0])
+		var ids:Vector2i=crossing.paint_face_range
+		for i in range(ids.x,ids.y,15):
+			var point:Vector3=(faces[i]+faces[i+1]+faces[i+2])/3.0
+			var ray:=PhysicsRayQueryParameters3D.create(point+Vector3.UP*0.28,point-Vector3.UP*0.16,1)
+			var hit:=map.get_world_3d().direct_space_state.intersect_ray(ray)
+			samples+=1
+			if not hit.is_empty():
+				var vertical:=point.y-float(hit.position.y)
+				worst_delta=maxf(worst_delta,absf(vertical))
+				if hit.collider.is_in_group("rochester_road_surface") and vertical>=-.002 and vertical<.035:
+					supported+=1
+	_check("%s: %d/%d orange ramp mouths align with zebra center/edges"%
+		[label,entries_ok,layouts.size()*2],layouts.size()>=3 and entries_ok==layouts.size()*2)
+	_check("%s: %d/%d zebra probes stay on real pavement (largest offset %.1f mm)"%
+		[label,supported,samples,worst_delta*1000.0],samples>=30 and supported==samples)
+
+
+func _tactile_facets(pads:Array)->Array[PackedVector3Array]:
+	var facets:Array[PackedVector3Array]=[]
+	for mesh:MeshInstance3D in pads:
+		var arrays:=mesh.mesh.surface_get_arrays(0)
+		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+		for i in range(0,indices.size(),3):
+			facets.append(PackedVector3Array([
+				mesh.to_global(vertices[indices[i]]),mesh.to_global(vertices[indices[i+1]]),mesh.to_global(vertices[indices[i+2]])]))
+	return facets
+
+
+func _distance_to_tactile(p:Vector3,facets:Array[PackedVector3Array])->float:
+	var best:=INF
+	for facet:PackedVector3Array in facets:
+		best=minf(best,Walk._pad_distance(Vector2(p.x,p.z),facet))
+	return best
+
+
+func _capture_crossing(map:Node3D,crossing:Dictionary,label:String)->void:
+	if DisplayServer.get_name()=="headless":
+		return
+	var a:Vector3=crossing.a
+	var b:Vector3=crossing.b
+	var across:=(a-b).normalized()
+	var outward:Vector2=crossing.out_a
+	var look:=(a+b)*0.5
+	var camera:=Camera3D.new()
+	camera.fov=48.0
+	map.add_child(camera)
+	camera.global_position=look+across*5.6+Vector3(outward.x*5.5,8.0,outward.y*5.5)
+	camera.look_at(look)
+	camera.make_current()
+	var clock:=get_tree().current_scene.get_node_or_null("Environment/DayNightCycle")
+	if clock!=null:
+		clock.skip_to_phase(&"noon")
+	for i in 56:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/"+label)
+	camera.queue_free()
 
 
 func _capture(map:Node3D,mesh:MeshInstance3D,label:String)->void:

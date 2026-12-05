@@ -19,7 +19,9 @@ const DISTANCE_M := 235.0
 const STEP_S := 0.15
 
 var sites_by_tile: Dictionary = {}
-var curb_crossings: Dictionary = {} # exact production arm, not street name/nearest match
+# Exact source arm and endpoint, mapping to the source-negative and -positive
+# curb center stations in painted approach coordinates (metres from the mouth).
+var curb_crossings: Dictionary = {}
 var sites: Dictionary = {}
 var loaded: Dictionary = {}
 var controllers: Dictionary = {}
@@ -93,7 +95,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 					continue
 				var row:Array=result.rows[i]
 				var row_crossings:Dictionary=curb_crossings.get_or_add(row,{})
-				row_crossings[bool(cut.from_center)]=Vector2(float(crossing.near_station_m),float(crossing.far_station_m))
+				row_crossings[bool(cut.from_center)]=crossing.centers
 				var ends:Dictionary=net.endpoints.get(row,{})
 				var port:Dictionary=ends.get(bool(cut.from_center),{})
 				if not port.is_empty():

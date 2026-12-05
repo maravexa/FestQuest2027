@@ -2,6 +2,7 @@
 ## not a claim about municipal survey dimensions. All points are map meters.
 extends RefCounted
 
+const Paint := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const CurbRamps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const SourceBinding = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SIDEWALK_M := 2.1
@@ -14,7 +15,8 @@ const ROAD_STEP_M := 2.0
 const SIDEWALK_STEP_M := 2.15
 const END_TAPER_M := 2.6
 
-static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: Callable) -> Dictionary:
+static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: Callable,
+		sample_sections:Callable) -> Dictionary:
 	if patch.get("cuts",{}).size() != 4:
 		return {}
 	var arms: Array[Dictionary] = []
@@ -27,7 +29,7 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		if dir.length_squared() < 0.95 or point.distance_to(end) < 10.0:
 			return {}
 		arms.append({
-			"row": row, "end_is_b": cut.from_center, "source_length": Vector2(row[0],row[1]).distance_to(Vector2(row[2],row[3])),
+			"row": row, "cut":cut, "end_is_b": cut.from_center, "source_length": Vector2(row[0],row[1]).distance_to(Vector2(row[2],row[3])),
 			"point": point,"dir": dir,"right": Vector2(-dir.y,dir.x),"length": point.distance_to(end),
 			"route": str(row[7]),"angle": fposmod(dir.angle(),TAU),"a_left": cut.left,"a_right": cut.right,
 			"corner_left": 0.0,"corner_right": 0.0
@@ -40,6 +42,7 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 	var scoring := PackedVector3Array()
 	var crossings := PackedVector3Array()
 	var tactile:Array[Dictionary]=[]
+	var crossing_layouts:Array[Dictionary]=[]
 	var corner_count := 0
 	for i in range(arms.size()):
 		var a: Dictionary = arms[i]
@@ -97,16 +100,34 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		_quad(curb,inner_b,port_b[3],port_b[0],ring[-1])
 		_wall(curb,ring[0],ring[-1],0.08)
 		corner_count += 1
-	for arm in arms:
-		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,-1.0,deck_at,terrain_at)
-		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,1.0,deck_at,terrain_at)
-		_crosswalk(crossings,arm,deck_at)
+	for arm:Dictionary in arms:
+		var sections:Array=sample_sections.call(arm.row,arm.cut)
+		var layout:Dictionary={}
+		if sections.size()>=2:
+			var at_a:bool=arm.end_is_b
+			var sampled:=Paint._approach(sections,at_a)
+			var left:=ramp_plateau(arm.corner_left)
+			var right:=ramp_plateau(arm.corner_right)
+			var centers:=Vector2((left.x+left.y)*0.5,(right.x+right.y)*0.5)
+			if not at_a:
+				centers=Vector2(centers.y,centers.x)
+			# The existing corner control points force different setbacks.
+			# Skew the painted corridor toward both pavers; keep it clear of
+			# the separately controlled stop line even after a profile edit.
+			var half_depth:=minf(0.95,Paint.WEST_MAIN_BAR_M-Paint.BAR_DEPTH_M*0.5-0.10-maxf(centers.x,centers.y))
+			layout=CurbRamps.stamp_crossing(crossings,sampled,centers,half_depth,str(arm.row[9]),"authored_west_main")
+			if not layout.is_empty():
+				crossing_layouts.append(layout)
+		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,-1.0,deck_at,terrain_at,not layout.is_empty())
+		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,1.0,deck_at,terrain_at,not layout.is_empty())
 	return {"walks": walks,"curbs": curb,"shoulders": shoulders,"scoring": scoring,
-		"crossings":crossings,"tactile":tactile,"curb_grades":curb_grades,"corners": corner_count,"arms": arms}
+		"crossings":crossings,"crossing_layouts":crossing_layouts,"tactile":tactile,
+		"curb_grades":curb_grades,"corners": corner_count,"arms": arms}
+
 
 
 static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders: PackedVector3Array,
-		curb_grades: PackedVector3Array, scoring: PackedVector3Array, tactile:Array[Dictionary],arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
+		curb_grades: PackedVector3Array, scoring: PackedVector3Array, tactile:Array[Dictionary],arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable, has_crossing:bool) -> void:
 	var first: float = arm.corner_left if side < 0.0 else arm.corner_right
 	var end: float = arm.length-0.12
 	var n := maxi(1,ceili((end-first)/SIDEWALK_STEP_M))
@@ -114,7 +135,7 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 	var cuts:Array[float]=[first,end]
 	for i in range(1,n):
 		cuts.append(lerpf(first,end,float(i)/float(n)))
-	for point:float in CurbRamps.split(first,end,plateau):
+	for point:float in CurbRamps.split(first,end,plateau) if has_crossing else []:
 		if not cuts.has(point):
 			cuts.append(point)
 	cuts.sort()
@@ -124,10 +145,11 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 		var previous:=cuts[i-1]
 		if station-previous<.001:
 			continue
-		var lip:=ramp_lip(station,first)
+		var lip:=ramp_lip(station,first) if has_crossing else CURB_HEIGHT_M
 		var next := _section(arm,station,first,end,side,deck_at,terrain_at,lip)
-		if CurbRamps.on_plateau((station+previous)*.5,plateau):
-			tactile.append({"quad":CurbRamps.pad(old[0],old[1],next[0],next[1]),"from":previous-plateau.x,"to":station-plateau.x})
+		if has_crossing and CurbRamps.on_plateau((station+previous)*.5,plateau):
+			tactile.append({"quad":CurbRamps.pad(old[0],old[1],next[0],next[1]),"from":previous-plateau.x,
+				"to":station-plateau.x,"source_id":str(arm.row[9]),"side":side})
 		_quad(walk,old[0],next[0],next[1],old[1])
 		_quad(shoulders,old[1],next[1],next[2],old[2])
 		# Concrete at the curb bevel and collision come from the same faces.
@@ -232,18 +254,6 @@ static func _walk_height(surface:PackedVector3Array,p:Vector2)->float:
 		if minf(beta,gamma)>=-.001 and beta+gamma<=1.001:
 			return a.y+(b.y-a.y)*beta+(c.y-a.y)*gamma
 	return NAN
-
-
-static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callable) -> void:
-	var a: Vector2 = arm.point+arm.dir*1.1
-	var b: Vector2 = arm.point+arm.dir*3.25
-	var a_height := _height(arm,1.1,deck_at)+0.035
-	var b_height := _height(arm,3.25,deck_at)+0.035
-	for i in range(-4,5):
-		var offset: Vector2 = arm.right*float(i)*minf(0.82, (_half_width(arm,1.1)-0.3)/4.5)
-		var half: Vector2 = arm.right*0.165
-		_quad(out,_xyz(a+offset-half,a_height),_xyz(b+offset-half,b_height),
-			_xyz(b+offset+half,b_height),_xyz(a+offset+half,a_height))
 
 
 static func _half_width(arm: Dictionary, station: float) -> float:

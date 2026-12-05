@@ -91,7 +91,10 @@ func _exercise()->void:
 			phase_index=i
 			break
 		enter_time+=float(phase.duration)
-	control.advance(fposmod(enter_time-control._clock,control._cycle_duration)+0.2)
+	# Update the authoritative clock, not just the visual controller. The
+	# actors and painted indicators now use separate instances of the plan.
+	net._elapsed+=fposmod(enter_time-control._clock,control._cycle_duration)+0.2
+	net.refresh(entry.center)
 	var green:Dictionary=net.pedestrian_at(id,key)
 	var displays:MultiMesh=heads.get_node("PedestrianDisplays").multimesh
 	var can_read_gpu:=DisplayServer.get_name()!="headless"
@@ -101,18 +104,21 @@ func _exercise()->void:
 	for approach:Dictionary in control.approaches.values():
 		if int(approach.axis)!=int(control.approaches[str(key)].axis):
 			for motion:StringName in [&"right",&"left"]:
-				turning_yield=turning_yield or (control._turn_crossing(approach,motion) \
-					and control.movement_at(StringName(approach.id),motion).permission=="yield")
+				var movement:Dictionary=control.movement_at(StringName(approach.id),motion)
+				turning_yield=turning_yield or (str(key) in movement.get("crossed_source_ids",[]) \
+					and movement.get("yield_for_crossing",false) and movement.permission=="yield")
 	_check("WALK presents a white display without permitting conflicting vehicle or turning entry",
 		green.indication=="walk" and green.may_enter and is_equal_approx(first_custom,0.5) and turning_yield \
 		and not control.movement_at(key).may_enter)
-	control.advance(7.45)
+	net._elapsed+=7.45
+	net.refresh(entry.center)
 	var clearing:Dictionary=net.pedestrian_at(id,key)
 	_check("flashing hand allows clearance for measured width and forbids new starts",
 		clearing.indication=="clear" and not clearing.may_enter and clearing.may_clear \
 		and clearing.clearance_s>=ceilf(float(cross.distance_m)/1.0668) \
 		and clearing.seconds_to_clear>0 and (displays.get_instance_custom_data(0).r>0.9 if can_read_gpu else control._pedestrians._shown[0]==2))
-	control.advance(float(control._phase_plan[phase_index].duration)-float(control._elapsed_in_phase)+0.05)
+	net._elapsed+=float(control._phase_plan[phase_index].duration)-float(control._elapsed_in_phase)+0.05
+	net.refresh(entry.center)
 	var stopped:Dictionary=net.pedestrian_at(id,key)
 	_check("yellow/all-red phase and absent approaches cannot open a pedestrian crossing",
 		stopped.indication=="dont_walk" and not stopped.may_enter and not stopped.may_clear \

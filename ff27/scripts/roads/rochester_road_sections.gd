@@ -2,6 +2,7 @@
 ## Crown heights are representative, not design/survey data for an individual street.
 extends RefCounted
 
+const TurnMarkings = preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
@@ -178,7 +179,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 
 static func _paint_buffer(pilot: bool, city: bool, trimmed: bool, terminal: Dictionary, width: float) -> float:
 	if pilot:
-		return 3.7 # West Main zebra reaches 3.25 m past the patch edge.
+		return TurnMarkings.WEST_MAIN_BAR_M # Keep lane stripes out of the whole skewed zebra.
 	if not city:
 		return 0.0
 	if trimmed:

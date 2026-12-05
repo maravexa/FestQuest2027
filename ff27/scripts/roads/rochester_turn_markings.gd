@@ -10,7 +10,6 @@ const SOUTH_BAR_M := 5.15
 const BAR_DEPTH_M := 0.45
 const SURFACE_LIFT_M := 0.013
 const ARROW_SIZE_M := Vector2(1.55,4.10)
-const WEST_MAIN_CROSSWALK_END_M := 3.25
 const SOUTH_ARROW_STATIONS_M := [11.25,28.3]
 static var _paint: ShaderMaterial
 

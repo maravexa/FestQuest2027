@@ -2,6 +2,7 @@
 ## Distances are game dimensions. Sites come from the crossing builder, not GPS guesses.
 extends RefCounted
 
+const Paint := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const TEXTURE := preload("res://ff27/scripts/roads/rochester_tactile_paver.gdshader")
 const LIP_M := 0.018
 const BLEND_M := 1.55
@@ -11,8 +12,57 @@ const STRIP_BIAS_M := 0.003
 const CURB_JOIN_M := 0.025
 
 static func range_for(near_m:float,far_m:float)->Vector2:
-	var center := (near_m+far_m)*0.5
+	return range_at((near_m+far_m)*0.5)
+
+
+static func range_at(center:float)->Vector2:
 	return Vector2(center-PAD_WIDTH_M*0.5,center+PAD_WIDTH_M*0.5)
+
+## Build one zebra centered on the same two curb stations used by the ramps.
+## The two sides may have different setbacks at a skewed junction. x in the
+## paint sampler follows the source row, even for a reversed approach.
+static func stamp_crossing(draw:PackedVector3Array,approach:Dictionary,centers:Vector2,
+		half_depth:float,source_id:String,provenance:String)->Dictionary:
+	var near_station:=minf(centers.x,centers.y)-half_depth
+	var far_station:=maxf(centers.x,centers.y)+half_depth
+	if near_station<0.0 or float(approach.length)<far_station or half_depth<PAD_WIDTH_M*0.5:
+		return {}
+	var a_frame:=Paint._frame_at(approach,centers.x)
+	var b_frame:=Paint._frame_at(approach,centers.y)
+	if a_frame.is_empty() or b_frame.is_empty():
+		return {}
+	var half_width:=minf(float(a_frame.width),float(b_frame.width))
+	if half_width<2.7 or half_width>8.25:
+		return {}
+	var a:=Paint._point_at(approach,Vector2(-float(a_frame.width),centers.x))
+	var b:=Paint._point_at(approach,Vector2(float(b_frame.width),centers.y))
+	if not a.is_finite() or not b.is_finite():
+		return {}
+	var count:=clampi(roundi((half_width*2.0-0.65)/0.73)+1,7,23)
+	var first_vertex:=draw.size()
+	for i in count:
+		var center:=lerpf(0.325/half_width,1.0-0.325/half_width,float(i)/float(count-1))
+		var lo:=center-0.16/(2.0*half_width)
+		var hi:=center+0.16/(2.0*half_width)
+		var quad:=PackedVector2Array([
+			_paint_point(approach,centers,lo,-half_depth),_paint_point(approach,centers,hi,-half_depth),
+			_paint_point(approach,centers,hi,half_depth),_paint_point(approach,centers,lo,half_depth)
+		])
+		if not Paint._stamp(draw,approach,quad):
+			draw.resize(first_vertex)
+			return {}
+	return {"source_id":source_id,"a":a,"b":b,
+		"distance_m":Vector2(a.x-b.x,a.z-b.z).length(),"provenance":provenance,
+		"out_a":a_frame.out,"out_b":b_frame.out,"centers":centers,"half_depth_m":half_depth,
+		"near_station_m":near_station,"far_station_m":far_station,
+		"paint_face_range":Vector2i(first_vertex,draw.size())}
+
+
+static func _paint_point(approach:Dictionary,centers:Vector2,across:float,along:float)->Vector2:
+	var station:=lerpf(centers.x,centers.y,across)+along
+	var width:float=Paint._frame_at(approach,station).width
+	return Vector2((across*2.0-1.0)*width,station)
+
 
 static func lip_at(s:float,plateau:Vector2,normal_lip:float)->float:
 	var distance:=maxf(maxf(plateau.x-s,s-plateau.y),0.0)

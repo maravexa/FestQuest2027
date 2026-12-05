@@ -81,8 +81,8 @@ func _exercise() -> void:
 	var visible_triangles := 0
 	for part in ["walks","curbs","shoulders","scoring","crossings"]:
 		visible_triangles += int(baked[part].size())/3
-	_check("one tile adds only %d local triangles, with four painted crosswalks" % visible_triangles,
-		visible_triangles <= 1800 and baked.crossings.size() == 4*9*6)
+	_check("one tile adds only %d local triangles, with four facet-aligned painted crosswalks" % visible_triangles,
+		visible_triangles <= 3200 and baked.crossing_layouts.size()==4 and baked.crossings.size()>4*9*6)
 	_check("crosswalks are a paint layer and never a separate driving surface",
 		cell.get_node("RochesterCrosswalks").get_child_count() == 0)
 	await tree.physics_frame

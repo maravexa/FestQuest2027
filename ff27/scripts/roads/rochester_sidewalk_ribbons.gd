@@ -35,13 +35,10 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 			station.append(station[-1]+Vector2(delta.x,delta.z).length())
 		var length:=float(station[-1])
 		var crossing:Dictionary=curb_crossings.get(run.row,{})
-		var ranges:Array[Vector2]=[]
-		if crossing.has(true):
-			var span:Vector2=crossing[true]
-			ranges.append(Ramps.range_for(span.x,span.y))
-		if crossing.has(false):
-			var span:Vector2=crossing[false]
-			ranges.append(Ramps.range_for(length-span.y,length-span.x))
+		# Positive source UV is the left mesh edge in _section, no matter
+		# which endpoint the crosswalk is measured from. Reuse each edge's
+		# compiled station instead of averaging potentially skewed paint.
+		var ramp_ranges:Dictionary={1:_ramp_ranges(crossing,length,1),-1:_ramp_ranges(crossing,length,-1)}
 		var clearance := {1:Vector2(_setback(run,sections[0],true,1),_setback(run,sections[-1],false,1)),
 			-1:Vector2(_setback(run,sections[0],true,-1),_setback(run,sections[-1],false,-1))}
 		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
@@ -55,6 +52,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 				continue
 			var banked:=banks!=null and sampler!=null and (bank_segments.is_empty() or bool(bank_segments[i-1]))
 			for side: int in [1,-1]:
+				var ranges:Array[Vector2]=ramp_ranges[side]
 				var ends: Vector2 = clearance[side]
 				var inset_a := ends.x
 				var inset_b := ends.y
@@ -148,6 +146,17 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		tactile.index()
 		result["tactile"]=tactile.commit()
 	return result
+
+
+static func _ramp_ranges(crossing:Dictionary,length:float,side:int)->Array[Vector2]:
+	var ranges:Array[Vector2]=[]
+	if crossing.has(true):
+		var centers:Vector2=crossing[true]
+		ranges.append(Ramps.range_at(centers.y if side==1 else centers.x))
+	if crossing.has(false):
+		var centers:Vector2=crossing[false]
+		ranges.append(Ramps.range_at(length-(centers.y if side==1 else centers.x)))
+	return ranges
 
 
 static func _setback(run: Dictionary, section: Dictionary, start: bool, side: int) -> float:
