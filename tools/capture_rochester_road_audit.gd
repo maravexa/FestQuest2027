@@ -329,7 +329,7 @@ func _run() -> void:
 					if not edge.is_empty() and edge.collider.is_in_group("rochester_bridge_edge_barrier"):barriers+=1
 			var pier:=world.intersect_ray(PhysicsRayQueryParameters3D.create(
 				Vector3(6510.,80.5,-6313.70),Vector3(6550.,80.5,-6313.70)))
-			var pier_hit:=not pier.is_empty() and pier.collider.is_in_group("rochester_structure_support")
+			var pier_hit:bool=not pier.is_empty() and pier.collider.is_in_group("rochester_structure_support")
 			print("FQ_BAY_BRIDGE_PHYSICS travel_lane_hits=",lanes," rail_hits=",barriers," pier_hit=",pier_hit)
 			if lanes<6 or barriers<4 or not pier_hit:
 				tree.quit(1)

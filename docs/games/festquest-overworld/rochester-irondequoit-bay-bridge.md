@@ -34,3 +34,12 @@ is not added by this bridge work.
 - `python3 tools/bake_rochester_bay_waterline.py --census <Census ZIP> --check` verifies the shoreline data.
 - `godot --headless --path . res://tools/verify_rochester_bay_bridge.tscn` validates lane widths, active independent profiles and tile-owned pier/rail plans.
 - `FQ_ROAD_AUDIT_BAY=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1 tools/capture_rochester_road_audit.sh` captures both landings and the trusses with native streamed geometry and physics.
+
+On Xena's High Forward+ run, the bridge visibly carried all six painted
+lanes, the exterior parapets and shared median, and the trusses and pier
+lines over the mapped bay surface. Native physics hit six lane centers, four
+barrier rays, and a concrete pier. The two independent deck contact rays
+were within 0.152 m of the USGS samples. Emitted wheel-track grade across the
+main deck peaked at 0.96%; the optional wider approach crown is steeper, up
+to 4.47% on one outside wheel track. Both direct roughly 700 m routes remain
+navigable in their legal directions.
