@@ -90,7 +90,14 @@ def build_report(roster, payload, world):
         if id_ is not None and geom and geom.get("x") is not None and geom.get("y") is not None:
             points[int(id_)].append((round(geom["x"] - 287550, 3), round(4781100 - geom["y"], 3)))
     index = load_nodes(world)
+    compiled = world.get("junction_geometry_joined")
+    # The base source pack has no compiled surface evidence. Preserve unknown
+    # rather than labeling it as a missing patch when only source is available.
+    fitted = None if compiled is None else {
+        tuple(round(i * 100) for i in xy) for xy in compiled
+    }
     coverage = Counter()
+    simple_with_patch = 0
     records = {}
     for id_, name in sorted(official.items()):
         locations = points[id_]
@@ -100,10 +107,16 @@ def build_report(roster, payload, world):
             category = "duplicate_source_points" if locations else "no_source_point"
             nodes = []
         coverage[category] += 1
+        for node in nodes:
+            key = tuple(round(i * 100) for i in node["point"])
+            node["compiled_patch"] = None if fitted is None else key in fitted
+        if category == "simple_geometry_candidate" and nodes[0]["compiled_patch"] is True:
+            simple_with_patch += 1
         records[str(id_)] = {"name": name, "county_points": sorted(locations), "triage": category, "graph_nodes": nodes}
     return {"note": "Locations and road graph triage only; no verified runtime geometry or real-world phase plan implied.",
             "point_source": POINT_SOURCE,
             "city_three_color": len(official),
+            "simple_candidates_with_compiled_patch": None if fitted is None else simple_with_patch,
             "coverage": dict(coverage), "records": records}
 
 
@@ -119,7 +132,8 @@ def main():
         packed = gzip.decompress(packed)
     report = build_report(args.roster.read_text(), json.loads(args.points.read_text()), json.loads(packed))
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({"city_three_color": report["city_three_color"], "coverage": report["coverage"]}, sort_keys=True))
+    print(json.dumps({key: report[key] for key in
+                      ("city_three_color", "coverage", "simple_candidates_with_compiled_patch")}, sort_keys=True))
 
 
 if __name__ == "__main__":
