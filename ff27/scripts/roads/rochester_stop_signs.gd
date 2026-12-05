@@ -2,6 +2,7 @@
 ## authority uses the same directed approach independently of visual LOD.
 extends RefCounted
 
+const Breakaway := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
 const Data := preload("res://ff27/data/rochester/rochester_stop_records.gd")
 const TILE_M := 256.0
 const QUERY_CELL_M := 48.0
@@ -28,10 +29,13 @@ var by_cell: Dictionary={}
 var _deck_at: Callable
 var _standard: ArrayMesh
 var _all_way: ArrayMesh
+var _broken: Dictionary = {}
+var _post_shape: CylinderShape3D
 
 
 func configure(deck_at:Callable)->void:
 	_deck_at=deck_at
+	_broken.clear()
 	by_tile.clear()
 	by_cell.clear()
 	for row:Array in Data.RECORDS:
@@ -55,7 +59,17 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		var height:=float(sampler.call(point))
 		if not is_finite(height):
 			continue
-		batches[int(row[13])].append(placement(row,origin,height))
+		batches[int(row[13])].append({"form":placement(row,origin,height),"key":"%s:%s"%[row[10],row[8]]})
+	var shafts := Breakaway.new()
+	shafts.name = "StopSignPostCollisions"
+	shafts.collision_layer = 1
+	shafts.collision_mask = 0
+	shafts.add_to_group("rochester_stop_sign_pole")
+	root.add_child(shafts)
+	if not is_instance_valid(_post_shape):
+		_post_shape = CylinderShape3D.new()
+		_post_shape.radius = 0.055
+		_post_shape.height = SIGN_BOTTOM_M+SIGN_WIDTH_M
 	for k in batches.size():
 		var forms:Array=batches[k]
 		if forms.is_empty():
@@ -68,7 +82,7 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		mesh.mesh=_all_way if k>0 else _standard
 		mesh.instance_count=forms.size()
 		for i in forms.size():
-			mesh.set_instance_transform(i,forms[i])
+			mesh.set_instance_transform(i,forms[i].form)
 		var batch:=MultiMeshInstance3D.new()
 		batch.name="RochesterStopAllWay" if k>0 else "RochesterStopSigns"
 		batch.multimesh=mesh
@@ -78,6 +92,14 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		# because it is far from the MultiMesh instance's tile origin.
 		batch.visibility_range_end=520.0
 		root.add_child(batch)
+		for i in forms.size():
+			var form: Transform3D = forms[i].form
+			var pole := CollisionShape3D.new()
+			pole.shape = _post_shape
+			pole.position = form.origin+Vector3.UP*(0.5*_post_shape.height)
+			shafts.add_child(pole)
+			var fixture := shafts.own_fixture(pole,form,_broken,forms[i].key,Breakaway.SIGN)
+			Breakaway.register_batched(fixture,batch,i,form)
 
 
 static func placement(row:Array,origin:Vector2,height:float)->Transform3D:

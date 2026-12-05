@@ -3,6 +3,7 @@
 ## Never interpreted as Rochester's actual legal signal timing.
 extends Node
 
+const Breakaway := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
 const Junction := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const Pedestrian := preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
 const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
@@ -32,11 +33,13 @@ var _pedestrians:=Pedestrian.new()
 var _index := 0
 var _elapsed_in_phase := 0.0
 var _lenses: Array = []
+var _broken_masts: Dictionary = {}
 static var _mesh_library: Dictionary = {}
 
 
 func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictionary = WEST_MAIN_PLAN, prepare_lenses: bool = true) -> void:
 	_invalidate()
+	_broken_masts.clear()
 	if not validate_plan(plan):
 		return
 	_layout=plan.duplicate(true)
@@ -242,7 +245,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 		"crossed_source_ids":crossed_ids,"yield_for_crossing":crossing_active,"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
 
 
-func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable())->void:
+func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable(),history:Variant=null)->void:
 	if approaches.size()<3:
 		return
 	var visual:=Node3D.new()
@@ -256,7 +259,7 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 	var frames: Dictionary={}
 	var lenses:=[ [[],[],[]], [[],[],[]] ]
 	var heads: Array[Dictionary]=[]
-	var shafts:=StaticBody3D.new()
+	var shafts:=Breakaway.new()
 	shafts.name="TrafficSignalMasts"
 	shafts.collision_layer=1
 	shafts.collision_mask=0
@@ -285,22 +288,29 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 		shape.shape=mast_shape
 		shape.position=stem+Vector3.UP*(mast_shape.height*0.5)
 		shafts.add_child(shape)
+		var mount := Transform3D(Basis.IDENTITY,stem)
+		var saved: Dictionary = _broken_masts if history==null else history
+		var fixture := shafts.own_fixture(shape,mount,saved,str(item.id),Breakaway.SIGNAL)
 		var beam_end:=_xyz(far-right*1.80-local_origin,y)
 		var span_begin:=_xyz(curb-local_origin,y)
-		_add_geometry(frames,"pole",Transform3D(Basis.IDENTITY,stem+Vector3.UP*3.45))
+		_add_geometry(frames,"pole",Transform3D(Basis.IDENTITY,stem+Vector3.UP*3.45),fixture)
+		# The concrete/steel foot stays attached to the pavement.
 		_add_geometry(frames,"base",Transform3D(Basis.IDENTITY,stem+Vector3.UP*0.12))
-		_add_geometry(frames,"brace",_bar(span_begin,beam_end))
+		_add_geometry(frames,"brace",_bar(span_begin,beam_end),fixture)
+		var beam := _bar(span_begin-stem,beam_end-stem)
+		Breakaway.add_fall_box(fixture,Vector3(0.22,span_begin.distance_to(beam_end),0.22),
+			Transform3D(beam.basis.orthonormalized(),beam.origin))
 		for lateral:float in [float(item.width)*0.47,-0.75]:
 			var q:=_xyz(far+right*lateral-local_origin,y-0.82)
 			var b:=Basis.looking_at(_xyz(-approach,0.0))
 			var pose:=Transform3D(b,q)
-			_add_geometry(frames,"back",pose)
-			_add_geometry(frames,"shell",pose.translated_local(Vector3(0.0,0.0,0.075)))
-			_add_geometry(frames,"hanger",pose.translated_local(Vector3(0.0,0.70,0.0)))
+			_add_geometry(frames,"back",pose,fixture)
+			_add_geometry(frames,"shell",pose.translated_local(Vector3(0.0,0.0,0.075)),fixture)
+			_add_geometry(frames,"hanger",pose.translated_local(Vector3(0.0,0.70,0.0)),fixture)
 			for i in 3:
 				var at:=pose.translated_local(Vector3(0.0,0.36-i*0.36,0.18))
-				_add_geometry(frames,"hood",at)
-				lenses[item.axis][i].append(at.translated_local(Vector3(0.0,0.0,0.028)))
+				_add_geometry(frames,"hood",at,fixture)
+				lenses[item.axis][i].append({"form":at.translated_local(Vector3(0.0,0.0,0.028)),"fixture":fixture})
 			heads.append({"id":item.id,"axis":item.axis,"out":approach,
 				"face":pose.basis.z,"position":q+_xyz(local_origin,0.0),"pole":stem+_xyz(local_origin,0.0)})
 	for key: String in frames:
@@ -407,18 +417,22 @@ func _batch(parent:Node3D,mesh:Mesh,items:Array,label:String)->void:
 	multi.mesh=mesh
 	multi.instance_count=items.size()
 	for i in items.size():
-		multi.set_instance_transform(i,items[i])
+		multi.set_instance_transform(i,items[i].form)
 	var batch:=MultiMeshInstance3D.new()
 	batch.name=label
 	batch.multimesh=multi
 	batch.visibility_range_end=VIEW_M
 	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(batch)
+	for i in items.size():
+		var fixture: Dictionary = items[i].fixture
+		if not fixture.is_empty():
+			Breakaway.register_batched(fixture,batch,i,items[i].form,label.begins_with("Lens_"))
 
 
-func _add_geometry(batches:Dictionary,key:String,form:Transform3D)->void:
+func _add_geometry(batches:Dictionary,key:String,form:Transform3D,fixture:Dictionary={})->void:
 	var instances: Array = batches.get_or_add(key,[])
-	instances.append(form)
+	instances.append({"form":form,"fixture":fixture})
 
 
 func _bar(a:Vector3,b:Vector3)->Transform3D:

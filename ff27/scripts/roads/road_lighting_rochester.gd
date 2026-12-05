@@ -1,6 +1,7 @@
 ## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
 
+const Breakaway := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
 const IntersectionLighting := preload("res://ff27/scripts/roads/rochester_intersection_lighting.gd")
 const GroundSampler := preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const PavementAtlas := preload("res://ff27/scripts/roads/rochester_pavement_light_atlas.gd")
@@ -39,6 +40,7 @@ const MAX_SIGN_LIGHTS := 12
 const MAX_LIVE_SIGNS := 12
 const CIVIC_SLICE_USEC := 4200
 const FOOT_RAYS_PER_TICK := 14
+const DAMAGE_ATLAS_DELAY_S := 4.0
 
 var _civic_setup_ms := 0.0
 var _civic_peak_slice_ms := 0.0
@@ -57,8 +59,13 @@ var _fixture_cells: Dictionary = {}
 var _cell_ids: Dictionary = {}
 var _sign_cells: Dictionary = {}
 var _live_signs: Dictionary = {}
+var _broken_signs: Dictionary = {}
+var _broken_lamps: Dictionary = {}
+var _damage_atlas_wait := -1.0
 var _mast_shape: CylinderShape3D
 var _short_shape: CylinderShape3D
+var _speed_post_shape: CylinderShape3D
+var _outreach_shape: BoxShape3D
 var _high: Array[ArrayMesh] = []
 var _low: Array[ArrayMesh] = []
 var _lamp_material: StandardMaterial3D
@@ -132,7 +139,7 @@ func _start() -> void:
 			group.queue_free()
 			_fixture_cells.erase(cell)
 	_city_ready=true
-	_night_fill.prepare(_fixtures,map)
+	_rebuild_damage_atlas(false)
 	_elapsed=REFRESH_SEC
 
 
@@ -266,6 +273,7 @@ func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "",
 	var entries: Array = _sign_cells.get_or_add(cell,[])
 	entries.append({"p":p,"base":base,"row":row,"lamp_mount":on_lamp,"name":node_name})
 	if on_lamp:
+		entries.back()["fixture_id"] = _fixtures.size()
 		_fixtures.append({"base":base,"head":base+Vector3.UP*POLE_HEIGHT_M-out*OUTREACH_M,
 			"outward":out,"cell":cell,"street":"Street-name junction","elevated":false,"name_mount":true})
 
@@ -276,6 +284,8 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 		for z in range(-2,3):
 			var cell := origin+Vector2i(x,z)
 			for entry: Dictionary in _sign_cells.get(cell,[]):
+				if _broken_signs.has(str(entry.p)) or _broken_lamps.has(str(entry.get("fixture_id",-1))):
+					continue
 				var p: Vector2 = entry.p
 				var active:=_live_signs.has(p)
 				# Visibility hysteresis and a hard radius and instance cap.
@@ -314,11 +324,15 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 		signpost.position=entry.base
 		add_child(signpost)
 		_live_signs[p]=signpost
-		if not mounting and not posted:
-			var body:=_pole_body()
+		if not mounting:
+			var body := _pole_body()
+			var visuals := signpost.get_children()
 			signpost.add_child(body)
-			_attach_collider(body,Vector3.ZERO,_short_shape)
-			if row.size()>=9:
+			var pole := _attach_collider(body,Vector3.ZERO,_speed_post_shape if posted else _short_shape)
+			var fixture := body.own_fixture(pole,Transform3D.IDENTITY,_broken_signs,str(p),Breakaway.SIGN)
+			for piece: Node3D in visuals:
+				Breakaway.register_detached(fixture,piece)
+			if not posted and row.size()>=9:
 				_foot_jobs.append({"sign":signpost,"entry":entry,"body":body,"tries":22})
 	for p: Vector2 in _live_signs.keys():
 		if not keep.has(p):
@@ -336,6 +350,9 @@ func _build_visuals() -> void:
 	_low = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,true,_lamp_material)
 	_mast_shape = _pole_shape(0.14,4.9)
 	_short_shape = _pole_shape(0.06,3.42)
+	_speed_post_shape = _pole_shape(0.047,2.45)
+	_outreach_shape = BoxShape3D.new()
+	_outreach_shape.size = Vector3(0.22,0.30,OUTREACH_M)
 	_index_fixtures(0)
 
 
@@ -377,8 +394,15 @@ func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
 	for i in ids.size():
 		var id:int=ids[i]
 		var p:Vector3=_fixtures[id].base-center
-		_attach_collider(collision,p,_mast_shape)
-		if _fixtures[id].has("city_id") or _fixtures[id].has("junction"):
+		var item: Dictionary = _fixtures[id]
+		var pole := _attach_collider(collision,p,_mast_shape)
+		var form := Transform3D(Basis.looking_at(-Vector3(item.outward)),p)
+		var fixture := collision.own_fixture(pole,form,_broken_lamps,str(id),Breakaway.LIGHT,_on_lamp_break.bind(id))
+		fixture.fall_shapes.append({"shape":_outreach_shape,
+			"form":Transform3D(Basis.IDENTITY,Vector3(0.0,POLE_HEIGHT_M-0.42,-OUTREACH_M*0.5))})
+		for j in 2:
+			Breakaway.register_batched(fixture,group.get_child(j),i,form,j==1)
+		if not pole.disabled and (_fixtures[id].has("city_id") or _fixtures[id].has("junction")):
 			_foot_jobs.append({"id":id,"idx":i,"cell":group,"body":collision,"tries":22})
 	return group
 
@@ -397,7 +421,7 @@ func _physics_process(_delta:float)->void:
 		# raw Variant before projecting the previously freed Object's type.
 		if not is_instance_valid(job.get("body")):
 			continue
-		var body:StaticBody3D=job.body
+		var body:Breakaway=job.body
 		var source:Dictionary
 		var at:Vector3
 		if not body.is_inside_tree() or body.collision_layer==0:
@@ -408,6 +432,8 @@ func _physics_process(_delta:float)->void:
 			source=job.entry
 		else:
 			if not is_instance_valid(job.cell) or not job.cell.visible:
+				continue
+			if _broken_lamps.has(str(job.id)):
 				continue
 			source=_fixtures[job.id]
 		at=source.base
@@ -436,13 +462,9 @@ func _physics_process(_delta:float)->void:
 		var idx:int=job.idx
 		var flag:CollisionShape3D=body.get_child(idx)
 		flag.position.y=local_y+0.5*_mast_shape.height
-		for n in 2:
-			var mesh:MultiMesh=job.cell.get_child(n).multimesh
-			var center:Vector3=job.cell.position
-			var basis:=Basis.looking_at(-Vector3(source.outward))
-			# Reapply the CPU transform even on renderers that do not expose
-			# a readable MultiMesh transform (e.g. headless/compat test backends).
-			mesh.set_instance_transform(idx,Transform3D(basis,Vector3(source.base)-center))
+		var center:Vector3=job.cell.position
+		var basis:=Basis.looking_at(-Vector3(source.outward))
+		body.update_fixture_transform(flag,Transform3D(basis,Vector3(source.base)-center))
 		var head:Vector3=source.head
 		head.y+=lift
 		source.head=head
@@ -464,8 +486,8 @@ func _pole_shape(radius: float,height: float) -> CylinderShape3D:
 	return shape
 
 
-func _pole_body() -> StaticBody3D:
-	var body := StaticBody3D.new()
+func _pole_body() -> Breakaway:
+	var body := Breakaway.new()
 	body.name = "StreetPoleCollision"
 	body.collision_layer = 1
 	body.collision_mask = 0
@@ -473,11 +495,37 @@ func _pole_body() -> StaticBody3D:
 	return body
 
 
-func _attach_collider(body: StaticBody3D,base: Vector3,shape: CylinderShape3D) -> void:
+func _attach_collider(body: StaticBody3D,base: Vector3,shape: CylinderShape3D) -> CollisionShape3D:
 	var p:=CollisionShape3D.new()
 	p.shape=shape
 	p.position=base+Vector3.UP*(0.5*shape.height)
 	body.add_child(p)
+	return p
+
+
+func _on_lamp_break(id: int) -> void:
+	var spot := _assignments.find(id)
+	if spot >= 0:
+		_assignments[spot] = -1
+		_spots[spot].hide()
+	_elapsed = REFRESH_SEC
+	if _damage_atlas_wait<0.0:
+		_damage_atlas_wait=DAMAGE_ATLAS_DELAY_S
+
+
+func _rebuild_damage_atlas(keep_previous: bool) -> void:
+	_damage_atlas_wait=-1.0
+	var map := get_parent()
+	if not _city_ready or not is_instance_valid(map) or not is_instance_valid(_night_fill):
+		return
+	if _broken_lamps.is_empty():
+		_night_fill.prepare(_fixtures,map,keep_previous)
+		return
+	var intact: Array[Dictionary] = []
+	for i in _fixtures.size():
+		if not _broken_lamps.has(str(i)):
+			intact.append(_fixtures[i])
+	_night_fill.prepare(intact,map,keep_previous)
 
 
 func _link_clock() -> void:
@@ -502,6 +550,10 @@ func _on_phase(phase: String) -> void:
 func _process(delta: float) -> void:
 	if _fixtures.is_empty():
 		return
+	if _damage_atlas_wait>=0.0:
+		_damage_atlas_wait-=delta
+		if _damage_atlas_wait<=0.0:
+			_rebuild_damage_atlas(true)
 	_elapsed += delta
 	if _elapsed < REFRESH_SEC:
 		return
@@ -543,6 +595,8 @@ func _refresh(world_observer: Vector3) -> void:
 			active[cell] = true
 			if _night:
 				for i: int in _cell_ids[cell]:
+					if _broken_lamps.has(str(i)):
+						continue
 					var d := observer.distance_squared_to(_fixtures[i].head)
 					if d <= LIGHT_DISTANCE_M*LIGHT_DISTANCE_M:
 						candidates.append({"id":i,"d":d*0.90 if _assignments.has(i) else d})

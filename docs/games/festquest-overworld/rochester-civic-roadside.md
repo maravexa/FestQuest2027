@@ -73,3 +73,27 @@ guide identifies Lake Avenue × Hincher Street. Pacing split 364.4 ms of sampled
 setup across frames, with 5.7 ms maximum in this run. The atlas uploaded 3,062
 pages, 8,432,896 bytes including the lookup, and still uses three real lights.
 This is not an additional native or handheld rendering benchmark.
+
+## Breakaway props
+
+Intact stop signs, speed signs, nameposts, lamps, and signal masts stay in
+their existing render batches or capped sign spawns. Real side contacts
+use the collider's shape index to find a specific fixture. The game scores
+the normal component of approach speed and weights a sedan hit above a
+motorcycle hit. Small posts yield far earlier than a lamp or a signal
+mast; a narrow glancing hit does not count. These values are game tuning,
+not real hardware or injury specifications.
+
+After a qualifying hit, the fixture's original collider is disabled and
+the same visible parts fall together under physics. Signal foundations
+stay down and detached lamp/lens meshes stop emitting. Collapsing debris
+can knock down either a street pedestrian or the on-foot player through
+their existing impact receiver. A lamp loses its near spotlight at once;
+the coalesced far-light rebake replaces the atlas without clearing the rest
+of the city's illumination. No unhit fixture runs a RigidBody; damaged
+fixtures stay disabled across tile/visual reload for the current session.
+The scene caps live debris at 24 and retires it after 55 simulated seconds.
+
+Run the focused real-collision, force-class, debris-contact and remount
+checks with `res://tools/verify_rochester_breakaway_props.tscn` using the
+same disposable headless environment as above.

@@ -95,19 +95,22 @@ var _view := -1.0
 var metrics: Dictionary = {}
 
 
-func prepare(fixtures: Array[Dictionary],map: Node3D) -> void:
+func prepare(fixtures: Array[Dictionary],map: Node3D,keep_previous: bool = false) -> void:
 	if not is_inside_tree():
 		return
 	_cancel()
 	var frame_tree:=get_tree()
 	var generation:=_generation
 	_owner=get_instance_id()
-	_ready_to_render=false
-	metrics={}
-	_near=[INVALID_SLOT,INVALID_SLOT,INVALID_SLOT]
-	for parameter: StringName in NEAR_GLOBAL:
-		RenderingServer.global_shader_parameter_set(parameter,INVALID_SLOT)
-	_push_state(0.0,420.0)
+	# Exceptional damaged-fixture rebuilds publish a complete replacement
+	# without disabling the unchanged street lighting across the whole city.
+	if not keep_previous:
+		_ready_to_render=false
+		metrics={}
+		_near=[INVALID_SLOT,INVALID_SLOT,INVALID_SLOT]
+		for parameter: StringName in NEAR_GLOBAL:
+			RenderingServer.global_shader_parameter_set(parameter,INVALID_SLOT)
+		_push_state(0.0,420.0)
 	var rows: Array[Dictionary]=[]
 	var slice_started:=Time.get_ticks_usec()
 	for fixture: Dictionary in fixtures:

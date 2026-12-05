@@ -25,6 +25,7 @@ var loaded: Dictionary = {}
 var controllers: Dictionary = {}
 var _routing_controls: Dictionary = {}
 var _signals_by_source: Dictionary = {}
+var _broken_masts: Dictionary = {}
 var _elapsed := 0.0
 var _refresh_time := STEP_S
 var _paint: ShaderMaterial
@@ -44,6 +45,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 		state.control.queue_free()
 	_routing_controls.clear()
 	_signals_by_source.clear()
+	_broken_masts.clear()
 	valid_catalog=FileAccess.get_sha256(GIS)==Catalog.PACK_SHA256
 	set_process(valid_catalog)
 	if not valid_catalog:
@@ -311,7 +313,7 @@ func _spawn(id:String)->void:
 	for key: String in state.stops:
 		control.approaches[key].stop_from=state.stops[key][0]
 		control.approaches[key].stop_to=state.stops[key][1]
-	control.mount_visuals(root_node,container.origin,container.sample)
+	control.mount_visuals(root_node,container.origin,container.sample,Callable(),_broken_masts.get_or_add(id,{}))
 	controllers[id]={"control":control,"visual":root_node.get_node_or_null(state.plan.visual_name),"synced":_elapsed}
 
 
