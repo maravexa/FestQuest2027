@@ -42,6 +42,7 @@ const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.web
 const DirtColor = preload("res://ff27/assets/rochester_surfaces/dirt.webp")
 const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
 const RoadSurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const NoiseWalls = preload("res://ff27/scripts/roads/rochester_noise_walls.gd")
 const HighwayDividers := preload("res://ff27/scripts/roads/rochester_highway_dividers.gd")
 const BridgeFraming := preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
 const CurbRamps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
@@ -118,6 +119,7 @@ var _genesee := Genesee.new()
 var _high_falls := HighFalls.new()
 var _terrace_trail: RefCounted
 var _signal_network: Node
+var _noise_walls := NoiseWalls.new()
 var _north_tiles := 24
 var _traffic_model: RefCounted
 var _loaded: Dictionary = {}
@@ -1301,6 +1303,7 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample,
 				func(base:Vector3)->Vector3: return Streetscape.clear_fixture(_west_main_streetscape,base))
 	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
+	_noise_walls.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
 	_high_falls.mount_tile(root,tile,ground_sampler.sample)
 	if _terrace_trail!=null:
