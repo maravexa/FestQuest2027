@@ -31,6 +31,36 @@ static func pavement_strip(a:Dictionary,b:Dictionary)->Dictionary:
 	return {"bounds":_bounds(xz),"pieces":parts,"floor":bottom,"ceiling":top}
 
 
+## Tile-neighbourhood input is prefiltered; use small local cells instead of
+## scanning a dense interchange's entire strip list for each bank triangle.
+const BIN_M := 24.0
+static func _mask_bins(keepouts:Array[Dictionary])->Dictionary:
+	var bins:={}
+	for id:int in keepouts.size():
+		var rect:Rect2=keepouts[id].bounds
+		var lo:=Vector2i((rect.position/BIN_M).floor())
+		var hi:=Vector2i((rect.end/BIN_M).floor())
+		for y in range(lo.y,hi.y+1):
+			for x in range(lo.x,hi.x+1):
+				bins.get_or_add(Vector2i(x,y),[]).append(id)
+	return bins
+
+
+static func _nearby_ids(bounds:Rect2,bins:Dictionary)->Array:
+	var lo:=Vector2i((bounds.position/BIN_M).floor())
+	var hi:=Vector2i((bounds.end/BIN_M).floor())
+	if lo==hi: return bins.get(lo,[])
+	var result:={}
+	for y in range(lo.y,hi.y+1):
+		for x in range(lo.x,hi.x+1):
+			for id:int in bins.get(Vector2i(x,y),[]):
+				result[id]=true
+	# Keep deterministic original clipping order independent of cell.
+	var ids:=result.keys()
+	ids.sort()
+	return ids
+
+
 ## Clip the finished union of road shoulders and network-walk banks. They
 ## currently share a single mesh/body; perform this before either is mounted.
 static func clear_compiled_pavement(mesh:ArrayMesh,shift:Vector3,keepouts:Array[Dictionary])->ArrayMesh:
@@ -44,6 +74,7 @@ static func clear_compiled_pavement(mesh:ArrayMesh,shift:Vector3,keepouts:Array[
 	var out:=SurfaceTool.new()
 	out.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var edited:=0
+	var bins:=_mask_bins(keepouts)
 	for i:int in range(0,index.size(),3):
 		var ids:Array[int]=[index[i],index[i+1],index[i+2]]
 		var face:=PackedVector3Array([verts[ids[0]]+shift,verts[ids[1]]+shift,verts[ids[2]]+shift])
@@ -51,7 +82,8 @@ static func clear_compiled_pavement(mesh:ArrayMesh,shift:Vector3,keepouts:Array[
 		var low:=minf(face[0].y,minf(face[1].y,face[2].y))
 		var high:=maxf(face[0].y,maxf(face[1].y,face[2].y))
 		var active:Array[PackedVector2Array]=[]
-		for keeper:Dictionary in keepouts:
+		for id:int in _nearby_ids(bounds,bins):
+			var keeper:Dictionary=keepouts[id]
 			if not bounds.intersects(keeper.bounds) or high<float(keeper.floor)-.015 or low>float(keeper.ceiling)+2.5:
 				continue
 			for poly:PackedVector2Array in keeper.pieces:

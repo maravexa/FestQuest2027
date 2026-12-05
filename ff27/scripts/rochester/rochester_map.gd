@@ -1630,26 +1630,26 @@ func _sample_production_sections(row: Array, cut: Dictionary = {}) -> Array:
 
 
 # Shoulder earthworks are generated independently for neighbouring roads.
-# Their XZ overlaps must not bury a fitted freeway or ramp's physical deck.
+# Their XZ overlaps must not bury a fitted freeway or ramp's physical deck. Keep tile-build inputs local so Core edits are live.
 func _curved_road_bank_keepouts(tile:Vector2i)->Array[Dictionary]:
 	var masks:Array[Dictionary]=[]
-	var reference:RefCounted=_boot_data.horizontal_reference
-	if reference.tiles.is_empty():
-		return masks
+	var relevant := Rect2(Vector2(tile)*TILE,Vector2.ONE*TILE).grow(12.0)
 	for z:int in range(tile.y-1,tile.y+2):
 		for x:int in range(tile.x-1,tile.x+2):
 			var key:=_key(Vector2i(x,z))
-			if not reference.tiles.has(key):
-				continue
 			for row:Array in _roads.get(key,[]):
-				if reference.row_spec(row).is_empty():
+				# The protected taper and a fitted centerline are separate owners.
+				# Clip banks against both, including the ramp's receiving carriageway.
+				if _boot_data.horizontal_reference.row_spec(row).is_empty() and NetRoadSections.MotorwayFork.get_spec(row).is_empty():
 					continue
 				var frames:Array=_boot_data._sample_sections(row,{},false)
 				for i:int in range(1,frames.size()):
 					var first:=NetRoadSections.for_strip(frames[i-1],frames[i])
 					var last:=NetRoadSections.for_strip(frames[i],frames[i-1])
 					if maxf(first.level,last.level)<=0.10:
-						masks.append(CurvedRoadBankClip.pavement_strip(first,last))
+						var mask:=CurvedRoadBankClip.pavement_strip(first,last)
+						if relevant.intersects(mask.bounds):
+							masks.append(mask)
 	return masks
 
 
@@ -1757,7 +1757,9 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			if not allow_bank or ribbon_walk or lot_pad:
 				previous_fill.clear()
 			else:
-				if previous_fill.is_empty():
+				# A fork mouth has a narrow *and* a wide section at the
+				# same station. Never reuse the bank of the other half.
+				if previous_fill.is_empty() or sections[k-1].has("fork_before_mouth"):
 					previous_fill=[bank_sampler.edge_section(old.left,old.mid),bank_sampler.edge_section(old.right,old.mid)]
 				var next_fill := [bank_sampler.edge_section(fresh.left,fresh.mid),bank_sampler.edge_section(fresh.right,fresh.mid)]
 				for side_index in 2:

@@ -196,6 +196,10 @@ static func section(row:Array,spec:Dictionary,t:float,sec:Dictionary,deck:Callab
 		var previous:=edges.x if sign_side<0.0 else edges.y
 		var desired:float=arm.near if before else arm.far
 		if before and absf(d)>=TRIM_EPS:
+			# No ramp footprint exists before its first (or beyond its last)
+			# survey sample. Extrapolating the throat width here used to grow
+			# a 33 m asphalt tooth between stations only 8 mm apart at SH-940T.
+			desired=previous
 			var at_ramp:=_value(arm.curve,station)
 			if is_finite(at_ramp):
 				var near:=at_ramp-sign_side*RAMP_HALF
