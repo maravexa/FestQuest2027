@@ -257,7 +257,8 @@ func _ready()->void:
 		root.position=Vector3(o.x,0,o.y)
 		Frames.mount(root,o,reuse_sample.plan,Frames.material())
 		add_child(root)
-		check(root.get_child_count()==2,"one drawing batch and one support collider")
+		check(root.get_child_count()==3 and root.has_node("RochesterBridgeCeiling/VisibleBridgeSoffit"),
+			"one drawing batch and two separate static bodies for supports and soffit")
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		var support:Dictionary=reuse_sample.support
@@ -285,7 +286,8 @@ func _steel_collision_gate(samples:Array)->void:
 	add_child(root)
 	var stats:=Frames.mount(root,origin,samples[0].plan,Frames.material())
 	var batch:MeshInstance3D=root.get_node("RochesterProceduralBridgeFraming")
-	check(root.get_child_count()==2 and batch.mesh.get_surface_count()==2 and int(stats.steel_posts)>0,
+	var has_shell:bool=not samples[0].plan.beams.is_empty()
+	check(root.get_child_count()==(3 if has_shell else 2) and batch.mesh.get_surface_count()==2 and int(stats.steel_posts)>0,
 		"steel has one material surface in the bridge batch and no per-piece nodes")
 	await get_tree().physics_frame
 	await get_tree().physics_frame

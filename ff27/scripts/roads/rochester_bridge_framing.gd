@@ -111,7 +111,15 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			var worst:=minf(_foot(lo),_foot(hi))
 			if lower.found:
 				soffit_depth=minf(soffit_depth,worst-float(lower.y)-CLEARANCE)
-			if soffit_depth<.23:
+			# A verified bridge still needs a closed roof when a full
+			# stringer will not fit. At these tight stations the visible
+			# exported roof and its collider share the same shallow slab.
+			# Never deepen the ceiling below the guarded lower lane.
+			var slab_only:=soffit_depth<.23 and (explicit or surveyed) and soffit_depth>=.08
+			if slab_only:
+				family=0
+				soffit_depth=minf(soffit_depth,.15)
+			elif soffit_depth<.23:
 				_stat(denied,"low_road_clearance")
 				continue
 			var id:=bin_ if explicit else ""
@@ -121,6 +129,9 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			_stat(evidence_counts,credit)
 			beams.append({"a":lo,"b":hi,"depth":soffit_depth,"family":family,"metal":bool(datum[5]) if explicit else false,
 				"id":id,"lower_y":lower.y,"worst":worst,"evidence":credit,"row":row})
+			if slab_only:
+				_stat(evidence_counts,"shallow_soffit")
+				continue
 			# Class 17 establishes a deck, not a safe bearing position over
 			# rivers or railways. Keep inferred supports out of that unknown.
 			if surveyed and not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):

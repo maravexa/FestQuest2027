@@ -46,8 +46,10 @@ Veterans, Fairport and Boxart support geometry is not replaced.
   identified lower driveable envelope when it is placed. This is an
   in-game check, **not** the real clearance of the named bridge. A lane
   or an unresolved tight underpass wins over decoration: shallow
-  framing gets reduced or omitted, and original road collision is
-  unchanged. Piers and split foundations check a padded footprint
+  framing gets reduced or omitted. Verified spans use a shallow exposed
+  slab when a deeper girder cannot preserve the clearance. The road deck
+  keeps sole ownership of the drive surface; visible soffit faces have a
+  separate one-sided collision batch. Piers and split foundations check a padded footprint
   against nearby routes and their edge/sidewalk margins; at unknown
   crossings, no midspan supports are invented over a named water or
   railroad corridor. Xena's runtime checks against actual near-ground
@@ -57,8 +59,9 @@ Veterans, Fairport and Boxart support geometry is not replaced.
 - Bearings belong to one 256 m world tile and disappear with it. A
   compiled tile reuses its already-drawn deck segments, consults a
   bounded local neighbor index, and batches its visual framing into
-  one unshadowed mesh. Its separate support-only static body is batched
-  and does not double the road collider. The generation checks production
+  one unshadowed mesh. Its support and soffit static bodies are separately
+  batched and neither doubles the road collider. Unqualified pavement and
+  same-height forks keep top-only road collision. The generation checks production
   streaming budget between road rows; no draw calls per beam or pier and
   no new active lighting pass.
 

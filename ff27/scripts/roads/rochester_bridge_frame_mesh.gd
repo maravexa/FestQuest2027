@@ -1,5 +1,5 @@
 ## Structural reading, not load-bearing engineering. All dimensions in game metres.
-## Bathes no extra screen passes; the visual batch and just the solid supports own one tile.
+## No extra screen passes; the geometry and static collisions share one tile.
 extends RefCounted
 
 const Rails=preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
@@ -39,6 +39,8 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	visual.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var physical:=SurfaceTool.new()
 	physical.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ceiling:=SurfaceTool.new()
+	ceiling.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var length:=0.0
 	var barrier_length:=0.0
 	var steel_length:=0.0
@@ -63,7 +65,7 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 			Rails.emit(visual,rail_collision,shift,run)
 		barrier_length+=run_length
 	for run:Dictionary in plan.beams:
-		_beam(visual,shift,run)
+		_beam(visual,ceiling,shift,run)
 		length+=Vector3(run.a.mid).distance_to(run.b.mid)
 	for support:Dictionary in plan.supports:
 		_support(visual,physical,shift,support)
@@ -112,6 +114,17 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 				_add_collision(body,steel_collision,"SteelDeckEdgeRails")
 			body.add_to_group("rochester_bridge_edge_barrier")
 		root.add_child(body)
+	# Bridge shells are emitted by the validated framing planner, never for
+	# generic pavement. Keep the downward/outward normals from the visible
+	# members. No collider on top, no closed wall across their tile seams,
+	# and no driveable group on this separately identified body.
+	if not plan.beams.is_empty():
+		var roof:=StaticBody3D.new()
+		roof.name="RochesterBridgeCeiling"
+		roof.collision_layer=1
+		roof.add_to_group("rochester_bridge_ceiling")
+		_add_collision(roof,ceiling,"VisibleBridgeSoffit",false)
+		root.add_child(roof)
 	return {"bay_bridge":plan.get("bay_bridge",{}),"special_members":special.size(),"special_ids":plan.get("special_ids",{}),"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
 
@@ -144,25 +157,25 @@ static func _member(st:SurfaceTool,col:SurfaceTool,r:Array,shift:Vector3)->void:
 	_quad(st,col,a+v[0],a+v[1],a+v[2],a+v[3],-d,color)
 	_quad(st,col,b+v[0],b+v[1],b+v[2],b+v[3],d,color)
 
-static func _add_collision(body:StaticBody3D,mesh:SurfaceTool,id:String)->void:
+static func _add_collision(body:StaticBody3D,mesh:SurfaceTool,id:String,backfaces:bool=true)->void:
 	var shape:=CollisionShape3D.new()
 	shape.name=id
 	mesh.index()
 	shape.shape=mesh.commit().create_trimesh_shape()
-	shape.shape.backface_collision=true
+	shape.shape.backface_collision=backfaces
 	body.add_child(shape)
 
 
-static func _beam(st:SurfaceTool,offset:Vector3,run:Dictionary)->void:
+static func _beam(st:SurfaceTool,col:SurfaceTool,offset:Vector3,run:Dictionary)->void:
 	var a:Dictionary=run.a
 	var b:Dictionary=run.b
 	var width:=minf(Vector3(a.left).distance_to(a.right),Vector3(b.left).distance_to(b.right))
 	var d:=float(run.depth)
 	var family:=int(run.family)
-	# Soffit slab seals the road's exposed underside even on short sections.
-	# No new collider: the roadway continues to own movement and wheels.
+	# The approved span's slab and girders collide from the outside, while
+	# roadway above keeps sole ownership of surface movement and wheels.
 	var slab:=.15 if family>0 else d
-	_strip(st,a,b,.014,.986,0.0,slab,CONCRETE,offset)
+	_strip(st,a,b,.014,.986,0.0,slab,CONCRETE,offset,col)
 	if family==0 or d<=.31:
 		return
 	if family==1:
@@ -173,23 +186,23 @@ static func _beam(st:SurfaceTool,offset:Vector3,run:Dictionary)->void:
 			var u:=.10+.8*(float(j)+.5)/n
 			var h:=minf(.027,.24/maxf(1.0,width))
 			var w:=h*.46 if run.metal else h*.72
-			_strip(st,a,b,u-h,u+h,slab,slab+.066,edge,offset)
-			_strip(st,a,b,u-w,u+w,slab+.066,d-.07,c,offset)
-			_strip(st,a,b,u-h,u+h,d-.07,d,edge,offset)
+			_strip(st,a,b,u-h,u+h,slab,slab+.066,edge,offset,col)
+			_strip(st,a,b,u-w,u+w,slab+.066,d-.07,c,offset,col)
+			_strip(st,a,b,u-h,u+h,d-.07,d,edge,offset,col)
 	else:
 		# Deep-box concrete: broad flanges under each half and a tapered
 		# web, matching the supported smooth enclosed-girder family.
 		for u:float in [.275,.725]:
-			_taper_strip(st,a,b,u-.19,u+.19,u-.12,u+.12,slab,d,BOX,offset)
+			_taper_strip(st,a,b,u-.19,u+.19,u-.12,u+.12,slab,d,BOX,offset,col)
 
 
 static func _strip(st:SurfaceTool,a:Dictionary,b:Dictionary,lo:float,hi:float,top:float,bot:float,
-		tint:Color,offset:Vector3)->void:
-	_taper_strip(st,a,b,lo,hi,lo,hi,top,bot,tint,offset)
+		tint:Color,offset:Vector3,col:SurfaceTool)->void:
+	_taper_strip(st,a,b,lo,hi,lo,hi,top,bot,tint,offset,col)
 
 
 static func _taper_strip(st:SurfaceTool,a:Dictionary,b:Dictionary,lo:float,hi:float,lo_bottom:float,
-		hi_bottom:float,top:float,bot:float,tint:Color,offset:Vector3)->void:
+		hi_bottom:float,top:float,bot:float,tint:Color,offset:Vector3,col:SurfaceTool)->void:
 	var a0:=_v(a,lo,top,offset)
 	var a1:=_v(a,hi,top,offset)
 	var a2:=_v(a,hi_bottom,bot,offset)
@@ -200,9 +213,9 @@ static func _taper_strip(st:SurfaceTool,a:Dictionary,b:Dictionary,lo:float,hi:fl
 	var b3:=_v(b,lo_bottom,bot,offset)
 	var outward:Vector3=Vector3(a.right)-Vector3(a.left)
 	outward.y=0;outward=outward.normalized()
-	_quad(st,null,a0,b0,b3,a3,-outward,tint)
-	_quad(st,null,a1,b1,b2,a2,outward,tint)
-	_quad(st,null,a3,b3,b2,a2,Vector3.DOWN,tint.darkened(.07))
+	_quad(st,col,a0,b0,b3,a3,-outward,tint)
+	_quad(st,col,a1,b1,b2,a2,outward,tint)
+	_quad(st,col,a3,b3,b2,a2,Vector3.DOWN,tint.darkened(.07))
 	# Low roof faces beneath the asphalt stabilize silhouettes at clipped
 	# gaps. Adjacent tiles share the same asphalt edges and flange fractions.
 
