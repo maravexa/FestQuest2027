@@ -51,3 +51,22 @@ itself: a map still needs a supported authoring and publication adapter.
 
 See `tools/verify_festquest_world_packs.tscn` for the disposable data-contract
 fixture. This is not a rendered-drive or exported-build acceptance test.
+
+## Game entry and release verification
+
+In an exported Overworld, an explicitly enabled `fq_road_lab` pack
+makes the read-only Road Lab available. Entry still requires a validated
+nonempty cooked pack and checks that its geometry fits the playable map.
+Authoring requires the Godot editor plus DEV TOOLS. Road Lab never writes
+player saves; a malformed pack cannot remove the outgoing world.
+
+The integration scene `tools/verify_world_road_export.tscn` must run from
+a Linux release executable with disposable user storage. Use a scratch
+copy of the project, temporarily set this scene as the main scene in
+that copy, export with the normal Linux preset, then run headless with
+`XDG_DATA_HOME` and `FQ_CONTRACT_USER_ROOT` pointing to the same new
+directory. The fixture deliberately refuses the editor and normal user
+storage. It checks an unselected pack, rejection before swapping worlds,
+successful real map entry and collision at the road seam, junction and
+apron, plus disable behavior. The separate native Road Lab scene tests
+driving. This does not enable packs on the bundled Rochester map.
