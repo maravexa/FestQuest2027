@@ -57,6 +57,7 @@ func _run() -> void:
 		"Disposable world cannot write player saves")
 	var panel:=RoadsPanel.new()
 	panel.custom_minimum_size=Vector2(620,540)
+	panel.position=(get_viewport().get_visible_rect().size-Vector2(620,540))*.5
 	add_child(panel)
 	panel.open_source(lab.road_graph_authoring_source())
 	panel._store=store
@@ -120,6 +121,8 @@ func _run() -> void:
 	_check(not _road_hit(extension) and _road_hit(entry) and touched_revision!=lab._road_revision and
 		store.load_core().revision==saved.revision,"Disabling pack removes its real artwork/collision without changing Core")
 	await _drive(lab)
+	if OS.get_environment("FQ_LAB_CAPTURE")=="1" and DisplayServer.get_name()!="headless":
+		await _capture_laboratory()
 	_finish()
 
 
@@ -170,6 +173,24 @@ func _drive(lab: Node3D) -> void:
 		"Production sedan drives across x=-256 tile seam at %.2f, grounded %d/%d frames" %
 		[ride.global_position.x,samples,iterations])
 	ride.release_driver(false)
+
+
+func _capture_laboratory() -> void:
+	var sun:=DirectionalLight3D.new()
+	sun.rotation_degrees=Vector3(-58,-42,0)
+	sun.light_energy=1.1
+	sun.shadow_enabled=true
+	add_child(sun)
+	var aerial:=Camera3D.new()
+	aerial.position=Vector3(-177,145,78)
+	aerial.fov=62
+	add_child(aerial)
+	aerial.look_at(Vector3(-146,.1,-79))
+	aerial.make_current()
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(
+		OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/road-lab-aerial.png")
 
 
 static func _write(path: String, doc: Dictionary) -> void:
