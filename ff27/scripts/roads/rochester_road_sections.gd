@@ -5,6 +5,7 @@ extends RefCounted
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
+const MotorwayFork = preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
 const FinishKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const RATE := 0.020
 const MAX_BEND_SHIFT := 0.64
@@ -30,6 +31,11 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			first=t
 		else:
 			last=t
+	var fork := MotorwayFork.get_spec(row)
+	if not fork.is_empty():
+		var trimmed := MotorwayFork.trim(row,fork,first,last)
+		first=trimmed.x
+		last=trimmed.y
 	if (last-first)*length<0.05:
 		return []
 	var ends := [top.port(row,true),top.port(row,false)]
@@ -55,6 +61,9 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		sample_stations.append(lerpf(first,last,float(i)/n))
 	if inventory:
 		sample_stations.append_array(HighwayLanes.seams_in(row,first,last))
+	if not fork.is_empty():
+		sample_stations.append_array(MotorwayFork.stations(row,fork,first,last))
+	if inventory or not fork.is_empty():
 		sample_stations.sort()
 	var span := (last-first)*length
 	var city := FinishKit.city_marking_clearance(row)
@@ -156,12 +165,15 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			while next_i+1<sample_stations.size() and absf(sample_stations[next_i]-t)<0.000005:
 				next_i+=1
 			lane_data["strip_code"]=HighwayLanes.paint_code_at(row,(t+sample_stations[next_i])*0.5)
-		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
+		var station := {"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
 			"lane_meta":lane_data,"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
 			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
-			"opening_b":net_cuts.has(false) or ends[1].degree>=3 or ends[1].kind=="ambiguous"})
+			"opening_b":net_cuts.has(false) or ends[1].degree>=3 or ends[1].kind=="ambiguous"}
+		if not fork.is_empty():
+			MotorwayFork.section(row,fork,t,station,deck)
+		result.append(station)
 	return result
 
 static func _paint_buffer(pilot: bool, city: bool, trimmed: bool, terminal: Dictionary, width: float) -> float:
@@ -241,6 +253,15 @@ static func street_shading_normal(p: Vector2,level: float,route: String,deck: Ca
 	return Vector3(-dx,2.0*D,-dz).normalized()
 
 
+static func for_strip(station: Dictionary, other: Dictionary) -> Dictionary:
+	var before: Dictionary = station.get("fork_before_mouth",{})
+	if not before.is_empty():
+		var delta:Vector3 = other.mid-station.mid
+		if Vector2(delta.x,delta.z).dot(station.fork_axis)<0.0:
+			return before
+	return station
+
+
 static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:Dictionary,shift:Vector3,code:float,thick:float)->void:
 	var a:Array[Vector3]=[old.left-shift,old.mid-shift,old.right-shift]
 	var b:Array[Vector3]=[fresh.left-shift,fresh.mid-shift,fresh.right-shift]
@@ -262,7 +283,12 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			if not marking.is_empty():
 				u=(float(marking.pos_m) if side_i==0 else (-float(marking.neg_m) if side_i==2 else 0.0))-float(marking.paint_shift)
 				paint_width=HighwayLanes.paint_width(float(marking.paint_span),strip_code)
-			tool.set_color(Color(float(section.get("paint_clearance",1.0)),1.0,1.0))
+			var ink := Color(float(section.get("paint_clearance",1.0)),1.0,1.0)
+			if absi(strip_code)&MotorwayFork.PAINT!=0:
+				ink.g=float(marking.get("merge_gore",0.0))/32.0
+				ink.b=float(marking.get("merge_outer_paint",0.0))/32.0
+				ink.a=float(marking.get("merge_paint_mix",0.0))
+			tool.set_color(ink)
 			tool.set_uv(Vector2(u,float(section.station)))
 			tool.set_uv2(Vector2(paint_width,float(strip_code)))
 			var shading: PackedVector3Array = section.get("shading",PackedVector3Array())

@@ -33,6 +33,8 @@ void fragment() {
  float longitudinal=max(0.02,fwidth(station));
  int packed=int(round(abs(UV2.y)));
  bool low_volume=(packed&512)!=0;
+ bool fork=(packed&1024)!=0;
+ bool second_aux=(packed&2048)!=0;
  packed=packed&511;
  int flags=packed%8;
  int nf=(packed/8)%8, nr=packed/64;
@@ -84,6 +86,34 @@ void fragment() {
  float white=0.0, yellow=0.0;
  if((flags&1)!=0){
    white=stripe(u-span,0.075,footprint);
+   if(fork){
+     // Strong dotted auxiliary boundary, then two white lines and chevrons
+     // when the painted gore opens. Both sit on the same drivable mesh.
+     float gore=COLOR.g*32.0;
+     float aux=COLOR.b*32.0;
+     float transition=smoothstep(0.15,0.75,gore);
+     float dot_phase=abs(mod(station+1.829,3.658)-1.829);
+     float dot_line=mix(stripe(dot_phase,0.457,longitudinal),0.25,smoothstep(0.7,1.829,longitudinal));
+     float long_phase=abs(mod(station+6.096,12.192)-6.096);
+     float long_line=mix(stripe(long_phase,1.524,longitudinal),0.25,smoothstep(1.5,6.096,longitudinal));
+     float aux_open=smoothstep(0.2,1.4,aux);
+     float boundary=mix(1.0,mix(mix(long_line,dot_line,COLOR.a),1.0,transition),aux_open);
+     white=stripe(u-span,mix(0.075,0.105,aux_open),footprint)*boundary;
+     white=max(white,stripe(u-span-aux,0.075,footprint)*aux_open);
+     white=max(white,stripe(u-span-gore,0.10,footprint)*transition);
+     if(second_aux){
+       // Signed gore boundary remains separate from a divider between two
+       // auxiliary lanes. Stagger it by half a period from the first dotted line.
+       float auxiliary_period=abs(mod(station,3.658)-1.829);
+       float stagger=mix(stripe(auxiliary_period,0.457,longitudinal),0.25,smoothstep(0.7,1.829,longitudinal));
+       white=max(white,stripe(u-span-0.5*(aux+gore),0.09,footprint)*
+         mix(mix(long_line,stagger,COLOR.a),long_line,transition)*aux_open);
+     }
+     float across=u-span;
+     float phase=abs(mod(station-abs(across-0.5*gore)+2.4,4.8)-2.4);
+     float stay=smoothstep(0.2,0.48,across)*smoothstep(0.2,0.48,gore-across);
+     white=max(white,stripe(phase,0.14,max(longitudinal,0.5*footprint))*stay*transition);
+   }
    if(nr==0){yellow=stripe(u+span,0.075,footprint);}
    else {white=max(white,stripe(u+span,0.075,footprint));}
  }

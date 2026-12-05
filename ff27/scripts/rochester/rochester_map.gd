@@ -1171,8 +1171,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		var paint := RoadSurfaceKit.paint_code(row)
 		var previous_fill: Array=[]
 		for k in range(1,sections.size()):
-			var old: Dictionary=sections[k-1]
-			var fresh: Dictionary=sections[k]
+			var old: Dictionary=NetRoadSections.for_strip(sections[k-1],sections[k])
+			var fresh: Dictionary=NetRoadSections.for_strip(sections[k],sections[k-1])
 			var raised := maxf(old.level,fresh.level)>0.1
 			if not measured_bands.is_empty() and not raised:
 				var a:=Vector2(row[0],row[1])

@@ -148,6 +148,16 @@ func _run() -> void:
 			["ridge-surveyed-deck",Vector2(5391.59,-5605.88),Vector2(5391,-5510),"S-590",0,2.1,-.5,"noon"]])
 	var aerial := OS.get_environment("FQ_ROAD_AUDIT_AERIAL") == "1"
 	if aerial:
+		# Clouds/weather can sit between an inspection camera and the road.
+		# Disable them only in this disposable capture project profile.
+		VideoSettings.set_value(&"clouds", false)
+		var clouds := tree.current_scene.get_node_or_null("Environment/SkyClouds") as Node3D
+		if clouds:
+			clouds.hide()
+		var weather := tree.current_scene.get_node_or_null("Environment/WeatherSystem") as Node3D
+		if weather:
+			weather.hide()
+	if aerial:
 		# Extra final field: orthographic vertical footprint in metres (zero
 		# for oblique perspective). Anchor streaming on the subject, not the eye.
 		shots = [

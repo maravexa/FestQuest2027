@@ -36,6 +36,7 @@ var _fine_tiles: Dictionary = {}
 var _terrain_detail := TerrainDetail.new()
 var _detail_protection: Dictionary = {}
 var _surface_finalizer: Callable
+var motorway_fork_seat: RefCounted
 var _height_cache: Dictionary = {}
 var _normal_cache: Dictionary = {}
 var _relief := FastNoiseLite.new()
@@ -312,7 +313,8 @@ func sample(p: Vector2) -> float:
 		result=minf(lerpf(result,fill,fill_influence),pavement_limit)
 	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land
 	# is suppressed around road cuts, so it cannot poke through driving surfaces.
-	return result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail
+	var ground := result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail
+	return float(motorway_fork_seat.cap(p,ground)) if motorway_fork_seat!=null else ground
 
 
 # The 2/4/8/16 m geometry taps one world lattice. Cache for one cell only.

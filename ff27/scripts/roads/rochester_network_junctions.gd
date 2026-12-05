@@ -3,6 +3,7 @@
 extends RefCounted
 
 const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const MotorwayFork = preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
 const MAX_CHAIN_M := 110.0
 const MIN_CENTRELINE_DOT := 0.76
 const MAX_TRIM_M := 42.0
@@ -33,6 +34,10 @@ func build(rows_by_tile: Dictionary, topo: RefCounted, height: Callable, pilot_p
 				if checked.has(key) or center.distance_squared_to(pilot_point)<0.0001:
 					continue
 				checked[key] = true
+				# Declared at-grade convergence already owns its entire deck.
+				# A city-style fan here would duplicate the paint and collider.
+				if MotorwayFork.owns_join(row,center,level):
+					continue
 				var port: Dictionary = _net.port(row,start)
 				if port.kind == "junction":
 					_bake(center,level,port.legs)

@@ -14,6 +14,8 @@ const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_verti
 const TerrainGrade := preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const RoadSurfaceKit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const HighwayLanes := preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
+const MotorwayFork := preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
+const MotorwayForkSeat := preload("res://ff27/scripts/roads/rochester_motorway_fork_seat.gd")
 const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
 const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
 const Waterfront := preload("res://ff27/scripts/rochester/rochester_waterfront.gd")
@@ -78,6 +80,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 		var road_rows: Array=roads[tile_key]
 		roads[tile_key]=road_rows.filter(func(row: Array)->bool: return not high_falls.replaces_road(row))
 	HighwayLanes.apply(roads)
+	MotorwayFork.apply(roads)
 	genesee.load_pack(high_falls.crest_z_at)
 
 	grade.prepare_cut_transitions(roads)
@@ -93,6 +96,8 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	junctions.build(roads,topology,_deck_height,JunctionPatch.CENTER if not west_main_patch.is_empty() else Vector2.INF)
 	stations = RoadSurfaceKit.stations_for(roads)
 	grade.configure_detail(terrain_density,base_sha256,genesee.submerged_terrain)
+	grade.motorway_fork_seat=MotorwayForkSeat.new()
+	grade.motorway_fork_seat.build(roads,_sample_sections)
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
 	var manifest: Dictionary = vertical_alignment.pilot_manifest()
 	if not manifest.is_empty():
