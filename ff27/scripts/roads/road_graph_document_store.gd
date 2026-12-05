@@ -19,6 +19,9 @@ func _init(map_id: String, base_sha256: String, profile_directory := "") -> void
 	_profile_directory = profile_directory.trim_suffix("/")
 
 
+func base_sha256() -> String:
+	return _base_sha256
+
 func load_core() -> Dictionary:
 	if not _valid_binding():
 		return Codec.failure(ERR_INVALID_PARAMETER, "Invalid road graph binding.")

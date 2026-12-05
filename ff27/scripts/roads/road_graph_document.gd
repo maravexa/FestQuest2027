@@ -8,7 +8,9 @@ const MAX_BYTES := 2 * 1024 * 1024
 const MAX_NODES := 1024
 const MAX_SEGMENTS := 1024
 const MAX_PROFILES := 128
-const GRAPH_KEYS := ["format", "map_id", "nodes", "profiles", "segments"]
+const MAX_PARKING := 128
+const GRAPH_KEYS := ["format", "map_id", "nodes", "profiles", "segments", "parking"]
+const LOT_KEYS := ["segment", "polygon", "access"]
 const NODE_KEYS := ["position", "grade"]
 const PROFILE_KEYS := [
 	"kind", "surface", "markings", "lanes_forward", "lanes_reverse", "lane_width_m",
@@ -87,7 +89,7 @@ static func valid_sha256(value: Variant) -> bool:
 
 
 static func _inspect_graph(graph: Dictionary, map_id: String) -> bool:
-	if graph.size() != GRAPH_KEYS.size() or not _allows(graph, GRAPH_KEYS) or graph.get("map_id") != map_id:
+	if not _allows(graph, GRAPH_KEYS) or graph.get("map_id") != map_id:
 		return false
 	if not _number(graph.get("format")):
 		return false
@@ -125,6 +127,18 @@ static func _inspect_graph(graph: Dictionary, map_id: String) -> bool:
 			return false
 		for pos: Variant in points:
 			if not _position(pos):
+				return false
+	var parking: Variant = graph.get("parking", {})
+	if not parking is Dictionary or parking.size()>MAX_PARKING:
+		return false
+	for id: Variant in parking:
+		var lot: Variant=parking[id]
+		if not valid_id(id) or not lot is Dictionary or lot.size()!=LOT_KEYS.size() or not _allows(lot,LOT_KEYS) \
+				or not _graph_id(lot.get("segment")) or not graph.segments.has(lot.segment) or not _position(lot.get("access")) \
+				or not lot.get("polygon") is Array or lot.polygon.size()<3 or lot.polygon.size()>32:
+			return false
+		for corner: Variant in lot.polygon:
+			if not _position(corner):
 				return false
 	return true
 
