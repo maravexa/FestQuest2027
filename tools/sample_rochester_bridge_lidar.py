@@ -44,12 +44,14 @@ def fetch(url):
             if attempt==3:raise
             time.sleep(.4*(attempt+1))
 
-def main():
+def main(sample_points=None, classification=None, output_path=None):
     import laspy
     import sys
     ground='--ground' in sys.argv
     dest=OUT.with_name('rochester-bridge-ground-lidar.json.gz') if ground else OUT
-    all_pts=points()
+    kind=classification if classification is not None else (2 if ground else 17)
+    if output_path is not None:dest=output_path
+    all_pts=sample_points if sample_points is not None else points()
     if ground:
         # The lower roadway and the approach may be on the exposed ground
         # surface while class 17 identifies the upper deck at the same XY.
@@ -99,7 +101,7 @@ def main():
     def sample(job):
         key,idx=job
         data=laspy.read(io.BytesIO(fetch('ept-data/'+key+'.laz')))
-        c=np.asarray(data.classification)==(2 if ground else 17)
+        c=np.asarray(data.classification)==kind
         x=np.asarray(data.x)[c];y=np.asarray(data.y)[c];z=np.asarray(data.z)[c];out=[]
         if len(z):
             for i in idx:
@@ -119,7 +121,7 @@ def main():
             p10,y,p90=np.percentile(a,[10,50,90])
             if p90-p10<=.65:out[bin_].append([s,x,z,len(a),round(float(y),3),round(float(p90-p10),3)])
     out.update({k:v for k,v in old.get('observations',{}).items() if k in done})
-    doc={'queried_bin_ids':sorted({b for (b,_),_ in all_pts}),'source':SOURCE,'classification':2 if ground else 17,'radius_3857_m':radius,'stations_queried':len(all_pts),'bins_queried':len({b for (b,_),_ in all_pts}),'observations':out}
+    doc={'queried_bin_ids':sorted({b for (b,_),_ in all_pts}),'source':SOURCE,'classification':kind,'radius_3857_m':radius,'stations_queried':len(all_pts),'bins_queried':len({b for (b,_),_ in all_pts}),'observations':out}
     dest.write_bytes(gzip.compress(json.dumps(doc,sort_keys=True,separators=(',',':')).encode(),mtime=0))
     print('accepted',len(out),'BINs',sum(map(len,out.values())),'observations',flush=True)
 

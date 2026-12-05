@@ -4,6 +4,7 @@
 ## topology, bind only source rows that still match. Assets need no network.
 extends RefCounted
 const PATH := "res://ff27/data/rochester/rochester-inventory-profiles.json.gz"
+const SPECIAL_PATH := "res://ff27/data/rochester/rochester-special-crossings.json.gz"
 const CELL := 64.0
 const MATCH := 1.05
 var _cells:Dictionary={}
@@ -15,11 +16,21 @@ var inventory:Dictionary={}
 static func _key(a:Vector2,b:Vector2,ga:float,gb:float,route:String)->Array:
 	return [a,b,roundi(ga*100),roundi(gb*100),route]
 
-func prepare(roads:Dictionary)->void:
+func prepare(roads:Dictionary,include_special:bool=true)->void:
 	_cells.clear();_edges.clear();_seats.clear();active.clear();inventory.clear()
 	if not FileAccess.file_exists(PATH):return
 	var doc:Variant=JSON.parse_string(FileAccess.get_file_as_bytes(PATH).decompress_dynamic(8*1024*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
 	if not doc is Dictionary or doc.get("schema",0)!=1:return
+	# Physically measured special-family spans take precedence over a neighboring
+	# generic structure's inferred approach on the *same* exact carried road.
+	var priority_ids:Dictionary={}
+	var priority_edges:Dictionary={}
+	if include_special and FileAccess.file_exists(SPECIAL_PATH):
+		var special:Variant=JSON.parse_string(FileAccess.get_file_as_bytes(SPECIAL_PATH).decompress_dynamic(256*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
+		if special is Dictionary and special.get("schema",0)==1:
+			for group:Array in special.profiles:priority_ids[group[0]]=true
+			doc.profiles=special.profiles+doc.profiles
+			doc.inventory.merge(special.inventory)
 	var exact:Dictionary={};var wanted:Dictionary={}
 	for profile:Array in doc.profiles:
 		for edge:Array in profile[2]:wanted[str(edge[0][7])]=true
@@ -38,6 +49,9 @@ func prepare(roads:Dictionary)->void:
 		active[profile[0]]=profile[1]
 		for e:Array in profile[2]:
 			var k:Array=e[0];var a:=Vector2(k[0],k[1]);var b:=Vector2(k[2],k[3]);var d:=b-a;var ga:float=k[4];var gb:float=k[5]
+			var key:=_key(a,b,ga,gb,k[6])
+			if priority_ids.has(profile[0]):priority_edges[key]=true
+			elif priority_edges.has(key):continue # a full measured row also owns its earthwork bands
 			var row:=[a,d,1/d.length_squared(),ga,gb-ga,float(e[1]),float(e[2]),PackedInt32Array(e[3])]
 			var cells:Dictionary=_cells.get_or_add(str(k[6]),{})
 			_edges[_key(a,b,ga,gb,k[6])]=true;_edges[_key(b,a,gb,ga,k[6])]=true
