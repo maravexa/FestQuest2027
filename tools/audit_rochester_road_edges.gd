@@ -13,6 +13,9 @@ func _ready() -> void:
 	d.prepare(false,null,2,[])
 	if not d.error.is_empty():
 		push_error(d.error); get_tree().quit(2); return
+	# Isolated audit instance only; allow the compiler to regenerate raw fit inputs.
+	if OS.get_cmdline_user_args().has("--uncorrected-ordinary") and "ordinary_edge_fit" in d.topology:
+		d.topology.set("ordinary_edge_fit",null)
 	var out := {"rows":0,"strips":0,"folded":[],"authored_strips":0,"south_strips":0,"inverted":[],"backward_only":0,"south_inverted":0,"authored_inverted":0,"width_steps":[],"authored_width_steps":0}
 	for key: String in d.roads:
 		var rows: Array = d.roads[key]
