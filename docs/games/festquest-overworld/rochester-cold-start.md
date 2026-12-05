@@ -1,5 +1,28 @@
 # Rochester cold start
 
+## What the loading veil reports
+
+The same existing veil covers Start Game, routing/VR, Continue and Dev fast
+travel. It names the actual work (survey data, bridge alignment, terrain,
+routing, city index, road markings, landmarks, water, vehicles and map setup).
+Resource loads show completed requests out of requests started. The downtown
+or fast-travel progress bar shows **tiles ready**, with a tile counted only
+after its visuals and collision have been published. Resident destination
+tiles count immediately. For work without a reliable denominator the veil
+shows the current activity and portal animation, not a fake overall percentage
+or time estimate. Uncounted phases clear the previous counter.
+
+The initial downtown 3×3 readiness limit is unchanged. For fast travel, the
+origin stays resident while the existing paced tile builder stages the
+destination. Input and player physics stay off until a real floor/vertical
+clearance check succeeds and the veil lifts; rejected destinations leave the
+initial position and map workflow intact. This does not claim cold startup or
+shader compilation is now faster. The progress contract is checked as part of
+`tools/verify_festquest_loading_veil.tscn`, including the real title, VR return,
+a cold I-490 upper-deck trip, invalid boot recovery and Continue. Set
+`FQ_LOADING_LAYOUT_QA=1` with a native renderer for the landscape-floor, 4:3
+and widescreen geometry checks.
+
 ## What costs time
 
 Measure the actual Start Game button in a fresh Godot process, not an in-editor map refresh. `tools/verify_festquest_loading_veil.tscn` exercises the production title/creator/map path. `FQ_LOADING_TRACE=1` records scene-thread stage wall time and worker CPU wall time; native runs count actual frames drawn. The veil's p95 and worst frame are different metrics from time to a driveable map. A new XDG profile gives fresh user and shader caches without touching the player's saves. It does not flush the operating system's filesystem cache. Use the same renderer, resolution, settings and concurrent workload in comparisons.

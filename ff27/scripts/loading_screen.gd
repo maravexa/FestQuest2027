@@ -26,6 +26,10 @@ const PORTAL_COLOR: Color = Color(0.15, 0.85, 1.0)
 var _veil: ColorRect = null            # the black backdrop (alpha animated 0 -> 1 -> 0)
 var _content: CenterContainer = null   # spinner + label (modulate alpha tracks the veil)
 var _spinner: Control = null           # custom-drawn spinning portal ring
+var _activity: Label
+var _count: Label
+var _progress: ProgressBar
+var _column: VBoxContainer
 var _alpha: float = 0.0
 var _boot_stage := ""
 var _boot_prefetched_scene: PackedScene
@@ -39,7 +43,7 @@ static func boot_overworld(tree: SceneTree, scene_path: String) -> void:
 		return
 	var screen := LoadingScreen.new()
 	tree.root.add_child(screen)
-	screen.show_opaque()
+	screen.show_opaque("Preparing the game")
 	await screen._load_overworld(scene_path)
 
 
@@ -94,13 +98,22 @@ func _load_overworld(scene_path: String) -> void:
 		and OverworldBootParams.initial_map_id==FestQuestMapLayer.ROCHESTER
 		and not OverworldBootParams.auto_load_save
 		and ThreadedLoads.request(MapRouter.ROCHESTER_SCENE,"PackedScene"))
-	var scene := await ThreadedLoads.await_result(tree,scene_path) as PackedScene if request_shell else null
-	var avatar_resource: Resource = null
+	var paths: Array[String] = []
+	if request_shell:
+		paths.append(scene_path)
 	if request_avatar:
-		avatar_resource = await ThreadedLoads.await_result(tree,glb_path)
+		paths.append(glb_path)
 	if request_rochester:
-		_boot_prefetched_scene=await ThreadedLoads.await_result(tree,MapRouter.ROCHESTER_SCENE) as PackedScene
+		paths.append(MapRouter.ROCHESTER_SCENE)
+	var assets := await _collect_boot_assets(tree,paths)
+	var scene := assets.get(scene_path) as PackedScene
+	# Hold dependencies through attachment so consumers reuse the native resource cache.
+	var avatar_resource := assets.get(glb_path) as Resource
+	_boot_prefetched_scene = assets.get(MapRouter.ROCHESTER_SCENE) as PackedScene
+	assets.clear()
 	_boot_stage = "instantiate_shell"
+	report_activity("Opening the game world")
+	await tree.process_frame
 	var t0 := Time.get_ticks_usec()
 	var shell := scene.instantiate() if scene != null else null
 	var staged_visuals: Array[Node3D] = []
@@ -145,11 +158,37 @@ func _load_overworld(scene_path: String) -> void:
 			return
 	elif is_instance_valid(shell) and not shell.is_inside_tree():
 		shell.free()
+	report_activity("Returning to the menu")
 	OverworldBootParams.clear()
 	if is_instance_valid(outgoing):
 		outgoing.show()
 	await fade_out()
 	queue_free()
+
+
+## Count successful dependency requests, never time or guessed overall progress.
+## Poll all paths so a faster dependency counts while the first path is still busy.
+func _collect_boot_assets(tree: SceneTree, paths: Array[String]) -> Dictionary:
+	var assets: Dictionary = {}
+	var pending: Array[String] = paths.duplicate()
+	var failed := false
+	while not pending.is_empty():
+		for i in range(pending.size() - 1, -1, -1):
+			var path: String = pending[i]
+			if not ThreadedLoads.is_ready(path):
+				continue
+			var resource := ThreadedLoads.take_result(path)
+			if resource == null:
+				failed = true
+			else:
+				assets[path] = resource
+			pending.remove_at(i)
+		if failed:
+			report_activity("Preparing available game assets")
+		else:
+			report_activity("Loading game assets", assets.size(), paths.size(), "assets ready")
+		await tree.process_frame
+	return assets
 
 
 ## Rochester starts don't build two worlds. Keep Festival as shipped for
@@ -218,31 +257,91 @@ func _build_ui() -> void:
 	_content.modulate = Color(1.0, 1.0, 1.0, 0.0)
 	add_child(_content)
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 28)
-	_content.add_child(column)
+	_column = VBoxContainer.new()
+	_column.name = "LoadingStack"
+	_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_column.add_theme_constant_override("separation", 16)
+	_content.add_child(_column)
+	get_viewport().size_changed.connect(_fit_column)
+	_fit_column()
 
 	_spinner = _PortalSpinner.new()
 	_spinner.custom_minimum_size = Vector2(130, 130)
 	_spinner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	# Idle until a transition shows the veil: a Control under a hidden CanvasLayer still reports
-	# visible_in_tree, so without this it would redraw every frame while the veil is down.
+	# Idle until a transition shows the veil.
 	_spinner.process_mode = Node.PROCESS_MODE_DISABLED
 	(_spinner as _PortalSpinner).color = PORTAL_COLOR
-	column.add_child(_spinner)
+	_column.add_child(_spinner)
 
-	var label: Label = Label.new()
-	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var title := Label.new()
+	title.name = "Heading"
+	title.text = "LOADING"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_column.add_child(title)
+	UITextStandard.attach(title, UITextStandard.Role.DISPLAY, {"base_size": 40, "color": PORTAL_COLOR})
+
+	# Reserve fixed space so the spinner doesn't bounce as counting starts or ends.
+	_activity = _add_status_label("Activity", UITextStandard.Role.SUBTITLE)
+	_activity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_activity.max_lines_visible = 2
+	_activity.custom_minimum_size.y = 64.0
+
+	_progress = ProgressBar.new()
+	_progress.name = "MeasuredProgress"
+	_progress.custom_minimum_size.y = 5.0
+	_progress.max_value = 1.0
+	_progress.step = 1.0
+	_progress.show_percentage = false
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_progress.add_theme_stylebox_override("background", _bar_style(PORTAL_COLOR.darkened(0.74)))
+	_progress.add_theme_stylebox_override("fill", _bar_style(PORTAL_COLOR))
+	_column.add_child(_progress)
+
+	_count = _add_status_label("WorkCount", UITextStandard.Role.BODY)
+	_count.custom_minimum_size.y = 30.0
+	report_activity("Preparing the game")
+
+
+func _fit_column() -> void:
+	_column.custom_minimum_size.x = clampf(get_viewport().get_visible_rect().size.x - 48.0, 132.0, 420.0)
+
+
+func _add_status_label(node_name: String, role: UITextStandard.Role) -> Label:
+	var label := Label.new()
+	label.name = node_name
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	MenuStyle.style_heading(label, "LOADING", 40)
-	label.add_theme_color_override("font_color", PORTAL_COLOR)
-	column.add_child(label)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_column.add_child(label)
+	UITextStandard.attach(label, role)
+	return label
+
+
+func _bar_style(tint: Color) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = tint
+	box.set_corner_radius_all(2)
+	return box
+
+
+## Determinate bars are scoped and labeled with the underlying measured unit.
+func report_activity(activity: String, completed: int = -1, total: int = -1, units: String = "") -> void:
+	if _activity.text != activity:
+		_activity.text = activity
+	var measured := total > 0 and completed >= 0 and completed <= total and not units.is_empty()
+	_progress.modulate.a = 1.0 if measured else 0.0
+	if measured:
+		_progress.max_value = total
+		_progress.value = completed
+	var count := "%d / %d %s" % [completed, total, units] if measured else ""
+	if _count.text != count:
+		_count.text = count
 
 
 ## Fades the veil to opaque black. Call BEFORE the heavy synchronous load so the spike is hidden.
 ## Yields several frames (the spinner animates) and returns once fully black.
-func fade_in() -> void:
+func fade_in(activity: String = "Preparing the destination") -> void:
+	report_activity(activity)
 	_active = true
 	visible = true
 	# Spin while paused (a load may pause the tree); enabled only while the veil is up.
@@ -276,7 +375,9 @@ func fade_out() -> void:
 ## the very first on-screen frame is the black veil, never a flash of the scene's shipped map fading
 ## away behind a translucent veil. A later fade_out() reveals the loaded map; a fade_in() that finds
 ## the veil already opaque skips its tween.
-func show_opaque() -> void:
+func show_opaque(activity: String = "") -> void:
+	if not activity.is_empty():
+		report_activity(activity)
 	_active = true
 	visible = true
 	if _spinner:

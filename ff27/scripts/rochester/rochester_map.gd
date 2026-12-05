@@ -206,6 +206,24 @@ func _accept_boot_data(result: Variant) -> void:
 	_boot_job_delivered = true
 
 
+## A tile counts only after its render mesh and collider have been published.
+func _boot_activity(activity: String, completed: int = -1, total: int = -1) -> void:
+	var veil := LoadingScreen.instance
+	if _pace_initial_load and is_instance_valid(veil) and veil.is_active():
+		veil.report_activity(activity, completed, total, "tiles ready")
+
+
+const DATA_ACTIVITIES := {
+	BootData.PrepPhase.SOURCES: "Reading Rochester survey and street data",
+	BootData.PrepPhase.ALIGNMENT: "Fitting road and bridge elevations",
+	BootData.PrepPhase.TERRAIN_AND_JUNCTIONS: "Building terrain and road junctions",
+	BootData.PrepPhase.ROUTES: "Indexing the drivable road network",
+	BootData.PrepPhase.CITY_INDEX: "Indexing buildings and preparing the city map",
+	BootData.PrepPhase.NETWORK_JOIN: "Finishing road markings and signal plans",
+	BootData.PrepPhase.LANDMARKS: "Checking parcels and landmarks",
+}
+
+
 func _initialize_map() -> void:
 	# Forward+ compiles different pipelines when MSAA/indirect lighting is
 	# enabled. Set the final shell environment before design-time meshes and
@@ -220,6 +238,7 @@ func _initialize_map() -> void:
 	var terrain_density := VideoSettings.terrain_density()
 	var data := BootData.new()
 	_initial_phase = "survey_and_network"
+	_boot_activity(DATA_ACTIVITIES[BootData.PrepPhase.SOURCES])
 	if _pace_initial_load:
 		var proof_enabled := enable_west_main_junction_proof
 		var core_store := _road_core_store
@@ -229,7 +248,12 @@ func _initialize_map() -> void:
 			return data.prepare(proof_enabled,core_store,terrain_density,LANDMARKS,false,reference_bicycle,reference_signals)
 		JobSystem.submit_streaming(compute,_accept_boot_data,-1.0,true)
 		var tree := get_tree()
+		var last_phase := BootData.PrepPhase.SOURCES
 		while not _boot_job_delivered:
+			var phase := data.worker_phase()
+			if phase != last_phase:
+				last_phase = phase
+				_boot_activity(DATA_ACTIVITIES[phase])
 			await tree.process_frame
 			if not is_inside_tree():
 				return
@@ -272,6 +296,7 @@ func _initialize_map() -> void:
 		initial_spawn_known.emit()
 
 	_initial_phase = "materials_and_sites"
+	_boot_activity("Preparing road and terrain materials")
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
@@ -288,6 +313,7 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "traffic_signals"
+	_boot_activity("Installing traffic signals and road markings")
 	_signal_network=SignalNetwork.new()
 	add_child(_signal_network)
 	_stream_slice_start = Time.get_ticks_usec()
@@ -298,10 +324,12 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "building_sites"
+	_boot_activity("Preparing building locations")
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), _valid_landmarks, _grade.sample)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "site_templates"
+	_boot_activity("Preparing building and streetscape models")
 	_pilot_river.setup(_vertical_alignment.pilot_manifest())
 	if not _boot_data.corridor_lots.is_empty():
 		_building_pilot.add_corridor_lots(_boot_data.corridor_lots)
@@ -315,10 +343,12 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "distant_terrain"
+	_boot_activity("Building the distant landscape")
 	await _make_far_ground(_pace_initial_load)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "water"
+	_boot_activity("Building the Genesee River and waterfront")
 	await _genesee.mount(self,_pace_initial_load)
 	if _pace_initial_load:
 		await get_tree().process_frame
@@ -328,21 +358,34 @@ func _initialize_map() -> void:
 	_requeue(DOWNTOWN_SPAWN)
 	# Keep the 3x3 spawn neighborhood atomic and collision-ready before the
 	# reveal, but do not build nine tiles on a single display frame.
-	for i in range(mini(9, _queue.size())):
+	var spawn_tiles := mini(9, _queue.size())
+	const SPAWN_ACTIVITY := "Building the downtown spawn area"
+	_boot_activity(SPAWN_ACTIVITY, 0, spawn_tiles)
+	for i in range(spawn_tiles):
 		_initial_phase = "spawn_tiles_%d" % (i+1)
-		await _load_tile(_queue.pop_front(),_pace_initial_load)
+		var tile: Vector2i = _queue.pop_front()
+		await _load_tile(tile,_pace_initial_load)
+		if not is_inside_tree():
+			return
+		if not _loaded.has(tile):
+			_initial_load_failed = true
+			return
 		_sync_ground_cover()
+		_boot_activity(SPAWN_ACTIVITY, i+1, spawn_tiles)
 		if _pace_initial_load:
 			await get_tree().process_frame
 	_initial_phase = "sedan"
+	_boot_activity("Preparing the sedan")
 	_make_vehicle(DOWNTOWN_SEDAN, false)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "motorcycle"
+	_boot_activity("Preparing the motorcycle")
 	_make_vehicle(DOWNTOWN_MOTORCYCLE, true)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "navigation"
+	_boot_activity("Preparing the map and HUD")
 	var nav_trace:=OS.get_environment("FQ_LOADING_TRACE")=="1"
 	var nav_step:=Time.get_ticks_usec() if nav_trace else 0
 	_build_drive_hud()
@@ -701,20 +744,57 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 		ride.set_physics_process(false)
 	_travel_pending = true
 	_navigation.close_map()
+	var veil := LoadingScreen.instance
+	var use_veil := is_instance_valid(veil) and not veil.is_active()
+	var tree := get_tree()
+	if use_veil:
+		await veil.fade_in("Preparing the fast-travel destination")
+		if not is_inside_tree():
+			return "Fast travel was interrupted."
+		# Give an existing warm stream stage time to finish or cancel before
+		# taking ownership of the same single staged tile.
+		while is_instance_valid(_stream_stage):
+			await tree.process_frame
+			if not is_inside_tree():
+				return "Fast travel was interrupted."
 	var added: Array[Vector2i] = []
+	var targets: Array[Vector2i] = []
 	var destination_cell := _tile_for(point)
-	# Keep the origin and original readiness ring until the destination is proven.
 	for x in range(-1,2):
 		for z in range(-1,2):
 			var id := destination_cell+Vector2i(x,z)
-			if _in_bounds(id) and not _loaded.has(id):
-				_load_tile(id)
-				added.append(id)
+			if _in_bounds(id):
+				targets.append(id)
+	# Keep the original neighborhood until the destination is proven.
+	var ready := 0
+	for id in targets:
+		if _loaded.has(id):
+			ready += 1
+	const TRAVEL_ACTIVITY := "Loading the destination area"
+	if use_veil:
+		veil.report_activity(TRAVEL_ACTIVITY, ready, targets.size(), "tiles ready")
+	for id in targets:
+		if _loaded.has(id):
+			continue
+		await _load_tile(id, use_veil, use_veil)
+		if not is_inside_tree():
+			return "Fast travel was interrupted."
+		if _loaded.has(id):
+			added.append(id)
+			ready += 1
+		if use_veil:
+			veil.report_activity(TRAVEL_ACTIVITY, ready, targets.size(), "tiles ready")
+			await tree.process_frame
+			if not is_inside_tree():
+				return "Fast travel was interrupted."
 	_sync_ground_cover()
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	if use_veil:
+		veil.report_activity("Checking for a safe landing")
+	await tree.physics_frame
+	await tree.physics_frame
+
 	var destination := Vector3.INF
-	if can_dev_fast_travel() and is_instance_valid(player):
+	if ready == targets.size() and can_dev_fast_travel() and is_instance_valid(player):
 		destination = DevTravel.resolve(self,player,point,upper_deck)
 	if destination == Vector3.INF:
 		for id in added:
@@ -724,6 +804,9 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 				_ground_cover.set_pixel(id.x+36,id.y+_north_tiles,Color.BLACK)
 		_ground_cover_dirty = not added.is_empty()
 		_sync_ground_cover()
+		if use_veil:
+			veil.report_activity("Returning to your original location")
+			await veil.fade_out()
 		if is_instance_valid(player):
 			player.set_input_enabled(old_input)
 			player.set_physics_process(player_processing)
@@ -734,6 +817,8 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 		return "No safe landing surface there. Try a nearby location."
 	if is_instance_valid(ride):
 		ride.release_driver(false)
+		# The shared dismount restores input; travel still owns it until reveal.
+		player.set_input_enabled(false)
 		_occupied = null
 	# Clear on-foot flight and snap out of any camera/physics interpolation from
 	# the old position. B stays enabled, so the tester can start flying again.
@@ -742,13 +827,18 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 	player.global_position = destination
 	player.velocity = Vector3.ZERO
 	player.reset_physics_interpolation()
-	player.set_input_enabled(true)
-	player.set_physics_process(player_processing)
 	for id in added:
 		_queue.erase(id)
 	_requeue(Vector2(destination.x,destination.z))
 	_sync_ground_cover()
 	_update_drive_hud(player)
+	if use_veil:
+		veil.report_activity("Preparing the first view")
+		await tree.process_frame
+		await veil.fade_out()
+	if is_instance_valid(player):
+		player.set_input_enabled(true)
+		player.set_physics_process(player_processing)
 	_travel_pending = false
 	return ""
 
@@ -1026,7 +1116,9 @@ func _exit_tree() -> void:
 	super._exit_tree()
 
 
-func _allow_stream_publish(tile: Vector2i) -> bool:
+func _allow_stream_publish(tile: Vector2i, travel_build: bool = false) -> bool:
+	if travel_build:
+		return _travel_pending and not _loaded.has(tile)
 	var d := (tile-_center).abs()
 	return not _travel_pending and not _loaded.has(tile) and maxi(d.x,d.y)<=RETAIN_RING
 
@@ -1048,7 +1140,7 @@ func _finish_stream_stage(tile: Vector2i, root: Node3D) -> void:
 		_queue.append(tile)
 
 
-func _load_tile(tile: Vector2i, paced: bool = false) -> void:
+func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false) -> void:
 	var sample_perf := OS.get_environment("FQ_ROCHESTER_TILE_TIMES")=="1"
 	var t0 := Time.get_ticks_usec() if sample_perf else 0
 	var root := Node3D.new()
@@ -1078,7 +1170,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		# not pass its freed node into the strongly typed cancellation hook.
 		if not is_instance_valid(root):
 			return
-		if not _allow_stream_publish(tile):
+		if not _allow_stream_publish(tile,travel_build):
 			_finish_stream_stage(tile,root)
 			return
 	if tile == JunctionPatch.TILE and not _west_main_patch.is_empty():
@@ -1105,7 +1197,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		# not pass its freed node into the strongly typed cancellation hook.
 		if not is_instance_valid(root):
 			return
-		if not _allow_stream_publish(tile):
+		if not _allow_stream_publish(tile,travel_build):
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:

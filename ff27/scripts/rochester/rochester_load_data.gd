@@ -69,6 +69,26 @@ var _trace_started_us := 0
 var _trace_steps := {}
 
 
+# This metadata is the only worker state the loader may read before delivery.
+# The helper thread never writes it; parallel work is reflected at its join.
+enum PrepPhase { SOURCES, ALIGNMENT, TERRAIN_AND_JUNCTIONS, ROUTES, CITY_INDEX, NETWORK_JOIN, LANDMARKS }
+var _prep_phase: PrepPhase = PrepPhase.SOURCES
+var _prep_phase_lock := Mutex.new()
+
+
+func worker_phase() -> PrepPhase:
+	_prep_phase_lock.lock()
+	var phase := _prep_phase
+	_prep_phase_lock.unlock()
+	return phase
+
+
+func _set_worker_phase(phase: PrepPhase) -> void:
+	_prep_phase_lock.lock()
+	_prep_phase = phase
+	_prep_phase_lock.unlock()
+
+
 func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: int,
 		landmarks: Array, record_bicycle_bake := false, reference_bicycle := false, reference_signals := false, force_serial := false) -> RefCounted:
 	var boot_started_us:=Time.get_ticks_usec()
@@ -103,6 +123,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	genesee.load_pack(high_falls.crest_z_at)
 	_trace_step("unpack_and_sources")
 
+	_set_worker_phase(PrepPhase.ALIGNMENT)
 	grade.prepare_cut_transitions(roads)
 	vertical_alignment.prepare(roads,_imported_height)
 	_trace_step("vertical_alignment")
@@ -117,6 +138,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	# The helper owns road-mesh topology, marking tables and the seat index;
 	# this job owns terrain guards/buckets, route and unrelated lookup tables.
 	# Only post-join parcel generation may read both result sets.
+	_set_worker_phase(PrepPhase.TERRAIN_AND_JUNCTIONS)
 	var network_job:=Thread.new()
 	var assemble:=_compile_network.bind(reference_bicycle,reference_signals,record_bicycle_bake)
 	network_parallel = (not force_serial and not _reference_serial_fixture()
@@ -135,13 +157,16 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 		push_warning("Rochester: pavement ground clearance pack unavailable for this map/tier; Dev audit remains active.")
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
 	_trace_step("terrain_grade")
+	_set_worker_phase(PrepPhase.ROUTES)
 	var route_ok:bool=road_router.build(roads,_deck_height,20.0)
 	_trace_step("route")
+	_set_worker_phase(PrepPhase.CITY_INDEX)
 	if route_ok:
 		building_coverage.prepare(roads,false) # render templates stay on the scene thread
 		_trace_step("building_coverage")
 		cartography_cache = MapView.create_cache(roads)
 		_trace_step("cartography")
+	_set_worker_phase(PrepPhase.NETWORK_JOIN)
 	if network_parallel:
 		result=network_job.wait_to_finish()
 	_trace_step("network_join_wait")
@@ -161,6 +186,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	signal_layouts=result.signal_layouts
 	# Fixed skyline authoring must pass the same civic/parcel envelopes as
 	# procedural lots before navigation, massing or collisions see it.
+	_set_worker_phase(PrepPhase.LANDMARKS)
 	_site_cuts.clear()
 	_editor_parcel_grids.clear()
 	_site_junctions=junctions.by_tile.duplicate()

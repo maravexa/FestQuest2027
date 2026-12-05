@@ -316,6 +316,10 @@ func _apply_scene_state(save_data: Dictionary) -> void:
 	if "map" in save_data and (save_data.map as Dictionary).has("map_id"):
 		await _ensure_map(StringName(str(save_data.map.get("map_id", ""))))
 
+	var veil := LoadingScreen.instance
+	if is_instance_valid(veil) and veil.is_active():
+		veil.report_activity("Restoring your character and world")
+		await get_tree().process_frame
 	if "player" in save_data:
 		_load_player(save_data.player)
 	if "zone_manager" in save_data:

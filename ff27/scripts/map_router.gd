@@ -104,6 +104,9 @@ func load_map_under_veil(map_id: StringName, spawn_name: StringName = &"") -> bo
 	if scene_path.is_empty():
 		push_warning("MapRouter: unknown map_id '%s'" % map_id)
 		return false
+	var veil := _active_veil()
+	if veil:
+		veil.report_activity(_map_asset_activity(map_id))
 	var scene := await ThreadedLoads.load_async(get_tree(),scene_path,"PackedScene") as PackedScene
 	if scene == null:
 		push_warning("MapRouter: could not load scene for '%s'" % map_id)
@@ -122,6 +125,13 @@ func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName,
 	if container == null:
 		push_warning("MapRouter: map_container_path is unset or invalid")
 		return false
+	if under_veil:
+		var veil := _active_veil()
+		if veil:
+			veil.report_activity("Opening Rochester" if map_id == FestQuestMapLayer.ROCHESTER else "Opening the destination")
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return false
 	var instance := scene.instantiate()
 	var new_map := instance as OverworldMap
 	if new_map == null:
@@ -249,7 +259,7 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 	var requested: bool = ThreadedLoads.request(scene_path, "PackedScene")
 
 	# 1) Fade to opaque black (the spinner animates over these frames).
-	await veil.fade_in()
+	await veil.fade_in(_map_asset_activity(map_id))
 
 	# 2) Finish the background scene load (the spinner keeps animating over the poll frames).
 	# The old synchronous load() here froze the spinner for the whole read; only the
@@ -261,6 +271,7 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 		push_warning("MapRouter: could not load scene for '%s'" % map_id)
 		if ctx and ctx.active_map==null and await load_map_under_veil(&"festival"):
 			await await_map_ready()
+		veil.report_activity("Returning to the current world")
 		await veil.fade_out()
 		if froze and is_instance_valid(player):
 			player.set_input_enabled(true)
@@ -298,9 +309,19 @@ func await_map_ready() -> void:
 	if tree==null:
 		return
 	var frames := 0
-	while is_inside_tree() and frames<MAX_BUILD_FRAMES and not _is_world_showable():
+	while is_inside_tree() and frames<MAX_BUILD_FRAMES:
+		var waiting := _world_wait_status()
+		if waiting.is_empty():
+			break
+		var veil := _active_veil()
+		if veil:
+			veil.report_activity(waiting)
 		await tree.process_frame
 		frames += 1
+	if is_inside_tree() and _is_world_showable():
+		var veil := _active_veil()
+		if veil:
+			veil.report_activity("Preparing the first view")
 	# Keep a stable SceneTree across awaits; a rapid return to title can
 	# detach this router before a pending readiness coroutine runs again.
 	if is_inside_tree():
@@ -309,26 +330,32 @@ func await_map_ready() -> void:
 		await tree.process_frame
 
 
-## True once the loaded map's world is showable. The reporters are resolved fresh from their groups
-## each call (the swap already removed the old map, so these are the new map's, or null for a map
-## kind that lacks one — which then passes). No awaits here, so the nodes can't be freed mid-check.
+func _active_veil() -> LoadingScreen:
+	var veil := LoadingScreen.instance
+	return veil if is_instance_valid(veil) and veil.is_active() else null
+
+
+func _map_asset_activity(map_id: StringName) -> String:
+	return "Loading Rochester map assets" if map_id == FestQuestMapLayer.ROCHESTER else "Loading destination map assets"
+
+
+## Keep phase descriptions tied to the same checks that gate reveal.
 func _is_world_showable() -> bool:
-	# The ground itself: a finite map's TerrainGenerator now builds off the main thread, and a
-	# restored sculpt/paint layout can queue one more surface cook right after the initial
-	# build — hold the veil until the drawn mesh matches the edit state. Streamed maps' chunk
-	# terrain isn't a TerrainGenerator (the cast nulls out) and reports through ChunkManager.
+	return _world_wait_status().is_empty()
+
+
+func _world_wait_status() -> String:
+	# A finite terrain surface may need another cook when a save restores sculpted ground.
 	var tg: TerrainGenerator = get_tree().get_first_node_in_group(&"terrain") as TerrainGenerator
 	if tg != null and not tg.is_surface_current():
-		return false
+		return "Preparing terrain and collision"
 	var wb: WorldBuilder = get_tree().get_first_node_in_group(&"world_builder") as WorldBuilder
 	if wb != null and not wb.is_world_built():
-		return false
+		return "Building the world around your spawn"
 	var cm: ChunkManager = get_tree().get_first_node_in_group(&"chunk_manager") as ChunkManager
 	if cm != null and not cm.is_preload_ready():
-		return false
-	# The map's own deferred content (landmarks built across frames, an ocean's first depth bake) —
-	# resolved fresh from the group so it's the new map's, or absent (passes) for a map without one.
+		return "Streaming the spawn area"
 	var map: OverworldMap = get_tree().get_first_node_in_group(&"overworld_map") as OverworldMap
 	if map != null and not map.is_content_ready():
-		return false
-	return true
+		return "Building local scenery"
+	return ""

@@ -17,6 +17,14 @@ var _last_angle := NAN
 var _revealed_early := false
 var _input_leaked := false
 var _failures := 0
+var _activities: Array[String] = []
+var _spawn_count := -1
+var _resource_count := -1
+var _travel_count := -1
+var _bad_progress := false
+var _layouts: Dictionary = {}
+var _captures: Dictionary = {}
+const Navigation := preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const PIPELINE_MONITORS := [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH,
 	Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_DRAW,
 	Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]
@@ -41,6 +49,24 @@ func _ready() -> void:
 func _on_draw() -> void:
 	if _start_us != 0 and is_instance_valid(LoadingScreen.instance) and LoadingScreen.instance.is_active():
 		_draws += 1
+		var screen := LoadingScreen.instance
+		var directory := OS.get_environment("FQ_LOADING_CAPTURE_DIR")
+		var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+		var phase := screen._activity.text
+		var name := ""
+		if phase == "Building the downtown spawn area" and screen._progress.value >= 3.0:
+			name = "loading-tiles"
+		elif phase == "Building terrain and road junctions":
+			name = "loading-worker"
+		elif phase == "Loading destination map assets":
+			name = "loading-vr"
+		elif phase == "Loading the destination area" and screen._progress.value >= 3.0:
+			name = "loading-fast-travel"
+		if not name.is_empty() and not _captures.has(name) and directory.begins_with(root + "/"):
+			_captures[name] = true
+			var image := get_viewport().get_texture().get_image()
+			if image != null:
+				image.save_png(directory.path_join(name + ".png"))
 
 
 func _exercise() -> void:
@@ -52,6 +78,7 @@ func _exercise() -> void:
 		tree.quit(1)
 		return
 	await tree.scene_changed
+	await _size_native_qa(Vector2i(1024,600))
 	var start := _find_button(tree.current_scene,"Start Game")
 	if not is_instance_valid(start):
 		tree.quit(1)
@@ -81,6 +108,7 @@ func _exercise() -> void:
 	_check("opening the same build palette starts real artwork", build._next_thumbnail>0 and build._thumb_textures[0]!=null)
 	build._toggle_palette()
 	build._toggle_build_mode()
+	await _size_native_qa(Vector2i(1024,768))
 	controller._open_pause()
 	var vr := _find_button(controller._pause_menu,"The Younger Scrolls")
 	if not is_instance_valid(vr) or not await _observe("enter_vr",vr.pressed.emit,FestQuestMapLayer.YOUNGER_SCROLLS_ENTRY):
@@ -94,6 +122,11 @@ func _exercise() -> void:
 	_check("return preserves actor and restores Rochester anchor",
 		MapContext.instance.player==actor and actor.global_position.distance_to(saved_pose.origin)<3.0)
 	_check_origin_and_colliders()
+	await _size_native_qa(Vector2i(1920,1080))
+	await _check_fast_travel()
+	if _native_layout_qa():
+		_check("native window exercised landscape floor, 4:3, and widescreen",
+			_layouts.has(Vector2i(1024,600)) and _layouts.has(Vector2i(1024,768)) and _layouts.has(Vector2i(1920,1080)))
 
 	# The special path that avoids an unused Festival copy must not change
 	# invalid boot requests and a real selected Festival autosave.
@@ -110,6 +143,8 @@ func _exercise() -> void:
 		tree.quit(1)
 		return
 	_check("Festival Continue restores the live Festival", MapContext.instance.player.is_input_enabled())
+	_check("Continue identifies reading and save-state restoration in order", _ordered_activities([
+		"Reading your saved game", "Restoring your character and world", "Preparing the restored world"]))
 	tree.quit(0 if _failures==0 else 1)
 
 
@@ -141,6 +176,7 @@ func _open_title() -> void:
 
 
 func _observe(label: String, launch: Callable, target: StringName) -> bool:
+	_reset_progress_checks()
 	_gaps.clear()
 	_stalls.clear()
 	_stage_us.clear()
@@ -181,6 +217,7 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 			elif elected!=veil:
 				_check(label+": same active veil instance across the swap",false)
 			_active_frames += 1
+			_sample_progress(veil, map)
 			var angle: float = veil._spinner._angle
 			if not is_nan(_last_angle) and not is_equal_approx(_last_angle,angle):
 				_moving_frames += 1
@@ -226,7 +263,13 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 				var budget := float(OS.get_environment("FQ_LOADING_MAX_GAP_MS"))
 				if budget>0.0:
 					_check(label+": respects configured max frame-gap budget",max_ms<budget)
+			_check(label+": an unmeasurable phase never inherits a count", not _bad_progress)
 			if label=="title_to_rochester":
+				_check("complete shell dependencies are counted", _resource_count >= 2)
+				_check("boot names worker, actual tile, vehicle and map readiness in order",
+					_ordered_activities(["Loading game assets", "Opening the game world", "Building terrain and road junctions",
+						"Building the downtown spawn area", "Preparing the sedan", "Preparing the motorcycle",
+						"Preparing the map and HUD", "Preparing the first view"]) and _spawn_count == 9)
 				_check("opaque veil exists before shell attach",_first_visible_us>0 and (_first_visible_us-_start_us)<125000)
 				if DisplayServer.get_name()!="headless":
 					_check("real renderer presented a live loading screen",_draws>20)
@@ -235,6 +278,116 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 		await tree.process_frame
 	_check(label+": actual scene finished booting",false)
 	return false
+
+
+func _reset_progress_checks() -> void:
+	_activities.clear()
+	_spawn_count = -1
+	_resource_count = -1
+	_travel_count = -1
+	_bad_progress = false
+
+
+func _ordered_activities(required: Array) -> bool:
+	var next := 0
+	for activity in _activities:
+		if next < required.size() and activity == required[next]:
+			next += 1
+	return next == required.size()
+
+
+func _sample_progress(veil: LoadingScreen, map: OverworldMap) -> void:
+	var phase := veil._activity.text
+	if _activities.is_empty() or _activities.back() != phase:
+		_activities.append(phase)
+	var progress := veil._progress
+	var measured := progress.modulate.a > 0.99
+	var value := roundi(progress.value)
+	var total := roundi(progress.max_value)
+	var counter := veil._count.text
+	if phase == "Loading game assets":
+		_bad_progress = _bad_progress or not measured or total < 2 or total > 3 or value < _resource_count or value > total 			or counter != "%d / %d assets ready" % [value,total]
+		_resource_count = value
+	elif phase == "Building the downtown spawn area":
+		var ready_tiles: Dictionary = map.get("_loaded")
+		_bad_progress = _bad_progress or not measured or total != 9 or value < _spawn_count or value > 9 			or value != ready_tiles.size() or counter != "%d / 9 tiles ready" % value
+		_spawn_count = value
+	elif phase == "Loading the destination area":
+		_bad_progress = _bad_progress or not measured or total != 9 or value < _travel_count or value > 9 			or counter != "%d / 9 tiles ready" % value
+		_travel_count = value
+	else:
+		_bad_progress = _bad_progress or measured or not counter.is_empty()
+
+	var window := get_window().size
+	# Wait for the real container tree to settle after a resize.
+	if not _layouts.has(window) and measured and value >= 3 and veil._column.size.x > 130.0:
+		_layouts[window] = true
+		var bounds := get_viewport().get_visible_rect()
+		var previous := Rect2()
+		var fit := bounds.encloses(veil._column.get_global_rect()) and veil._column.size.x <= 420.0
+		var rects: Array[Rect2] = []
+		for node: Control in veil._column.get_children():
+			var rect := node.get_global_rect()
+			rects.append(rect)
+			fit = fit and rect.has_area() and bounds.encloses(rect) and not rect.intersects(previous)
+			previous = rect
+		fit = fit and veil._activity.get_line_count() <= 2
+		_check("loading layout is bounded with separate spinner, heading, phase, bar, and count",fit)
+		print("FQ_LOADING layout window=",window," canvas=",bounds.size," stack=",veil._column.size)
+		if not fit:
+			print("FQ_LOADING component rects: ", rects)
+
+
+func _native_layout_qa() -> bool:
+	return DisplayServer.get_name() != "headless" and OS.get_environment("FQ_LOADING_LAYOUT_QA") == "1"
+
+
+func _size_native_qa(size: Vector2i) -> void:
+	if not _native_layout_qa():
+		return
+	get_window().size = size
+	for i in range(12):
+		await get_tree().process_frame
+
+
+func _check_fast_travel() -> void:
+	var tree := get_tree()
+	var map: OverworldMap = MapContext.instance.active_map
+	var actor := MapContext.instance.player
+	var build := tree.current_scene.get_node("BuildModeController")
+	build._toggle_build_mode()
+	var nav: Node = map.get("_navigation")
+	nav.open_map()
+	var landing := Navigation.LIGHT_PILOT
+	var original := actor.global_position
+	_check("fast-travel check starts with a cold destination tile", not map.ready_for_motion(Vector3(landing.x,0,landing.y)))
+	_reset_progress_checks()
+	_start_us = Time.get_ticks_usec()
+	var result: Array[String] = []
+	var run := func() -> void:
+		result.append(await map.fast_travel_dev_on_foot(landing,true))
+	run.call()
+	var input_leaked := false
+	var moved_before_safe := false
+	while result.is_empty() and Time.get_ticks_usec() - _start_us < 45000000:
+		var veil := LoadingScreen.instance
+		if is_instance_valid(veil) and veil.is_active():
+			_sample_progress(veil,map)
+			input_leaked = input_leaked or actor.is_input_enabled() or actor.is_physics_processing()
+			if veil._activity.text != "Preparing the first view":
+				moved_before_safe = moved_before_safe or original.distance_to(actor.global_position) > 0.1
+		await tree.process_frame
+	_start_us = 0
+	_check("fast travel names the destination load and safe landing, with actual counts",
+		not _bad_progress and _travel_count == 9 and _ordered_activities(["Preparing the fast-travel destination",
+			"Loading the destination area", "Checking for a safe landing", "Preparing the first view"]))
+	_check("fast travel freezes motion and input until safe reveal and restores controls on the upper deck",
+		not input_leaked and not moved_before_safe and not result.is_empty() and result[0].is_empty() 		and Vector2(actor.global_position.x,actor.global_position.z).distance_to(landing) < 3.0 		and actor.is_input_enabled() and actor.is_physics_processing() and not tree.paused)
+	nav.open_map()
+	await tree.process_frame
+	_check("the map can reopen and pause normally immediately after travel", nav.is_map_open() and tree.paused)
+	nav.close_map()
+	build._toggle_build_mode()
 
 
 func _check_origin_and_colliders() -> void:

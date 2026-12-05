@@ -229,16 +229,19 @@ func _load_save_veiled(slot: String) -> bool:
 	var froze: bool = p != null and p.has_method("set_input_enabled")
 	if froze:
 		p.set_input_enabled(false)
-	await veil.fade_in()
+	await veil.fade_in("Reading your saved game")
 	# load_game parses the file synchronously and returns success, then DEFERS the real map swap +
 	# state restore to _apply_scene_state, which emits scene_state_applied once fully done. Hold the
 	# veil until then (only when the load actually started, so a failed load can't strand it).
 	var ok: bool = FF27SaveManager.load_game(slot)
 	if ok:
 		await FF27SaveManager.scene_state_applied
+		veil.report_activity("Preparing the restored world")
 		# A beat so the restored map's first frame renders before the reveal.
 		await get_tree().process_frame
 		await get_tree().process_frame
+	else:
+		veil.report_activity("Returning to the current world")
 	await veil.fade_out()
 	if froze and is_instance_valid(p):
 		p.set_input_enabled(true)
