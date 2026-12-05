@@ -94,9 +94,10 @@ const BIKE_WHEELBASE := 1.46
 const SEDAN_LOW_SPEED_ACCEL := 5.55
 const BIKE_LOW_SPEED_ACCEL := 8.25
 const SEDAN_SERVICE_BRAKE := 7.60
-const BIKE_SERVICE_BRAKE := 8.10
+const BIKE_SERVICE_BRAKE := 9.80
 const SEDAN_HANDBRAKE := 6.20
-const BIKE_HANDBRAKE := 4.75 # rear-only brake; less stopping force than both brakes
+const BIKE_HANDBRAKE := 7.80 # still trails the combined service brake
+const BIKE_BRAKE_BUILD_RATE := 7.0 # ~0.14s to full pressure; the sedan retains ~0.25s
 const ROAD_GRAVITY := 9.80665
 const DEV_LANDING_GRAVITY := 17.0
 # Axle/body support lead for the physical longitudinal capsules.
@@ -926,7 +927,8 @@ func _physics_process(dt: float) -> void:
 	var intake := BIKE_INTAKE_M if motorcycle else SEDAN_INTAKE_M
 	_intake_wet = immersion > (intake-0.12 if _intake_wet else intake)
 	var wet := smoothstep(0.04,1.15,immersion)
-	_rear_brake = move_toward(_rear_brake,1.0 if handbrake else 0.0,dt*(4.0 if handbrake else 2.2))
+	var pressure_build := BIKE_BRAKE_BUILD_RATE if motorcycle else 4.0
+	_rear_brake = move_toward(_rear_brake,1.0 if handbrake else 0.0,dt*(pressure_build if handbrake else 2.2))
 	_steering = move_toward(_steering,steer,dt*(4.75 if absf(steer)>0.01 else 6.0))
 	var forward_cap := top_speed*(DEV_SPRINT_MULTIPLIER if boost else 1.0)
 	var target := (forward_cap if throttle >= 0.0 else 10.0) * throttle
