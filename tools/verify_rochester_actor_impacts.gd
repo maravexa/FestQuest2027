@@ -254,3 +254,17 @@ func _verify_player_receiver() -> void:
 	await _step(3)
 	_check("traffic collision bit and receiver are absent in VR even with normal input",
 		player.collision_layer==1 and not player.receive_rochester_impact(player.global_position,Vector3.FORWARD*6.0,6.0))
+	world.map_id=&"fq_rochester"
+	PlayerVitals.current_health=1
+	await _step(3)
+	var lethal:=player.receive_rochester_impact(player.global_position,Vector3.FORWARD*6.0,6.0)
+	var reached_zero:=PlayerVitals.current_health==0
+	PlayerVitals.heal(5) # An already-running regen perk must not override Retry.
+	await _step(290)
+	var death_recovery:=player.get_node_or_null("RochesterImpactRecovery")
+	_check("a lethal player impact never enters the living get-up or reopens standing controls",
+		lethal and reached_zero and PlayerVitals.current_health==5 and not player.is_input_enabled()
+		and is_instance_valid(death_recovery) and not death_recovery.getting_up())
+	PlayerVitals.revive_full()
+	player.revive()
+	_check("the existing respawn clears the inactive ragdoll and restores input",player.is_input_enabled())

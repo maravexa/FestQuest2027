@@ -2786,6 +2786,11 @@ func _on_died() -> void:
 		_animator.set_dead(true)
 
 
+## The Retry flow owns this latch even if a healing effect changes the health pool.
+func is_dead() -> bool:
+	return _dead
+
+
 ## Respawn after a death: clear the death state, restore the death-frozen animator, and re-enable input.
 ## The OverworldController has already restored health + repositioned the body at the map spawn.
 func revive() -> void:

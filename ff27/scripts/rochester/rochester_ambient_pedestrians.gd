@@ -302,6 +302,7 @@ func _on_melee(amount: int, attacker: CharacterBody3D, key: String) -> void:
 		var direction:=p-attacker.global_position
 		direction.y=0.0
 		if not _start_knockdown(actor,p+Vector3.UP*0.92,direction.normalized()*0.85+Vector3.UP*0.4):
+			actor.crossing_now=false
 			actor.view.hide() # The physical-ragdoll cap also holds in a busy crowd.
 		return
 	if not actor.has("fight"):

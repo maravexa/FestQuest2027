@@ -195,7 +195,7 @@ static func _unique_bones(indices: PackedInt32Array) -> int:
 
 func _physics_process(dt: float) -> void:
 	if _standing:
-		if _rider_map_changed():
+		if _rider_map_changed() or _rider_died():
 			_release_rider()
 			queue_free()
 		else:
@@ -228,7 +228,8 @@ func _physics_process(dt: float) -> void:
 			# The ordinary on-foot camera follows the ejected body, not the bike.
 			var at:=pelvis-_pelvis_offset*0.68
 			_rider.global_position=_rider.global_position.lerp(at,clampf(dt*12.0,0.0,1.0))
-		if _seconds>=RECOVER_RIDER_S and (_bones[0].linear_velocity.length()<2.4 or _seconds>=MAX_RIDER_S):
+		if not _rider_died() and _seconds>=RECOVER_RIDER_S \
+				and (_bones[0].linear_velocity.length()<2.4 or _seconds>=MAX_RIDER_S):
 			_stand_requested=true
 	if _stand_requested:
 		_begin_get_up(pelvis)
@@ -251,6 +252,10 @@ func getting_up() -> bool:
 
 func standing_complete() -> bool:
 	return _stand_done
+
+
+func _rider_died() -> bool:
+	return is_instance_valid(_rider) and _rider.has_method("is_dead") and _rider.is_dead()
 
 
 func _rider_map_changed() -> bool:
@@ -386,7 +391,9 @@ func _release_rider() -> void:
 	_rider.collision_mask=_rider_mask
 	_rider.velocity=Vector3.ZERO
 	dispose()
-	if is_instance_valid(_animator) and _stand_done:
+	if is_instance_valid(_animator) and _rider_died():
+		_animator.set_dead(true)
+	elif is_instance_valid(_animator) and _stand_done:
 		# Restore the shared animator as owner instead of replaying GET_UP
 		# from its newly assigned clip on first resumed locomotion.
 		_animator.begin_ground_locomotion()
