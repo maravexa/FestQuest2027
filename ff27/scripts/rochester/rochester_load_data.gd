@@ -48,8 +48,8 @@ var genesee := Genesee.new()
 var high_falls := HighFalls.new()
 var grade := TerrainGrade.new()
 var vertical_alignment := VerticalAlignment.new()
-var topology := Topology.new()
-var junctions := Junctions.new()
+var topology: RefCounted
+var junctions: RefCounted
 var stations: Dictionary
 var road_router := RoadRouter.new()
 var posted_limits := PostedLimits.new()
@@ -59,14 +59,16 @@ var cartography_cache: Dictionary
 var corridor_lots: Dictionary
 var bicycle: RefCounted
 var signal_layouts: Variant = null
+var network_parallel := false
 var _trace_started_us := 0
 var _trace_steps := {}
 
 
 func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: int,
-		landmarks: Array, record_bicycle_bake := false, reference_bicycle := false, reference_signals := false) -> RefCounted:
+		landmarks: Array, record_bicycle_bake := false, reference_bicycle := false, reference_signals := false, force_serial := false) -> RefCounted:
+	var boot_started_us:=Time.get_ticks_usec()
 	if OS.get_environment("FQ_LOADING_TRACE")=="1":
-		_trace_started_us=Time.get_ticks_usec()
+		_trace_started_us=boot_started_us
 	var packed := FileAccess.get_file_as_bytes(GIS_PATH)
 	var raw := packed.decompress_dynamic(MAX_GIS_BYTES, FileAccess.COMPRESSION_GZIP)
 	var data: Variant = JSON.parse_string(raw.get_string_from_utf8())
@@ -106,49 +108,100 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 			warning = "using imported roads. "+str(document.message)
 		var tile: Vector2i = JunctionPatch.TILE
 		west_main_patch = JunctionPatch.prepare(roads.get("%d,%d" % [tile.x,tile.y],[]),_deck_height,document)
-	topology.build(roads)
-	junctions.build(roads,topology,_deck_height,JunctionPatch.CENTER if not west_main_patch.is_empty() else Vector2.INF)
-	stations = RoadSurfaceKit.stations_for(roads)
-	_trace_step("topology_and_stations")
+	# Source rows, survey profiles and cut protection are now immutable.
+	# The helper owns road-mesh topology, marking tables and the seat index;
+	# this job owns terrain guards/buckets, route and unrelated lookup tables.
+	# Only post-join parcel generation may read both result sets.
+	var network_job:=Thread.new()
+	var assemble:=_compile_network.bind(reference_bicycle,reference_signals,record_bicycle_bake)
+	network_parallel = (not force_serial and not _reference_serial_fixture()
+		and not OS.has_feature("web") and OS.get_processor_count()>=4
+		and network_job.start(assemble)==OK)
+	var result:Variant
+	if not network_parallel:
+		result=assemble.call()
+		if _trace_started_us!=0:
+			_trace_started_us=Time.get_ticks_usec()
 	grade.configure_detail(terrain_density,base_sha256,genesee.submerged_terrain)
-	grade.motorway_fork_seat=MotorwayForkSeat.new()
-	grade.motorway_fork_seat.build(roads,_sample_sections)
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
 	_trace_step("terrain_grade")
+	var route_ok:bool=road_router.build(roads,_deck_height,20.0)
+	_trace_step("route")
+	if route_ok:
+		building_coverage.prepare(roads,false) # render templates stay on the scene thread
+		_trace_step("building_coverage")
+		cartography_cache = MapView.create_cache(roads)
+		_trace_step("cartography")
+	if network_parallel:
+		result=network_job.wait_to_finish()
+	_trace_step("network_join_wait")
+	if not route_ok:
+		error="Rochester road graph exceeded routing limits or had no valid edges."
+		return self
+	if not result is Dictionary or not result.has("topology") or not result.has("junctions"):
+		error="Rochester could not compile its road topology."
+		return self
+	topology=result.topology
+	junctions=result.junctions
+	stations=result.stations
+	grade.motorway_fork_seat=result.seat
+	bicycle=result.bicycle
+	signal_layouts=result.signal_layouts
 	var manifest: Dictionary = vertical_alignment.pilot_manifest()
 	if not manifest.is_empty():
 		corridor_lots = Parcels.compile(manifest,base_sha256,roads,_sample_sections,
 			junctions.by_tile,landmarks,grade.sample)
-	if not road_router.build(roads,_deck_height,20.0):
-		error="Rochester road graph exceeded routing limits or had no valid edges."
-		return self
-	_trace_step("parcels_and_route")
-	building_coverage.prepare(roads,false) # render templates are created only on the scene thread
-	_trace_step("building_coverage")
-	cartography_cache = MapView.create_cache(roads)
-	_trace_step("cartography")
-	# The reference benchmark leaves bicycle work to the old paced scene
-	# fallback. Normal runs consume the worker's validated result.
-	if not reference_bicycle:
-		# Mesh-free and independent of signal paint clearance: bicycle geometry
-		# uses the same surveyed cross sections, but no lighting normals.
-		bicycle = Bicycle.new()
-		var bike_sections := func(row: Array, cut: Dictionary) -> Array:
-			return _sample_sections(row,cut,false)
-		bicycle.prepare_static(roads,bike_sections,{
-			"tile_key":"%d,%d"%[JunctionPatch.TILE.x,JunctionPatch.TILE.y],
-			"cuts":west_main_patch.get("cuts",{})},record_bicycle_bake)
-		_trace_step("bicycle")
-	if not reference_signals:
-		var signal_sections := func(row:Array,cut:Dictionary)->Array:
-			return _sample_sections(row,cut,false)
-		signal_layouts=SignalNetwork.prepare_layouts(junctions,signal_sections,base_sha256)
-		_trace_step("signal_layouts")
+	_trace_step("parcels")
 	if _trace_started_us!=0:
-		print("FQ_LOADING data_prepare_ms ",_trace_steps,
+		_trace_steps.merge(result.timing)
+		print("FQ_LOADING data_prepare_ms ",_trace_steps," data_wall_ms=",float(Time.get_ticks_usec()-boot_started_us)*0.001,
+			" network_build=", "parallel" if network_parallel else "serial",
 			" bicycle_baked_tiles=",bicycle.baked_tiles if bicycle!=null else 0,
 			" bicycle_rebuilt_tiles=",bicycle.rebuilt_tiles if bicycle!=null else 0)
 	return self
+
+
+static func _reference_serial_fixture() -> bool:
+	var root:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	return (not root.is_empty() and OS.get_user_data_dir().begins_with(root+"/")
+		and OS.get_environment("FQ_LOADING_REFERENCE_NETWORK_SERIAL")=="1")
+
+
+## One joined helper, no SceneTree/RID access or shared writes. RoadSections
+## uses only frozen DEM, profile and cut data in _deck_height. The terrain job
+## concurrently builds caches that cut_at and elevation never touch.
+func _compile_network(reference_bicycle:bool,reference_signals:bool,record_bicycle_bake:bool)->Dictionary:
+	var timing:Dictionary={}
+	var t:=Time.get_ticks_usec()
+	var topo:=Topology.new()
+	var cuts:=Junctions.new()
+	topo.build(roads)
+	cuts.build(roads,topo,_deck_height,JunctionPatch.CENTER if not west_main_patch.is_empty() else Vector2.INF)
+	var station_index:=RoadSurfaceKit.stations_for(roads)
+	timing.topology_and_stations=float(Time.get_ticks_usec()-t)*0.001
+	var sections := func(row:Array,cut:Dictionary={},shading:bool=true)->Array:
+		return RoadSections.sample(row,topo,cuts,_deck_height,RoadSurfaceKit.row_stations(station_index,row),cut,shading)
+	t=Time.get_ticks_usec()
+	var seat:=MotorwayForkSeat.new()
+	seat.build(roads,sections)
+	timing.motorway_fork_seat=float(Time.get_ticks_usec()-t)*0.001
+	var paint_sections:=func(row:Array,cut:Dictionary)->Array:
+		return sections.call(row,cut,false)
+	var bake:RefCounted
+	var layouts:Variant
+	if not reference_bicycle:
+		t=Time.get_ticks_usec()
+		bake=Bicycle.new()
+		bake.prepare_static(roads,paint_sections,{
+			"tile_key":"%d,%d"%[JunctionPatch.TILE.x,JunctionPatch.TILE.y],
+			"cuts":west_main_patch.get("cuts",{})},record_bicycle_bake)
+		timing.bicycle=float(Time.get_ticks_usec()-t)*0.001
+	if not reference_signals:
+		t=Time.get_ticks_usec()
+		layouts=SignalNetwork.prepare_layouts(cuts,paint_sections,base_sha256)
+		timing.signal_layouts=float(Time.get_ticks_usec()-t)*0.001
+	return {"topology":topo,"junctions":cuts,"stations":station_index,"seat":seat,
+		"bicycle":bake,"signal_layouts":layouts,"timing":timing}
 
 
 func _trace_step(stage: String) -> void:

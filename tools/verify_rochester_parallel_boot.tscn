@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/verify_rochester_parallel_boot.gd" id="1"]
+
+[node name="VerifyRochesterParallelBoot" type="Node"]
+script = ExtResource("1")

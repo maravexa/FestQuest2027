@@ -34,6 +34,24 @@ A separate headless same-build pair (`FQ_LOADING_REFERENCE_SIGNALS=1` for the fi
 
 Paint-cache replay verified byte-for-byte geometry, 30/30 matched tile digests, no runtime compile and stale section rejection. For regeneration run the bake fixture with a disposable `FQ_CONTRACT_USER_ROOT` and pass the output path after `--`; rerun with no path to check parity. Bump the bake schema if changing paint geometry itself (e.g. icon outlines, offsets, tessellation), then regenerate `ff27/data/rochester/rochester-bicycle-paint.bin.gz`.
 
+## Expanded street network: parallel CPU preparation
+
+The expanded city compiles 45,924 directed road segments. Previously the existing background job made its topology, junction cuts, stationing, signal layouts, and bicycle paint serially with the terrain/route indexes and cartography. Split those independent groups across the existing job and one joined helper. The two groups only share the road rows, DEM, and fully prepared alignment and cut tables for reads. The main-thread publication gate, terrain/road coverage, visuals and spawn ring are unchanged. Devices with fewer than four logical processors, the web build, and a failed thread start use the same serial compiler. Parallel branch timings overlap and should not be added to estimate elapsed time.
+
+A same-process Xena test with identical source assets measured **14.20 → 9.94 s** data-prep wall time (4.26 s, 30%). The test compared 15 SHA-256 fingerprints of exact outputs including topology, junction meshes/cuts, stationing, grade and guard samples, terrain seating, directed route graph input, coverage, cartography, paint and signal plans. All matched across the full network. To compare the old scheduling on the actual cold-start fixture, set `FQ_LOADING_REFERENCE_NETWORK_SERIAL=1` under a disposable `FQ_CONTRACT_USER_ROOT` only. For exact output parity run `tools/verify_rochester_parallel_boot.tscn`.
+
+A separate frozen-source native pair on Xena (Godot 4.7.2, RX 6700 XT, Compatibility/OpenGL, fresh Wayland/user/shader profiles) exercised actual Start Game through fully interactive spawn with the contemporary bridge and expanded street assets. Both variants hit 16 bicycle-cache tiles and rebuilt the same 14 after newer deck geometry invalidated their input digests. Both passed input lockout, live veil, nine collision-ready tiles, and both vehicle checks.
+
+| Expanded-world native metric | Serial | Parallel |
+|---|---:|---:|
+| CPU data preparation | 18.17 s | 14.26 s |
+| Spawn ready | 42.81 s | 38.10 s |
+| Full reveal and player control | 45.64 s | 40.80 s |
+| Loading frame interval p95 | 29.2 ms | 27.6 ms |
+| Worst loading frame interval | 1,600 ms | 1,532 ms |
+
+The fresh render pair cut 4.84 s (10.6%) from the full reveal. A pre-ready sample for the parallel game reported 1.45 GiB peak resident memory so far; there is no matched end-of-run peak to compare. The native benchmark copied 50 MB of changing source, reused fixed import assets as read-only inputs, and removed its temporary project copy. The 14 correct paint-cache rebuilds took about 4.4 s in either run; recook the derived paint only once bridge data is settled. It is not a reason to bypass digest checking.
+
 ## Next changes in order
 
 1. **Cook persistent world data**: extend the pattern to frozen junction mouths, terrain collision buffers and signal marking plans. Give edited chunks the same digest-divergence fallback. Keep authored terrain and route semantics, and compare baked-versus-live arrays before replacing any critical data.
@@ -41,4 +59,4 @@ Paint-cache replay verified byte-for-byte geometry, 30/30 matched tile digests, 
 3. **Evaluate another renderer as a measured option**, using actual Steam Deck/Xena routes and content. Godot documents renderer-specific pipeline precompilation and monitor counters; do not assume settings switches reproduce another engine's performance or change the default for players before A/B testing.
 4. **Gate releases with matched traces**: fresh-profile cold, warm repeat, VR return, and sustained first-drive frame pacing. Track wall time, p95/p99 and max frame gap, first input, memory, worker queue and stale tile cancellation. Averages hide the frame misses the player feels.
 
-References: [Guerrilla Games: Streaming the World of Horizon Zero Dawn](https://www.guerrilla-games.com/read/Streaming-the-World-of-Horizon-Zero-Dawn), [Godot background loading](https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html), [Godot pipeline precompilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html). [Guerrilla Games: deterministically packaging Horizon Forbidden West content](https://www.guerrilla-games.com/read/space-efficient-content-packaging-for-horizon-forbidden-west) also describes the tradeoff between a larger install and less runtime I/O. The comparable design principle is precomputing expensive static data and only making nearby world content resident; the implementation here remains Godot-native.
+References: [Guerrilla Games: Streaming the World of Horizon Zero Dawn](https://www.guerrilla-games.com/read/Streaming-the-World-of-Horizon-Zero-Dawn), [Godot background loading](https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html), [Godot pipeline precompilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html), and [Godot thread-safe APIs](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html). [Guerrilla Games: deterministically packaging Horizon Forbidden West content](https://www.guerrilla-games.com/read/space-efficient-content-packaging-for-horizon-forbidden-west) also describes the tradeoff between a larger install and less runtime I/O. The comparable design principle is precomputing expensive static data and only making nearby world content resident; the implementation here remains Godot-native.
