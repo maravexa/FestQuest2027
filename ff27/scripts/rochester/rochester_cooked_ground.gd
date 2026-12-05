@@ -23,7 +23,8 @@ const DATA_INPUTS := [
 	"rochester-south-broad-pilot.json", "rochester-terrain-detail.bin.gz",
 	"rochester_bay_lane_records.gd", "rochester_bay_waterline.gd", "rochester_companion_carriageways.gd",
 	"rochester_deck_repair_records.gd", "rochester_highway_lane_records.gd", "rochester_motorway_fork_sites.gd",
-	"rochester_i490_clinton_fork.gd", "rochester_ordinary_alignment_records.gd",
+	"rochester_i490_clinton_fork.gd", "rochester_i490_corridor_forks.gd", "rochester_clinton_footbridge.gd",
+	"rochester_ordinary_alignment_records.gd",
 ]
 # The initial benchmark is deliberately restricted to editor/native source builds.
 # A script-stripped export cannot attest these recipe inputs and uses worker fallback.
@@ -37,6 +38,7 @@ const GRADE_RECIPE := [
 ]
 const ROAD_RECIPE := [
 	"rochester_west_main_junction.gd", "rochester_motorway_fork.gd", "rochester_motorway_fork_seat.gd",
+	"rochester_motorway_fork_corridor.gd",
 	"rochester_shoulder_banks.gd", "rochester_highway_lanes.gd", "rochester_surface_kit.gd",
 	"rochester_road_topology.gd", "rochester_network_junctions.gd", "rochester_road_sections.gd",
 	"road_graph_document.gd", "road_graph_document_store.gd", "road_graph_baker.gd",

@@ -48,6 +48,23 @@ func _exercise() -> void:
 		_check_clinton_gps(map,CLINTON)
 		await _verify_movement(map,player,sedan,through,"Clinton stay westbound",WB,WB,20.0)
 		await _verify_movement(map,player,sedan,turnoff,"Clinton exit westbound",WB,CLINTON,17.0)
+		# This lower ramp continues another 100 m after the regular
+		# exit acceptance path. Its source centerline goes UNDER BIN
+		# 1077500 at (766.28,413.64); a short test can miss that bridge.
+		var under_walkway:Array=turnoff.duplicate()
+		under_walkway.append_array([
+			Vector2(824.0,466.60),Vector2(815.29,454.55),Vector2(808.18,447.66),
+			Vector2(791.82,434.39),Vector2(776.18,421.65),Vector2(766.28,413.64),
+			Vector2(750.91,402.08),Vector2(734.83,386.81),Vector2(721.76,370.82),
+		])
+		await _drive_route(map,player,sedan,under_walkway,"Clinton lower ramp beneath BIN 1077500",WB,0.0,17.0)
+		var ramp_finish:=Vector2(sedan.global_position.x,sedan.global_position.z)
+		var bridge_crossing:=Vector2(766.28,413.64)
+		# The end control is past a sloped turn. Exact stop distance isn't
+		# required; remain on the signed ramp for another 55 m beyond it.
+		_check("Clinton remains below the separate walkway and exits on the signed ramp",
+			map.route_at(sedan.global_position)==CLINTON and
+			(ramp_finish-bridge_crossing).dot(bridge_crossing.direction_to(under_walkway.back()))>55.0)
 	tree.quit(0 if _fail == 0 else 1)
 
 

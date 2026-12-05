@@ -51,7 +51,7 @@ var network_fit := preload("res://ff27/scripts/rochester/rochester_network_align
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
 	_prepare_existing(roads,imported)
-	inventory_decks.prepare(roads)
+	inventory_decks.prepare(roads,true,repairs.supersedes_inventory_edge)
 	ordinary.prepare(roads,imported,intersects_segment)
 	network_fit.prepare(roads)
 	monroe_cut.prepare(roads)

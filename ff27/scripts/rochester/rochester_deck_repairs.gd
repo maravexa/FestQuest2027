@@ -5,6 +5,7 @@ extends RefCounted
 const Records = preload("res://ff27/data/rochester/rochester_deck_repair_records.gd")
 const DeckStructures = preload("res://ff27/scripts/rochester/rochester_deck_structures.gd")
 const SurveyCurve = preload("res://ff27/scripts/rochester/rochester_south_broad_pilot.gd")
+const Footbridge = preload("res://ff27/data/rochester/rochester_clinton_footbridge.gd")
 const CELL_M := 32.0
 const MATCH_M := 1.1
 const TIER_TOLERANCE := 0.095
@@ -22,7 +23,7 @@ var _ground_ids := {}
 var _structures := DeckStructures.new()
 
 
-func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PATHS) -> void:
+func prepare(roads: Dictionary, imported: Callable, profiles: Array = []) -> void:
 	active.clear()
 	rejected.clear()
 	_routes.clear()
@@ -32,6 +33,10 @@ func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PA
 	_survey_ids.clear()
 	_ground_rows.clear()
 	_ground_ids.clear()
+	var defaults := profiles.is_empty()
+	if defaults:
+		profiles = Records.PATHS + [Footbridge.PROFILE]
+	var exact_width_rows := {}
 	var wanted := {}
 	for profile: Array in profiles:
 		for edge: Array in profile[4]:
@@ -45,6 +50,9 @@ func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PA
 			var b := Vector2(float(row[2]),float(row[3]))
 			var route := str(row[7])
 			var ident := str(row[9])
+			if defaults and route=="Walkway":
+				exact_width_rows[_key(a,b,row[4],row[5],route)]=row
+				exact_width_rows[_key(b,a,row[5],row[4],route)]=row
 			exact[_key(a,b,row[4],row[5],route)]=ident
 			exact[_key(b,a,row[5],row[4],route)]=ident
 	# A cross-profile branch must match its mainline even on a stale pack.
@@ -54,6 +62,24 @@ func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PA
 	var bad := {}
 	for profile: Array in profiles:
 		var group := str(profile[0]).get_slice("_",0)
+		if defaults and str(profile[0])==Footbridge.LABEL:
+			# Source rows and local authoring must agree before either fit or width changes.
+			var guarded: Array = []
+			for edge: Array in Footbridge.EDGES:
+				var key := _key(Vector2(edge[0],edge[1]),Vector2(edge[2],edge[3]),edge[4],edge[5],"Walkway")
+				var row: Array = exact_width_rows.get(key,[])
+				if row.is_empty() or str(row[9])!=str(edge[6]) or (not is_equal_approx(float(row[6]),4.2) and not is_equal_approx(float(row[6]),Footbridge.HALF_WIDTH)):
+					break
+				guarded.append(row)
+			if guarded.size()!=Footbridge.EDGES.size():
+				rejected[Footbridge.LABEL]="Walkway footprint changed; did not apply fitted structure"
+				continue
+			var foot := _validate(profile,exact,imported)
+			if not foot.is_empty():
+				_publish(foot)
+				for row: Array in guarded:
+					row[6]=Footbridge.HALF_WIDTH
+			continue
 		var built := _validate(profile,exact,imported)
 		if built.is_empty():
 			bad[group]=true
@@ -112,8 +138,8 @@ func _publish(built: Dictionary) -> void:
 		var payload := [a,b,g0,g1,float(edge[7]),float(edge[8]),built.knots]
 		match_rows[_key(a,b,g0,g1,route)]=true
 		match_rows[_key(b,a,g1,g0,route)]=true
-		_clip_bands(Records.MEASURED_DECK_BANDS.get(label,[]),edge,route,_survey_rows,_survey_ids)
-		_clip_bands(Records.MEASURED_GROUND_BANDS.get(label,[]),edge,route,_ground_rows,_ground_ids)
+		_clip_bands(Footbridge.MEASURED_BANDS if label==Footbridge.LABEL else Records.MEASURED_DECK_BANDS.get(label,[]),edge,route,_survey_rows,_survey_ids)
+		_clip_bands(Footbridge.GROUND_BANDS if label==Footbridge.LABEL else Records.MEASURED_GROUND_BANDS.get(label,[]),edge,route,_ground_rows,_ground_ids)
 		var lo := _cell(a.min(b)-Vector2.ONE*MATCH_M)
 		var hi := _cell(a.max(b)+Vector2.ONE*MATCH_M)
 		for x in range(lo.x,hi.x+1):
@@ -139,6 +165,12 @@ func _clip_bands(bands:Array,edge:Array,route:String,rows:Dictionary,ids:Diction
 	ids[str(edge[6])]=true
 	rows[_key(a,b,edge[4],edge[5],route)]=clips
 	rows[_key(b,a,edge[5],edge[4],route)]=rev
+
+
+## Only this checked new survey replaces pre-existing inventory-grade estimates.
+func supersedes_inventory_edge(k:Array)->bool:
+	return str(k[6])=="Walkway" and active.has(Footbridge.LABEL) and matches_segment(
+		Vector2(k[0],k[1]),Vector2(k[2],k[3]),str(k[6]),k[4],k[5])
 
 
 func surveyed_ground_bands(row:Array)->Array:

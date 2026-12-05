@@ -3,8 +3,16 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const CROSSINGS := [
-	{"street":"Alexander Street","bin":"1048760","at":Vector2(943.24,747.89),"span_axis":Vector2(.876,-.482)},
-	{"street":"Averill Avenue","bin":"1048770","at":Vector2(1016.40,882.12),"span_axis":Vector2(.890,-.456)},
+	{"street":"Alexander Street","bin":"1048760","at":Vector2(943.24,747.89),"span_axis":Vector2(.876,-.482),"min_samples":25},
+	{"street":"Averill Avenue","bin":"1048770","at":Vector2(1016.40,882.12),"span_axis":Vector2(.890,-.456),"min_samples":18},
+]
+# Two independent apertures of the same structure: lower mainline and ramp.
+# Fixed class-17 centres anchor the expected absolute height in this fixture.
+const WALKWAY_CROSSINGS := [
+	{"street":"Walkway","label":"BIN 1077500 over I-490","bin":"1077500","at":Vector2(741.38,449.47),
+		"span_axis":Vector2(.918,-.398),"survey_y":160.475,"stretch":Vector2i(-6,8),"lateral":[-.58,0.0,.58],"min_samples":12},
+	{"street":"Walkway","label":"BIN 1077500 over the exit ramp","bin":"1077500","at":Vector2(766.28,413.64),
+		"span_axis":Vector2(-.103,-.995),"survey_y":162.715,"stretch":Vector2i(-6,6),"lateral":[-.58,0.0,.58],"min_samples":12},
 ]
 const ROAD := &"rochester_road_surface"
 const CEILING := &"rochester_bridge_ceiling"
@@ -35,18 +43,21 @@ func _exercise() -> void:
 	player.set_physics_process(false)
 	var world:=map.get_world_3d().direct_space_state
 	var own:Array[RID]=[player.get_rid()]
-	for cross:Dictionary in CROSSINGS:
+	for cross:Dictionary in CROSSINGS+WALKWAY_CROSSINGS:
 		var center:Vector2=cross.at
-		var elevation:float=map._deck_height(center,1.0,cross.street)
+		var elevation:float=float(cross.get("survey_y",map._deck_height(center,1.0,cross.street)))
 		player.global_position=Vector3(center.x,elevation+1.1,center.y)
 		var road_span:Vector2=Vector2(cross.span_axis).normalized()
 		var normal:=Vector2(-road_span.y,road_span.x)
-		var label:String=cross.street
+		var street:String=cross.street
+		var label:String=String(cross.get("label",street))
+		var stretch:Vector2i=cross.get("stretch",Vector2i(-16,23))
+		var lateral_steps:Array=cross.get("lateral",[-2.4,0.0,2.4])
 		# Averill crosses the 1024 m X seam; readiness of the player's
 		# cell alone does not prove both independently published halves.
 		var sought:Dictionary={}
-		for at:int in range(-17,24):
-			for side:float in [-2.4,0.0,2.4]:
+		for at:int in range(stretch.x-1,stretch.y+1):
+			for side:float in lateral_steps:
 				var q:=center+road_span*float(at)+normal*side
 				sought[map._tile_for(q)]=true
 		deadline=Time.get_ticks_msec()+55000
@@ -65,10 +76,10 @@ func _exercise() -> void:
 		var sample_score:=-INF
 		var max_lower:=-INF
 		var min_clearance:=INF
-		for section in range(-16,23):
-			for lateral:float in [-2.4,0.0,2.4]:
+		for section in range(stretch.x,stretch.y):
+			for lateral:float in lateral_steps:
 				var p:=center+float(section)*road_span+lateral*normal
-				var up_y:float=map._deck_height(p,1.0,label)
+				var up_y:float=float(cross.get("survey_y",map._deck_height(p,1.0,street)))
 				var upper:=_ray(world,p,up_y+.70,up_y-.55,own)
 				var lower:=_ray(world,p,up_y-2.0,up_y-9.2,own)
 				if not _group(upper,ROAD) or not _group(lower,ROAD):
@@ -96,9 +107,9 @@ func _exercise() -> void:
 		print("FQ_EXIT16_SOLID ",cross.bin," ",label,": two-level samples=",decks," ceilings=",ceilings,
 			" false_floors=",false_floor," min_clearance=",min_clearance," max_lower=",max_lower,
 			" misses=",misses," sweep_control=",sample)
-		_check(label+" retains both roads (upper street and lower highway)",decks>=(25 if label=="Alexander Street" else 18))
+		_check(label+" retains both roads (upper street and lower highway)",decks>=int(cross.min_samples))
 		_check(label+" blocks entry from below across the sampled bridge travel envelope",
-			ceilings==decks and ceilings>0 and min_clearance>=4.70)
+			ceilings==decks and ceilings>0 and min_clearance>=4.80)
 		_check(label+" soffit never becomes an extra driveable floor",false_floor==0)
 		if sample.is_empty():
 			continue

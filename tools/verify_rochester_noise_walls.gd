@@ -25,6 +25,11 @@ func _exercise() -> void:
 			return
 		await tree.process_frame
 	var map:Node3D=MapContext.instance.active_map
+	# Like the cooked pin contract, isolate the unrelated full-city DOT
+	# diagnostic so shutdown does not wait on an uncancelled audit worker.
+	var nav:CanvasLayer=map.get_node("RochesterNavigation")
+	nav._minimap._audit_gate=Callable()
+	nav._map_view._audit_gate=Callable()
 	map.set_process(false)
 	var bank:=Bank.new()
 	bank.initialize(Vector2i(10000,10000),16,PackedVector3Array(),map._grade)

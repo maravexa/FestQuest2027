@@ -155,6 +155,38 @@ To repeat that inspection with a disposable profile:
 FQ_ROAD_AUDIT_STEEL=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1 tools/capture_rochester_road_audit.sh
 ```
 
+## Exit 16 underpass collision
+
+The pavement top remains one-sided. An approved above-grade framing span
+emits a separate one-sided physical soffit using the same visible underside
+and edge geometry, without a false floor below or a collision cap across
+a tile portal. Braking, crest jumps and normal merging still use the drive
+surface. Existing baseline general-purpose recovery remains separate from
+bridge geometry: it may restore only a recently verified clear pose on the
+vehicle's own deck.
+
+The live Godot fixture enters through the real Overworld menu, waits for
+all tile owners (including both sides of the Averill seam), then checks
+109 upper/lower ray pairs and sweeps the actual sedan and motorcycle
+capsules from below. Minimum tested room under the rendered soffit:
+
+| Aperture | Physical roof hits | Minimum clear height |
+| --- | ---: | ---: |
+| Alexander Street above I-490 | 25/25 | 5.015 m |
+| Averill Avenue above I-490 | 19/19 | 4.902 m |
+| South Clinton pedestrian bridge, above I-490 | 41/41 | 7.245 m |
+| South Clinton pedestrian bridge, above the signed exit ramp | 24/24 | 4.880 m |
+
+These are game geometry checks, not public height restrictions or surveyed
+road clearances. The test also verifies that the roof is not reported as
+another driveable floor, both vehicles can move along the lower deck, and
+normal seating on either deck is not classified as buried.
+
+From a disposable profile on the pinned engine, run
+`tools/verify_rochester_exit16_ceilings.tscn` for the four apertures, then
+`tools/verify_rochester_clinton_exit.tscn` to exercise the existing lane and
+GPS checks and a lower-ramp drive another 55 m past the pedestrian crossing.
+
 ## Next detailing pass
 
 The native Xena High I-490/West Main underpass check confirmed that the

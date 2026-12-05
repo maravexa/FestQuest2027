@@ -237,6 +237,23 @@ func _run() -> void:
 			["oxford-junction-plan",oxford,oxford,"",-1,145.0,-145.0,"noon",92.0],
 			["five-corners-audit-plan",five_corners,five_corners,"",-1,155.0,-155.0,"noon",130.0],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_EXIT16")=="1":
+		# These are independent visual inspections, not physics measurements.
+		# Eye-height and exact overhead views make overlap regressions visible.
+		aerial=true
+		var inspection_clouds:=tree.current_scene.get_node_or_null("Environment/SkyClouds") as Node3D
+		if inspection_clouds:
+			inspection_clouds.hide()
+		shots=[
+			["exit16-alexander-driver",Vector2(964,775),Vector2(943,737),"I-490",0.,1.8,1.3,"noon",0.0],
+			["exit16-averill-driver",Vector2(1042,895),Vector2(1018,873),"I-490",0.,1.8,1.5,"noon",0.0],
+			["exit16-pedestrian-bridge-aerial",Vector2(762,435),Vector2(762,435),"",-1.,174.,-174.,"noon",145.0],
+			["exit17-goodman-forks-aerial",Vector2(1183,1128),Vector2(1183,1128),"",-1.,245.,-245.,"noon",280.0],
+			["exit17-goodman-gore",Vector2(1604,1230),Vector2(1645,1279),"",-1.,45.,-45.,"noon",0.0],
+			["exit18-monroe-gore",Vector2(1988,1312),Vector2(1945,1272),"",-1.,42.,-42.,"noon",0.0],
+			["exit18-monroe-wall-aerial",Vector2(2188,1253),Vector2(2188,1253),"",-1.,255.,-255.,"noon",325.0],
+			["exit19-culver-aerial",Vector2(3394,1138),Vector2(3394,1138),"",-1.,245.,-245.,"noon",280.0],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -248,6 +265,10 @@ func _run() -> void:
 		var h := float(map.elevation_at(pt.x,pt.y)) if float(shot[4]) < 0.0 else float(map._deck_height(pt,shot[4],shot[3]))
 		var center:=at if aerial else pt
 		var aim_y:float=map.elevation_at(at.x,at.y) if aerial else h+float(shot[5])+float(shot[6])
+		if str(shot[0]).ends_with("-gore"):
+			aim_y=map._deck_height(at,0.0,"I-490")
+		elif str(shot[0]).begins_with("exit16") and str(shot[0]).ends_with("-driver"):
+			aim_y=map._deck_height(at,0.0,"I-490")+1.3
 		player.global_position = Vector3(center.x,(aim_y if aerial else h)+0.9,center.y)
 		camera.global_position = Vector3(pt.x,h+float(shot[5]),pt.y)
 		if aerial and float(shot[8])>0.0:

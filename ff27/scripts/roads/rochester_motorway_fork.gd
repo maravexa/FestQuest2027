@@ -15,6 +15,7 @@ const PORT_EPS := .005
 const MAIN := "main"
 const RAMP := "ramp"
 
+const Corridor = preload("res://ff27/scripts/roads/rochester_motorway_fork_corridor.gd")
 const SiteData = preload("res://ff27/data/rochester/rochester_motorway_fork_sites.gd")
 const SITES = SiteData.SITES
 
@@ -86,7 +87,7 @@ static func apply(roads: Dictionary) -> int:
 					"lanes_reverse":2 if row[8]=="TF" else 0})
 			row[10][KEY] = {"site":site, "role":entry[1],"axis":axis,"shared_side":float(site.get("shared_side",1.0))}
 		count+=1
-	return count
+	return count+Corridor.apply(roads)
 
 
 static func get_spec(row: Array) -> Dictionary:
@@ -95,10 +96,14 @@ static func get_spec(row: Array) -> Dictionary:
 
 static func owns_join(row:Array, center:Vector2, level:float)->bool:
 	var spec := get_spec(row)
+	if spec.has("corridor"):
+		return absf(level)<.001 and Corridor.has_port(spec.corridor,center)
 	return not spec.is_empty() and absf(level)<.001 and center.distance_squared_to(spec.site.join)<.0001
 
 
 static func trim(row: Array, rule: Dictionary, first: float, last: float) -> Vector2:
+	if rule.has("corridor"):
+		return Corridor.trim(row,rule.corridor,first,last)
 	if rule.role != RAMP:
 		return Vector2(first,last)
 	# The branch still exists in the drive/GPS graph. Once its independent
@@ -118,6 +123,8 @@ static func trim(row: Array, rule: Dictionary, first: float, last: float) -> Vec
 
 
 static func stations(row: Array, rule: Dictionary, first: float, last: float) -> PackedFloat64Array:
+	if rule.has("corridor"):
+		return Corridor.stations(row,rule.corridor,first,last)
 	var result := PackedFloat64Array()
 	var axis:Vector2=rule.axis
 	var a := _start(row).dot(axis)
@@ -134,6 +141,9 @@ static func stations(row: Array, rule: Dictionary, first: float, last: float) ->
 ## Override only physical/paint frames. The deck named by the master sets the
 ## shared section's height at the mouth, including crossfall across both bands.
 static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, deck: Callable, narrow: bool = false) -> void:
+	if rule.has("corridor"):
+		Corridor.section(row,rule.corridor,t,sec,deck)
+		return
 	var site: Dictionary = rule.site
 	var p := _start(row).lerp(_end(row),t)
 	var axis:Vector2=rule.axis

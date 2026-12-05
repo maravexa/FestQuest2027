@@ -19,7 +19,7 @@ var inventory:Dictionary={}
 static func _key(a:Vector2,b:Vector2,ga:float,gb:float,route:String)->Array:
 	return [a,b,roundi(ga*100),roundi(gb*100),route]
 
-func prepare(roads:Dictionary,include_special:bool=true)->void:
+func prepare(roads:Dictionary,include_special:bool=true,superseded:Callable=Callable())->void:
 	_cells.clear();_edges.clear();_seats.clear();active.clear();inventory.clear()
 	if not FileAccess.file_exists(PATH):return
 	var doc:Variant=JSON.parse_string(FileAccess.get_file_as_bytes(PATH).decompress_dynamic(8*1024*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
@@ -54,6 +54,9 @@ func prepare(roads:Dictionary,include_special:bool=true)->void:
 		active[profile[0]]=profile[1]
 		for e:Array in profile[2]:
 			var k:Array=e[0];var a:=Vector2(k[0],k[1]);var b:=Vector2(k[2],k[3]);var d:=b-a;var ga:float=k[4];var gb:float=k[5]
+			# A newer exact survey owns both the deck and its earthwork. Never
+			# reuse inferred ground bands under a measured elevated approach.
+			if superseded.is_valid() and superseded.call(k):continue
 			var key:=_key(a,b,ga,gb,k[6])
 			if priority_ids.has(profile[0]):priority_edges[key]=true
 			elif priority_edges.has(key):continue # a full measured row also owns its earthwork bands

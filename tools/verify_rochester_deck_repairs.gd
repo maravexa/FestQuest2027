@@ -22,7 +22,7 @@ func _ready() -> void:
 	var elapsed := (Time.get_ticks_usec()-started)/1000.0
 	print("ROCHESTER_DECK_REPAIRS active=",repair.active.keys()," rejected=",repair.rejected,
 		" prepare_ms=%.2f" % elapsed)
-	_check(repair.active.size()==Records.PATHS.size() and repair.rejected.is_empty(),"all exact course tracks activate")
+	_check(repair.active.size()==Records.PATHS.size()+1 and repair.active.has(Repairs.Footbridge.LABEL) and repair.rejected.is_empty(),"all exact course tracks activate")
 
 	# Benchmarks are independent class-17 observations at the original worst
 	# road spikes, with tolerance for simplified alignment + pavement crown.

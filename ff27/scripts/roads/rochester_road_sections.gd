@@ -345,8 +345,13 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			var paint_width:=float(section.width)
 			var marking:Dictionary=section.get("lane_meta",{})
 			if not marking.is_empty():
-				u=(float(marking.pos_m) if side_i==0 else (-float(marking.neg_m) if side_i==2 else 0.0))-float(marking.paint_shift)
-				paint_width=HighwayLanes.paint_width(float(marking.paint_span),strip_code)
+				# Geometry always publishes, even when an imported/editor
+				# paint profile has no optional stripe coordinates.
+				var base_width:=float(section.width)
+				var positive:=float(marking.get("pos_m",base_width))
+				var negative:=float(marking.get("neg_m",base_width))
+				u=(positive if side_i==0 else (-negative if side_i==2 else 0.0))-float(marking.get("paint_shift",0.0))
+				paint_width=HighwayLanes.paint_width(float(marking.get("paint_span",base_width)),strip_code)
 			var ink := Color(float(section.get("paint_clearance",1.0)),1.0,1.0)
 			if absi(strip_code)&MotorwayFork.PAINT!=0:
 				ink.g=float(marking.get("merge_gore",0.0))/32.0

@@ -218,6 +218,8 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_base_travel_sites=[
 		{"id":&"i490_crossing","point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true,
 			"button":"I-490 Light Pilot","hint":"Mark the upper deck at the I-590 / S-590 interchange."},
+		{"id":&"i490_exit16_westbound","point":Vector2(1067.42,949.50),"label":"I-490 Exit 16 Westbound","upper":false,
+			"button":"I-490 Exit 16 Westbound","hint":"Start before the signed Clinton Avenue exit and pedestrian bridge."},
 		{"id":&"downtown_parking","point":DOWNTOWN_LOT_PILOT,"label":DOWNTOWN_LOT_NAME,"upper":false,
 			"button":DOWNTOWN_LOT_NAME,"hint":"Inspect the graded lot, painted bays and drivable parking."},
 		{"id":&"west_main","point":playtest_point,"label":"West Main Playtest","upper":false,
