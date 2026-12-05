@@ -29,6 +29,17 @@ static func owns(r:Array,p:Vector2)->bool:
 	return source_needed(r) and p.x>=WEST-.001 and p.x<=EAST+.001
 
 
+## West approach tags are topology, not whether the road has a deck.
+## The first unequivocal 2018 class-17 return on the south carriageway
+## is at x=6263.05. Keep the adjoining class-2 fill's normal shoulder.
+static func replaces_shoulder_bank(r:Array,mid:Vector3,terrain:Callable)->bool:
+	var p:=Vector2(mid.x,mid.z)
+	if p.x<6263.05 or not owns(r,p) or str(r[9]) not in ["437616319","437616196"]:return false
+	if not terrain.is_valid():return false
+	var foot:=float(terrain.call(p))
+	return is_finite(foot) and mid.y-foot>1.45
+
+
 static func add(members:Array,bins:Dictionary,rails:Array,origin:Vector2,roads:Dictionary,
 		frame:Callable,ground:Callable,foot_ok:Callable)->Dictionary:
 	if not Rect2(origin,Vector2.ONE*TILE).intersects(BOUNDS,true):return {}

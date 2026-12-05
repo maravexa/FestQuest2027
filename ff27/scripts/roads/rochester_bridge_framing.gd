@@ -29,6 +29,10 @@ static func needs_sections(row:Array)->bool:
 	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9])) or Dewitt.ROWS.has(str(row[9])) or Special.source_needed(row) or Bay.source_needed(row)
 
 
+static func replaces_shoulder_bank(row:Array,mid:Vector3,terrain:Callable)->bool:
+	return Bay.replaces_shoulder_bank(row,mid,terrain)
+
+
 func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
 		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable(),
 		junction_patches:Array=[])->Dictionary:

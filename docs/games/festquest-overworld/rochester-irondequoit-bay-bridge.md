@@ -44,11 +44,11 @@ main deck peaked at 0.96%; the optional wider approach crown is steeper, up
 to 4.47% on one outside wheel track. Both direct roughly 700 m routes remain
 navigable in their legal directions.
 
-## Remaining west-bank artifact
+## West-bank apron repair
 
-The High `irondequoit-bay-south-oblique.png` view shows one dark triangular
-bank face near image pixels (274–326, 505–539), also visible before this
-structure work. Its approximate footprint is world X=6295–6316,
+The High `irondequoit-bay-south-oblique.png` proof captured before the apron
+repair shows one dark triangular bank face near image pixels (274–326,
+505–539); it predated the new structure. Its approximate footprint is world X=6295–6316,
 Z=−6271…−6264. Ray-reconstructing pixel (303,520) from the audit eye at
 (6765, 178, −6085) first hits the generated left shoulder bank for NYS
 Streets row `437616319` at (6308.605, 84.570, −6267.468); the actual High
@@ -59,6 +59,12 @@ This is not a missing cap on the bridge framing or a raw hillside spike.
 The GIS calls that part of the existing elevated south carriageway tier
 zero, so the ordinary road shoulder-bank emitter generates an apron down to
 the terrain. The bridge and pavement work leaves that terrain/roadside
-behavior alone. A later targeted fix can classify this exact measured span
-as elevated for shoulder-bank emission, without moving the bridge deck or
-sculpting the underlying shore.
+mesh and the underlying shore in place. The shoulder-bank emitter now
+suppresses only the two matched source rows inside the Bay span, east of the
+first direct south-carriageway deck return at X=6263.05, and only where the
+live deck is at least 1.45 m above the emitted terrain. The soil-supported
+approach keeps its banks. The fixed regression repeats both original pixel
+rays and verifies the same pavement strips carry across the boundary.
+Both rays miss the new bank: 14 elevated intervals stopped generating an
+apron, 26 fill intervals retained it, and four road intervals still cross
+the surveyed handoff.

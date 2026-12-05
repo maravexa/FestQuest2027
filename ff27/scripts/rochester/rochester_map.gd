@@ -1520,9 +1520,12 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				var mid: Vector3=fresh.mid
 				raised=mid.y-elevation_at(mid.x,mid.z)>0.9
 			NetRoadSections.emit_strip(asphalt,fascia,old,fresh,shift,paint,0.65 if raised else 0.38)
+			var allow_bank:=not raised
+			if allow_bank and row[7]=="S-104":
+				allow_bank=not BridgeFraming.replaces_shoulder_bank(row,old.mid.lerp(fresh.mid,.5),bank_sampler.sample)
 			if ribbon_walk:
-				ribbon_banks.append(not raised)
-			if raised or ribbon_walk or lot_pad:
+				ribbon_banks.append(allow_bank)
+			if not allow_bank or ribbon_walk or lot_pad:
 				previous_fill.clear()
 			else:
 				if previous_fill.is_empty():

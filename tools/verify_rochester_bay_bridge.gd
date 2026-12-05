@@ -5,6 +5,8 @@ extends Node
 const Loader=preload("res://ff27/scripts/rochester/rochester_load_data.gd")
 const Bay=preload("res://ff27/scripts/roads/rochester_bay_bridge.gd")
 const Framing=preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
+const Banks=preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
+const RoadSections=preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Lanes=preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 var failures:Array[String]=[]
 
@@ -64,9 +66,60 @@ func _ready()->void:
 		check(route.get("status")=="ok" and route.get("source_ids",PackedStringArray()).has(leg[2])
 			and route.get("length_m",0.)>690. and route.get("length_m",0.)<720.,
 			"one direct navigable leg per direction "+str(route.get("status")))
+	_verify_west_bank(d)
 	print("BAY_BRIDGE piers=",piers," abutments=",abutments," rails=",rails," parts=",panels," steel=",materials,
 		" lane_rows=",lane_rows," min_travel_m=",narrowest," widths=",band_widths.keys()," errors=",failures)
 	get_tree().quit(0 if failures.is_empty() else 1)
 
 func check(ok:bool,what:String)->void:
 	if not ok: failures.append(what)
+
+## Replay the visually identified triangle through the native 62-degree
+## oblique camera and real baked High terrain. The whole old bank would hit
+## both pixel rays; the same emitted strip solution with the new classification
+## must retain the dry fill, but cannot hit either ray under the real deck.
+func _verify_west_bank(d:RefCounted)->void:
+	var before:Array=[]
+	var after:Array=[]
+	var dry_fill:=0
+	var removed:=0
+	var deck_stations:=0
+	var ground:Callable=d.grade.triangle_height
+	for tile: String in ["24,-25","24,-26"]:
+		for r:Array in d.roads.get(tile,[]):
+			if not Bay.source_needed(r) or str(r[9]) not in ["437616319","437616196"]:continue
+			var frames:Array=d._sample_sections(r,{},false)
+			for i:int in range(1,frames.size()):
+				var a:Dictionary=RoadSections.for_strip(frames[i-1],frames[i])
+				var b:Dictionary=RoadSections.for_strip(frames[i],frames[i-1])
+				var center:=Vector3(a.mid).lerp(b.mid,.5)
+				if absf(center.x-6263.05)<10.:deck_stations+=1
+				if maxf(a.level,b.level)>.10:continue
+				var drop:=Framing.replaces_shoulder_bank(r,center,ground)
+				if drop:removed+=1
+				elif center.x<6263.05:dry_fill+=1
+				for side:String in ["left","right"]:
+					var v:Vector3=a[side]
+					var w:Vector3=b[side]
+					var p:=Banks.fitted_edge(v,Vector2(v.x-a.mid.x,v.z-a.mid.z),ground)
+					var q:=Banks.fitted_edge(w,Vector2(w.x-b.mid.x,w.z-b.mid.z),ground)
+					var tri:=[ [p[0],q[0],p[1]], [p[1],q[0],q[1]] ]
+					before.append_array(tri)
+					if not drop:after.append_array(tri)
+	var eye:=Vector3(6765.,178.,-6085.)
+	var f:=eye.direction_to(Vector3(6610.,100.,-6340.))
+	var right:=f.cross(Vector3.UP).normalized()
+	var up:=right.cross(f)
+	var diagonal:=tan(deg_to_rad(31.))
+	for px:Vector2 in [Vector2(287,514),Vector2(303,520)]:
+		var ray:=(f+diagonal*(right*(2.*px.x/1920.-1.)*(1920./1080.)+up*(1.-2.*px.y/1080.))).normalized()
+		check(_hits_bank(before,eye,ray) and not _hits_bank(after,eye,ray),
+			"verified shoulder sliver removed on the original screenshot pixel "+str(px))
+	check(dry_fill>10 and removed>8 and deck_stations>=3,
+		"dry fill remains and paved cross-sections span the measured handoff")
+	print("BAY_BANK removed=",removed," preserved_fill=",dry_fill," boundary_sections=",deck_stations)
+
+func _hits_bank(tris:Array,eye:Vector3,ray:Vector3)->bool:
+	for t:Array in tris:
+		if Geometry3D.ray_intersects_triangle(eye,ray,t[0],t[1],t[2])!=null:return true
+	return false
