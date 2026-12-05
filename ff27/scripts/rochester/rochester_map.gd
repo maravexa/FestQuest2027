@@ -202,6 +202,16 @@ func _accept_boot_data(result: Variant) -> void:
 
 
 func _initialize_map() -> void:
+	# Forward+ compiles different pipelines when MSAA/indirect lighting is
+	# enabled. Set the final shell environment before design-time meshes and
+	# tile surfaces arrive, rather than reconfiguring a fully populated view.
+	if _pace_initial_load and RenderingServer.get_current_rendering_method()=="forward_plus" \
+			and VideoSettings.rochester_rendering()==2 and MapContext.instance!=null \
+			and MapContext.instance.active_map==self:
+		var shell:=get_tree().current_scene
+		var boot_env:=shell.get_node_or_null("Environment/WorldEnvironment") as WorldEnvironment if shell!=null else null
+		if boot_env!=null:
+			_bind_render_profile_environment(boot_env.environment)
 	var terrain_density := VideoSettings.terrain_density()
 	var data := BootData.new()
 	_initial_phase = "survey_and_network"
@@ -321,14 +331,24 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "navigation"
+	var nav_trace:=OS.get_environment("FQ_LOADING_TRACE")=="1"
+	var nav_step:=Time.get_ticks_usec() if nav_trace else 0
 	_build_drive_hud()
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
 	add_child(_navigation)
 	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt,_boot_data.cartography_cache)
 	_boot_data.cartography_cache = {}
+	if nav_trace:
+		var now:=Time.get_ticks_usec()
+		print("FQ_LOADING navigation_ui_prepare_ms=",float(now-nav_step)*0.001)
+		nav_step=now
 	if _pace_initial_load:
 		await get_tree().process_frame
+	if nav_trace:
+		var now:=Time.get_ticks_usec()
+		print("FQ_LOADING navigation_present_wait_ms=",float(now-nav_step)*0.001)
+		nav_step=now
 	var nav_landmarks:=LANDMARKS.duplicate()
 	nav_landmarks.append([KrocLayout.entrance(),Vector3.ZERO,"KROC Observatory"])
 	if _genesee.ready:
@@ -353,6 +373,8 @@ func _initialize_map() -> void:
 			_waterfront.spot,Rect2(-DX,-_north_tiles*TILE,2.0*DX,_north_tiles*TILE+DZ),
 			pedestrian_landmarks)
 	_navigation.attach_gps_banner()
+	if nav_trace:
+		print("FQ_LOADING navigation_water_and_pins_ms=",float(Time.get_ticks_usec()-nav_step)*0.001)
 	_boot_visuals = null
 	_ready_tiles = true
 	_initially_published = not _pace_initial_load
@@ -942,7 +964,13 @@ func _bind_render_profile()->void:
 	if not is_inside_tree() or MapContext.instance==null or MapContext.instance.active_map!=self:
 		return
 	var cycle:=get_tree().get_first_node_in_group("day_night") as DayNightCycle
-	if cycle==null or cycle.world_env==null or not _render_profile.bind(cycle.world_env.environment,get_viewport()):
+	if cycle==null or cycle.world_env==null:
+		return
+	_bind_render_profile_environment(cycle.world_env.environment)
+
+
+func _bind_render_profile_environment(env:Environment)->void:
+	if not _render_profile.bind(env,get_viewport()):
 		return
 	if not VideoSettings.changed.is_connected(_on_render_profile_change):
 		VideoSettings.changed.connect(_on_render_profile_change)

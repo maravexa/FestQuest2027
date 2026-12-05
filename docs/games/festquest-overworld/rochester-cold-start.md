@@ -60,3 +60,28 @@ The fresh render pair cut 4.84 s (10.6%) from the full reveal. A pre-ready sampl
 4. **Gate releases with matched traces**: fresh-profile cold, warm repeat, VR return, and sustained first-drive frame pacing. Track wall time, p95/p99 and max frame gap, first input, memory, worker queue and stale tile cancellation. Averages hide the frame misses the player feels.
 
 References: [Guerrilla Games: Streaming the World of Horizon Zero Dawn](https://www.guerrilla-games.com/read/Streaming-the-World-of-Horizon-Zero-Dawn), [Godot background loading](https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html), [Godot pipeline precompilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html), and [Godot thread-safe APIs](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html). [Guerrilla Games: deterministically packaging Horizon Forbidden West content](https://www.guerrilla-games.com/read/space-efficient-content-packaging-for-horizon-forbidden-west) also describes the tradeoff between a larger install and less runtime I/O. The comparable design principle is precomputing expensive static data and only making nearby world content resident; the implementation here remains Godot-native.
+
+### Actual Xena High profile, two renderers
+
+Fresh private profiles, copied High video preferences only, actual title to
+Rochester, 1080p. The project selects Compatibility normally. The final 30
+vetted bicycle tiles replayed with no live rebuilds.
+
+| Setup | Controls restored | Longest frame gap | Navigation-to-ready gap |
+|---|---:|---:|---:|
+| Default Compatibility, High | 37.83 s | 1.53 s | navigation CPU steps 0.14 s |
+| Forced Forward+, High, late graphics profile | 61.17 s | 23.64 s | 23.64 s |
+| Forced Forward+, same High, early graphics profile | 49.20 s | 9.25 s | 1.96 s |
+
+The 23.64 s gap reproduced after the UI and water work, when applying High
+effects to a fully populated viewport; 65 demand-draw pipelines were compiled
+in that interval. The fixed run compiled 3 at readiness and passed the
+explicit 10 s maximum-gap fixture. It retained 2× MSAA, SSAO, SSIL, AgX,
+the actual 3×3 spawn colliders and both rides. The shared clock can refresh
+its default tonemap without resetting the viewport profile or recompiling
+the complete quality state. The remaining 9.25 s gap is on the first spawn
+tile, alongside 24 demand-draw pipelines, so this is not yet a smooth cold
+start. Separate tile CPU build, install and render measurements before
+changing content budgets or moving all the cost to the first interactive
+frame. See [Godot's pipeline counters](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html)
+for what the counters do and do not prove.

@@ -17,6 +17,15 @@ var _last_angle := NAN
 var _revealed_early := false
 var _input_leaked := false
 var _failures := 0
+const PIPELINE_MONITORS := [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH,
+	Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_DRAW,
+	Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]
+
+func _pipeline_counts() -> PackedInt64Array:
+	var counts := PackedInt64Array()
+	for monitor: Performance.Monitor in PIPELINE_MONITORS:
+		counts.append(int(Performance.get_monitor(monitor)))
+	return counts
 
 
 func _ready() -> void:
@@ -124,6 +133,8 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 	_last_frame_us = _start_us
 	launch.call()
 	var tree := get_tree()
+	var trace := OS.get_environment("FQ_LOADING_TRACE")=="1"
+	var previous_pipelines := _pipeline_counts() if trace else PackedInt64Array()
 	while Time.get_ticks_usec()-_start_us < 120000000:
 		var now := Time.get_ticks_usec()
 		var veil := LoadingScreen.instance
@@ -158,6 +169,15 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 		_stage_us[_last_stage] = int(_stage_us.get(_last_stage,0))+(now-_last_frame_us)
 		if gap>35.0:
 			_stalls.append("%.1fms %s → %s" % [gap,_last_stage,stage])
+		if trace:
+			var next_pipelines := _pipeline_counts()
+			if gap>500.0:
+				var delta := PackedInt64Array()
+				for i in next_pipelines.size():
+					delta.append(next_pipelines[i]-previous_pipelines[i])
+				print("FQ_LOADING frame_gap_ms=%.1f %s → %s (pipeline delta canvas/mesh/surface/draw/specialization: %s)" %
+					[gap,_last_stage,stage,delta])
+			previous_pipelines = next_pipelines
 		_last_frame_us = now
 		_last_stage = stage
 		if ready and _first_ready_us==0:
@@ -200,6 +220,15 @@ func _check_origin_and_colliders() -> void:
 	var from := actor.global_position+Vector3.UP
 	var hit := actor.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,from-Vector3.UP*8.0,1,[actor.get_rid()]))
 	_check("revealed player is above actual ground and controls were restored",not hit.is_empty() and actor.is_input_enabled())
+	if RenderingServer.get_current_rendering_method()=="forward_plus" and VideoSettings.rochester_rendering()==2:
+		var clock:=get_tree().get_first_node_in_group("day_night") as DayNightCycle
+		var env:=clock.world_env.environment if clock!=null and clock.world_env!=null else null
+		if is_instance_valid(env):
+			print("FQ_LOADING High render profile msaa=%d ssao=%s ssil=%s tonemap=%d"%
+				[get_viewport().msaa_3d,env.ssao_enabled,env.ssil_enabled,env.tonemap_mode])
+		_check("Forward+ High retained configured AA, SSAO, SSIL and AgX",
+			is_instance_valid(env) and env.ssao_enabled and env.ssil_enabled
+			and env.tonemap_mode==Environment.TONE_MAPPER_AGX and get_viewport().msaa_3d>=Viewport.MSAA_2X)
 
 
 func _percentile(p: float) -> float:

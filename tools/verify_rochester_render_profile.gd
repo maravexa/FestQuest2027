@@ -22,6 +22,13 @@ func _run() -> void:
 		_check(env.ssao_enabled==(renderer!="mobile"),renderer+" contact occlusion gate")
 		_check(env.ssil_enabled==(renderer=="forward_plus"),renderer+" indirect-light gate")
 		_check((env.tonemap_mode==Environment.TONE_MAPPER_AGX)==(renderer=="forward_plus"),renderer+" tonemap gate")
+		_check(profile.bind(env,viewport,renderer) and viewport.msaa_3d==Viewport.MSAA_2X
+			and env.ssil_enabled==(renderer=="forward_plus"),renderer+" repeated shell binding leaves live effect state unchanged")
+		if renderer=="forward_plus":
+			env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+			profile.apply(2)
+			_check(env.tonemap_mode==Environment.TONE_MAPPER_AGX and viewport.msaa_3d==Viewport.MSAA_2X
+				and env.ssao_enabled and env.ssil_enabled,"same-profile shell refresh restores only its intended tonemap")
 		profile.apply(1)
 		_check(not env.ssao_enabled and not env.ssil_enabled and is_equal_approx(env.ssao_radius,2.0) and is_equal_approx(env.ssao_intensity,0.7),renderer+" Balanced restores prior environment")
 		profile.apply(2)

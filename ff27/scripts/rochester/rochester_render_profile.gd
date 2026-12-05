@@ -16,12 +16,17 @@ var _applied := -1
 
 
 func bind(env: Environment, viewport: Viewport, renderer: String = "") -> bool:
+	var effective:=renderer if not renderer.is_empty() else RenderingServer.get_current_rendering_method()
+	# Map-ready and the shell clock can report the same active environment.
+	# Do not reset its AA/lighting and retrigger renderer pipeline state.
+	if env!=null and is_instance_valid(viewport) and env==_env and viewport==_viewport and effective==_renderer:
+		return true
 	restore()
 	if env == null or not is_instance_valid(viewport):
 		return false
 	_env=env
 	_viewport=viewport
-	_renderer=renderer if not renderer.is_empty() else RenderingServer.get_current_rendering_method()
+	_renderer=effective
 	for key:StringName in ENV_FIELDS:
 		_original[key]=env.get(key)
 	_original_msaa=viewport.msaa_3d
@@ -30,7 +35,14 @@ func bind(env: Environment, viewport: Viewport, renderer: String = "") -> bool:
 
 func apply(tier: int) -> void:
 	var level:=clampi(tier,0,2)
-	if _env==null or not is_instance_valid(_viewport) or _applied==level:
+	if _env==null or not is_instance_valid(_viewport):
+		return
+	if _applied==level:
+		# The clock initializes a shared environment with its filmic default
+		# on map-changed. Restore only Rochester’s tonemap, not viewport AA or
+		# normal-buffer effects already active before loading the meshes.
+		if level==2 and _renderer=="forward_plus" and _env.tonemap_mode!=Environment.TONE_MAPPER_AGX:
+			_env.tonemap_mode=Environment.TONE_MAPPER_AGX
 		return
 	_reset_values()
 	_applied=level
