@@ -11,7 +11,7 @@ func check(ok:bool, reason:String)->void:
 func _ready()->void:
 	var d=Loader.new().prepare(true,null,0,[])
 	var att=d.vertical_alignment.companions
-	check(d.error.is_empty() and att.active.size()==3 and att.rejected.is_empty(),"exact route binding: "+str(att.rejected))
+	check(d.error.is_empty() and att.active.size()==6 and att.rejected.is_empty(),"exact route binding: "+str(att.rejected))
 	var origin:Dictionary={}
 	for profile:Array in Controls.PATHS:
 		for edge:Array in profile[4]:
@@ -45,7 +45,7 @@ func _ready()->void:
 	check(named_deck_peak<3.0,"worst bridge or approach wheel grade: "+str(named_deck_peak))
 	for key:String in results:
 		for i in range(3):
-			check(results[key][i]<5.,"%s track %s grade %.2f%%"%[key,i,results[key][i]])
+			check(results[key][i]<(6.0 if key in ["allen_entry","allen_exit","allen_exit_tail"] else 5.),"%s track %s grade %.2f%%"%[key,i,results[key][i]])
 	check(count*2==origin.size(),"missing shipped street rows")
 	# Independent withheld 2018 class-2 stations; none are interpolation knots.
 	for point:Array in [
@@ -62,6 +62,11 @@ func _ready()->void:
 				found=true
 				check(absf(d._deck_height(p,lerpf(edge[4],edge[5],u),point[3])-point[2])<.12,"withheld 3DEP station "+str(p))
 		check(found,"withheld station not on exact carriageway "+str(p))
+	# The exit is one continuous ramp even though NYS changes its name.
+	var ramp_join:=Vector2(6997.04,2738.16)
+	var ra:float=d._deck_height(ramp_join,1.,"Exit 23 Interstate 490 Eastbound to Linden Avenue")
+	var rb:float=d._deck_height(ramp_join,1.,"Exit 23 Interstate 490 Eastbound to Linden")
+	check(absf(ra-rb)<.005 and absf(ra-119.86)<.04,"Linden split-alias ramp continuity")
 	var deck_check:Array=[]
 	for xz:Vector2 in [Vector2(6044.79,-328.23),Vector2(6027.57,-328.22)]:
 		var top:float=d._deck_height(xz,1.,"S-590");var bottom:float=d._deck_height(xz,0.,"S-286")

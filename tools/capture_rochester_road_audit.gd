@@ -212,6 +212,14 @@ func _run() -> void:
 				163.0-float(map.elevation_at(north.x,north.y)),-2.8,"noon"],
 			["north-street-i490-edge",Vector2(928.0,-1019.77),Vector2(878,-1014.8),"I-490",0,1.7,1.25,"noon"],
 		]
+	# Regression angles fixed to the NYSDOT BINs and companion source rows.
+	if OS.get_environment("FQ_ROAD_AUDIT_COMPANIONS")=="1":
+		shots=[
+			["allen-creek-driver",Vector2(7062.20,2756.13),Vector2(7028.68,2695.99),"I-490",0,1.65,0.4,"noon"],
+			["allen-creek-oblique",Vector2(6973,2758),Vector2(7028.68,2695.99),"",-1,44.0,-45.0,"noon"],
+			["browncroft-driver",Vector2(6060.78,-256.0),Vector2(6044.79,-328.23),"S-590",0,1.65,-0.8,"noon"],
+			["browncroft-underpass",Vector2(6076.26,-329.33),Vector2(6027.57,-328.22),"S-286",0,1.65,1.0,"noon"],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:

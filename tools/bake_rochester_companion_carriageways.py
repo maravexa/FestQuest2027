@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the two I-490/Allen Creek carriageways and NY-590 NB/Browncroft.
+"""Compile I-490/Allen Creek mainlines and Linden ramps plus NY-590 NB/Browncroft.
 
 All controls bind exact NYS Streets coordinates and layers; they are NOT nearest
 road matches. Absolute metres are medians from the vendored 2018 USGS 3DEP
@@ -25,6 +25,18 @@ SPECS = [
        (6980.08,2633.72,.56,'ground'),(7023.09,2687.03,.94,'ground'),
        (7028.68,2695.99,1,'ground'),(7036.99,2709.35,0,'ground'),
        (7043.28,2719.55,0,'ground'),(7062.2,2756.13,0,None)]),
+    # Linden's eastbound exit changes street name *at* the creek crossing.
+    # Preserve the single surveyed vertex on both aliases. Both outer fork
+    # noses tie to their unchanged branches or freeway carriageways.
+    ('allen_exit', 'Exit 23 Interstate 490 Eastbound to Linden Avenue', [
+       (6841.75,2515.38,0,None),(6946.63,2649.60,.63,'ground'),
+       (6962.02,2671.08,.72,'ground'),(6997.04,2738.16,1,'ground')]),
+    ('allen_exit_tail', 'Exit 23 Interstate 490 Eastbound to Linden', [
+       (6997.04,2738.16,1,'ground'),(7010.04,2763.23,0,None)]),
+    ('allen_entry', 'Linden Avenue to Interstate 490 Westbound', [
+       (6909.51,2563.,0,None),(6972.73,2615.60,.47,'ground'),
+       (7037.08,2684.57,1,'ground'),(7061.41,2709.42,.77,'ground'),
+       (7140.85,2769.62,.12,'ground'),(7153.63,2783.23,0,None)]),
     ('browncroft_north', 'S-590', [(6024.99,-429.06,0,None),
        (6033.61,-380.67,0,'ground'),(6039.63,-352.22,1,'ground'),
        (6044.79,-328.23,1,'deck'),(6052.61,-293.39,0,'ground'),

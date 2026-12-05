@@ -44,6 +44,41 @@ The generic framing component now follows live roadway sections for both outside
 
 Across the full native fixture, 145 bound structures gained outer edge protection (21.67 km both sides combined on 166 tiles), including six sidewalk source identities. Ninety-four exact cross-tile rail endpoints have no vertical step. Five inventory structures remain outside this generic guard for existing bespoke or opening/visibility safety reasons. The understructure uses a wider visibly solid concrete shaft and stepped cap only when a full enlarged footprint has ground and clears water and nearby lower roads. There are 109 safe enlarged footings; tight positions retain their already accepted compact shape. Minimum accepted lower clearance remains 4.8 m. A native collision ray identified the guardrail and pier as separate shapes on the shared per-tile structural body. Driving both existing test stretches on the North Street upper and I‑490 lower decks continued to work.
 
+### Divided highways: check the other carriageway
+
+A BIN's original binding can cover one carriageway without constraining the other.
+At **I-490 Exit 23 / Allen Creek (1048880)**, the westbound street tier rose a
+synthetic four metres across 15.7 m. The nearby eastbound profile was smoother
+but still several metres above the observed road course. The independent USGS
+class-2 station strips are dense and track both carriageways continuously across
+this short frame. They constrain the modeled road course here; they are not a
+survey of the frame interior or the stream bed. At **NY-590 / Browncroft Blvd
+(1026059)**, the northbound road over NY-286 is now tied to returns on its own
+approaches and to a *laterally transferred* class-17 control from the southbound
+deck at the crossing. The latter is a model assumption, not a measurement of
+northbound crossfall. NY-286 keeps its own lower road, while the adjoining Linden ramps follow their
+own class-2 road-course strips. The old eastbound exit rose to 123.63 m where
+the source changes name at the creek; both named halves now meet at the
+observed 119.86 m. The westbound entrance has its own longitudinal alignment;
+neither ramp is just snapped to the freeway next to it.
+
+The roadway cross-sections shared by rendering and collision give these
+centerline peak grades at the reported spots: westbound I-490 **27.50% to
+2.09%**, eastbound creek approach **10.18% to 1.81%**, northbound NY-590
+**21.98% to 0.77%**. On the named bridge/transition rows the steepest tested
+wheel track is **2.10%**. A separate 3.53 m ramp-merge nose where the crown is
+restored reaches **4.87%** at the left wheel track. Browncroft pavement
+reference levels are separated by 4.819 m northbound and 4.625 m southbound
+(not overhead clearance measurements).
+
+Regenerate or verify the compact, exact-source controls with
+`python3 tools/bake_rochester_companion_carriageways.py --check`. The native
+`res://tools/verify_rochester_companion_carriageways.tscn` regression includes
+39 road rows, withheld survey points, both merge noses, the eastbound street-name transition, and both Browncroft levels. The two ramps peak at 3.99% on the measured wheel tracks.
+To reproduce fixed camera views on a private display, set
+`FQ_ROAD_AUDIT_COMPANIONS=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1` when running
+`tools/capture_rochester_road_audit.sh`.
+
 ## Reproduce
 
 Sources: [NYSDOT bridge inventory](https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0), [City of Rochester boundary](https://maps.cityofrochester.gov/server/rest/services/Hosted/City_Boundary/FeatureServer/0), [USGS 3DEP NY FEMA Region 2 Central 2018 EPT](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json). Projection is NAD83/UTM 18N for the frozen road inventory; vertical evidence is metre NAVD88. Modern reconstruction/excavation and unclassified decks can disagree with 2018 imagery.
