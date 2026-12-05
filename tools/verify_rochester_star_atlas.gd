@@ -62,36 +62,60 @@ func _run() -> void:
 	var summer_picture := await _capture("01-rochester-summer-triangle")
 	var center := summer_picture.get_size()/2
 	_check("catalogued Vega is bright at projected pixel",summer_picture.get_pixelv(center).get_luminance()>0.6)
-	var day := "2027-08-01T12:00"
-	_set_time(day)
-	_cam.fov=18
+	_set_time("2027-08-01T12:00")
 	_cam.look_at(_sky.sun_direction)
-	var sun_picture := await _capture("02-noon-sun")
-	# The sun is white/yellow against the blue daytime gradient. Measure disk
-	# diameter on a raster, not just the parameter that was sent to the GPU.
-	var row := sun_picture.get_height()/2
-	var col := sun_picture.get_width()/2
-	var radius := 0
-	for x in range(col, mini(col+200,sun_picture.get_width())):
-		var core := sun_picture.get_pixel(x,row)
-		if core.r < 0.93 or core.g < 0.90: break
-		radius+=1
-	var expected := tan(float(_mat.get_shader_parameter("sun_size")))*sun_picture.get_height()/(2.0*tan(deg_to_rad(_cam.fov*0.5)))
-	_check("noon disk radius measured %d px vs %.1f expected" % [radius,expected],absf(radius-expected)<maxf(3,expected*0.22))
+	await _compare_disk("sun_size", _sky.sun_direction, deg_to_rad(0.267), "02-noon-sun", true)
 	_set_time("2027-08-17T00:23")
-	_check("Aug 17 shader retains illuminated full Moon",float(_mat.get_shader_parameter("lunar_lit_fraction"))>0.99)
+	_check("Aug 17 shader retains illuminated full Moon", float(_mat.get_shader_parameter("lunar_lit_fraction")) > 0.99)
 	_cam.look_at(_sky.moon_direction)
-	var moon_picture := await _capture("03-full-moon")
-	row = moon_picture.get_height()/2
-	col = moon_picture.get_width()/2
-	radius=0
-	for x in range(col, mini(col+200,moon_picture.get_width())):
-		if moon_picture.get_pixel(x,row).get_luminance()<0.22: break
-		radius+=1
-	expected = tan(float(_mat.get_shader_parameter("moon_size")))*moon_picture.get_height()/(2.0*tan(deg_to_rad(_cam.fov*0.5)))
-	_check("full moon radius measured %d px vs %.1f expected" % [radius,expected], absf(radius-expected)<maxf(3,expected*0.25))
-	_check("horizon illusion limited to render diameter",Celestials.disk_scale(0.0)>Celestials.disk_scale(1.0) and Celestials.disk_scale(1.0)>1.0)
+	var physical_moon_radius := asin(Celestials.Ephemeris.MOON_RADIUS_KM / float(_sky.sample.distance_km))
+	await _compare_disk("moon_size", _sky.moon_direction, physical_moon_radius, "03-full-moon", false)
+	_check("same relative horizon enlargement after diameter change",
+		is_equal_approx(Celestials.disk_scale(0.0), 11.48)
+		and is_equal_approx(Celestials.disk_scale(1.0), 8.68)
+		and is_equal_approx(Celestials.disk_scale(0.0) / Celestials.disk_scale(1.0), 2.05 / 1.55))
 	get_tree().quit(1 if _fail else 0)
+
+
+func _compare_disk(uniform_name: String, direction: Vector3, physical_radius: float, label: String, is_sun: bool) -> void:
+	# Independent previous Rochester settings. A/B uses the exact same frame
+	# and shader, changing only angular disk radius (not glow or lighting).
+	var old_scale := lerpf(2.05, 1.55, smoothstep(0.0, sin(deg_to_rad(22.0)), direction.y))
+	var old_radius := physical_radius * old_scale
+	var new_radius := float(_mat.get_shader_parameter(uniform_name))
+	_check(label + " uniform is 5.6 times old angular diameter", is_equal_approx(new_radius, 5.6 * old_radius))
+	var after := await _capture(label)
+	_mat.set_shader_parameter(uniform_name, old_radius)
+	var before := await _capture(label + "-previous")
+	_mat.set_shader_parameter(uniform_name, new_radius)
+	var old_pixels := _disk_diameter(before, is_sun)
+	var new_pixels := _disk_diameter(after, is_sun)
+	var focal_pixels := after.get_height() / (2.0 * tan(deg_to_rad(_cam.fov * 0.5)))
+	var old_measured := 2.0 * atan(old_pixels / (2.0 * focal_pixels))
+	var new_measured := 2.0 * atan(new_pixels / (2.0 * focal_pixels))
+	var expected_pixels := 2.0 * focal_pixels * tan(new_radius)
+	# Quantization affects the small starting disk most; the main check also
+	# verifies the absolute diameter from pitch/FOV and the known angular size.
+	var measured_change := new_measured / maxf(old_measured, 0.00001)
+	_check("%s visible %.2f° → %.2f° (%d → %d px, %.2f×; expected %.1f px)" %
+		[label, rad_to_deg(old_measured), rad_to_deg(new_measured), old_pixels, new_pixels, measured_change, expected_pixels],
+		old_pixels > 4 and absf(new_pixels - expected_pixels) <= maxf(3.0, expected_pixels * 0.12)
+		and measured_change >= 5.0)
+
+
+func _disk_diameter(image: Image, is_sun: bool) -> int:
+	var center := image.get_size() / 2
+	var width := 0
+	for step in [-1, 1]:
+		var x: int = center.x if step > 0 else center.x - 1
+		while x >= 0 and x < image.get_width():
+			var color := image.get_pixel(x, center.y)
+			var outside := (color.r < 0.93 or color.g < 0.90) if is_sun else color.get_luminance() < 0.22
+			if outside:
+				break
+			width += 1
+			x += step
+	return width
 
 
 func _set_time(stamp: String) -> void:

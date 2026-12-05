@@ -88,7 +88,7 @@ func _capture_geometry(map: Node3D, clock: DayNightCycle, output: String) -> voi
 	var sky = clock._celestials
 	cam.look_at(cam.global_position + sky.moon_direction - Vector3.UP*0.19)
 	await _shot(output.path_join("01-quarter-moon-daylight.png"))
-	cam.fov = 7.5
+	cam.fov = 18.0
 	cam.look_at(cam.global_position + sky.moon_direction + Vector3.UP*0.018)
 	_moon_center(cam,sky.moon_direction,"day")
 	await _shot(output.path_join("02-quarter-moon-detail.png"))
@@ -101,7 +101,7 @@ func _capture_geometry(map: Node3D, clock: DayNightCycle, output: String) -> voi
 	sky._moon.hide()
 	await _shot(output.path_join("06-full-moon-light-hidden.png"))
 	sky._moon.show()
-	cam.fov = 7.5
+	cam.fov = 18.0
 	cam.look_at(cam.global_position + sky.moon_direction + Vector3.UP*0.018)
 	_moon_center(cam,sky.moon_direction,"night")
 	await _shot(output.path_join("07-moon-detail-1080p.png"))

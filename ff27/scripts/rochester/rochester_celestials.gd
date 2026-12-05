@@ -12,6 +12,8 @@ const LONGITUDE := -77.6088
 const FULL_DIRECT_Y := 0.052335956 # sin(3°)
 const FULL_MOON_RENDER_ENERGY := 0.095 # display contrast budget, not calibrated physical lux
 const NOMINAL_FULL_MAG := -12.74
+# Leave enough margin for the soft limb to read at least five times wider.
+const DISK_DIAMETER_MULTIPLIER := 5.6 # relative to the previous Rochester presentation
 
 var active := false
 var utc_seconds: float = Ephemeris.START_UTC
@@ -214,7 +216,7 @@ func apply_sun(properties: Dictionary, shadow_quality: int, clouds: bool, haze: 
 ## Artist's lunar illusion: angular radius grows toward the skyline. Physical direction,
 ## distance, phases and lighting energies deliberately never read this parameter.
 static func disk_scale(altitude_y: float) -> float:
-	return lerpf(2.05, 1.55, smoothstep(0.0, sin(deg_to_rad(22.0)), altitude_y))
+	return DISK_DIAMETER_MULTIPLIER * lerpf(2.05, 1.55, smoothstep(0.0, sin(deg_to_rad(22.0)), altitude_y))
 
 
 ## Local (east, up, south) to equatorial J2000 (RA=0, RA=6h, north pole).

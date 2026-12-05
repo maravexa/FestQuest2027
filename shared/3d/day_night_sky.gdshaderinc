@@ -144,11 +144,12 @@ void sky() {
 	if (!AT_CUBEMAP_PASS && up > -0.001) {
 		// Use chord length rather than acos: stable at the center of a small disk.
 		float solar_radius = length(dir - solar);
+		float solar_chord = 2.0 * sin(sun_size * 0.5);
 		float aa = max(fwidth(solar_radius) * 0.65, 0.0001);
-		float sun_disk = 1.0 - smoothstep(sun_size - aa, sun_size + aa, solar_radius);
+		float sun_disk = 1.0 - smoothstep(solar_chord - aa, solar_chord + aa, solar_radius);
 		float warm = exp(-max(solar.y, 0.0) * 18.0);
 		vec3 solar_color = mix(vec3(1.0, 0.98, 0.92), vec3(1.0, 0.48, 0.15), warm);
-		float limb = sqrt(max(0.0, 1.0 - pow(solar_radius / sun_size, 2.0)));
+		float limb = sqrt(max(0.0, 1.0 - pow(solar_radius / max(solar_chord, 0.0001), 2.0)));
 		col += solar_color * sun_disk * sky_mask * (1.25 + 0.50 * limb);
 		// Actual lunar angular diameter from range. The near-side texture remains
 		// intact, but shade its spherical normals with the Sun-facing terminator.
