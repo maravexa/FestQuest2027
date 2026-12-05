@@ -60,6 +60,11 @@ failed acceptance criterion open.
   settings and the matched comparison script. The wide-road diagnostic
   turns fog off **in the capture only**, so it tests road albedo rather than
   kilometres of haze.
+- Recheck the default night pavement atlas after expanding the road graph:
+  `bash tools/capture_rochester_road_audit.sh --pavement-release`. All existing
+  lamp inputs must remain within the memory ceiling; compare matched native
+  dark/lit images with the three actual spotlights off. A daytime photo does
+  not cover this dependency.
 - Archive a compact test receipt with Xena commit, source coverage, skipped
   work and paths to evidence. Do not publish a release or change user save
   data to run these checks.

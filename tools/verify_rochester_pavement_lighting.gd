@@ -13,7 +13,7 @@ const VISIBLE_LUMA_GAIN:=2.0/255.0
 func _exercise()->void:
 	_test_bake()
 	var tree:=get_tree()
-	var deadline:=Time.get_ticks_msec()+80000
+	var deadline:=Time.get_ticks_msec()+140000
 	tree.current_scene=null
 	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
 	await tree.scene_changed
@@ -32,7 +32,8 @@ func _exercise()->void:
 	var map:Node3D=MapContext.instance.active_map
 	var poles:Node3D=map.get_node("RoadLightingPilot")
 	var lightfield:Node=poles.get_node("RochesterPavementLightAtlas")
-	while not lightfield._ready_to_render and Time.get_ticks_msec()<deadline:
+	deadline=Time.get_ticks_msec()+95000
+	while not lightfield._ready_to_render and not lightfield.metrics.has("error") and Time.get_ticks_msec()<deadline:
 		await tree.process_frame
 	_check("real map uploads a sparse atlas and preserves the 3 actual spots",
 		lightfield._ready_to_render and poles._spots.size()==3
@@ -45,6 +46,11 @@ func _exercise()->void:
 
 
 func _test_bake()->void:
+	_check("full municipal catalogue keeps all pages within original GPU budget",
+		Atlas.sample_density(3100,Vector2i(220,230))==24
+		and Atlas.sample_density(10350,Vector2i(305,295))==20
+		and Atlas.sample_density(15500,Vector2i(450,450))==16
+		and Atlas.sample_density(Atlas.MAX_PAGES+1,Vector2i(512,512))==0)
 	var road:={"center":Vector2(63.60,5.3),"height":101.25,"across":Vector2.RIGHT,
 		"slope":Vector2(0.02,0.04),"elevated":false,"strength":0.90,"long":17.5,"cross":14.0}
 	var bridge:Dictionary=road.duplicate()
@@ -88,7 +94,7 @@ func _lookup(result:Dictionary,position:Vector3)->float:
 		if pair.x<=0.0:
 			continue
 		var a:Vector2=(pair*255.0).round()-Vector2.ONE
-		var texel:=a*float(Atlas.PAGE)+(flat-cell*Atlas.CELL_M)/Atlas.STEP_M+Vector2.ONE*0.5
+		var texel:=a*float(result.layout.y)+(flat-cell*Atlas.CELL_M)*(float(result.layout.x)/Atlas.CELL_M)+Vector2.ONE*0.5
 		var p:=Vector2i(texel.floor())
 		var d:=texel-Vector2(p)
 		var tap:Color=result.atlas.get_pixelv(p).lerp(result.atlas.get_pixelv(p+Vector2i.RIGHT),d.x)

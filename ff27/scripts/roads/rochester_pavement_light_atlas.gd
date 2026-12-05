@@ -4,15 +4,14 @@ extends Node
 
 const EMPTY:=preload("res://ff27/assets/rochester_surfaces/pavement_atlas_empty.tres")
 const CELL_M := 64.0
-const SAMPLES := 24
-const STEP_M := CELL_M/float(SAMPLES)
-const PAGE := SAMPLES+2 # Duplicate analytic samples across both neighbor gutters.
+# Select a single density for the full build. Shared analytic gutters still
+# use the same samples on both sides of a page seam.
+const SAMPLE_OPTIONS := [24,20,16]
 const ATLAS_COLUMNS := 64
 const SAMPLE_BUDGET_USEC := 1900
-# The original City poles fit fewer than 3,200 pages. Covering sparse
-# suburban junctions expands the address table, not per-fragment work.
-# 7,600 pages cap RG16F data at <20 MiB (including row padding).
-const MAX_PAGES := 7600
+# Keep the existing memory ceiling while admitting the expanded road network.
+# Slot coordinates are 1-based bytes and 0 indicates an empty page.
+const MAX_PAGES := ATLAS_COLUMNS*255
 const MAX_BYTES := 21*1024*1024
 # The page table's world extents are not packed into 8-bit values. Only
 # each pixel's atlas slot is 8-bit. Rochester is roughly 289 cells wide.
@@ -153,6 +152,7 @@ func _publish(job:BakeJob,generation:int,result:Dictionary)->void:
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",ImageTexture.create_from_image(result.lookup))
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",ImageTexture.create_from_image(result.atlas))
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_grid",result.grid)
+	RenderingServer.global_shader_parameter_set(&"roc_pavement_layout",result.layout)
 	_ready_to_render=true
 
 
@@ -237,6 +237,8 @@ static func _energy(f:Dictionary,p:Vector2)->float:
 
 static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 	var begin:=Time.get_ticks_msec()
+	# Conservative padding fits the tent filter even at the coarsest tier.
+	var gutter:=CELL_M/float(SAMPLE_OPTIONS.back())*0.5+0.002
 	var pages:Dictionary={}
 	var minimum:=Vector2i(10000,10000)
 	var maximum:=Vector2i(-10000,-10000)
@@ -255,10 +257,10 @@ static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 		var extent:=Vector2(
 			Vector2(across.x*cross_scale,along.x*long_scale).length(),
 			Vector2(across.y*cross_scale,along.y*long_scale).length())
-		extent+=Vector2.ONE*(STEP_M*0.5+0.002)
+		extent+=Vector2.ONE*gutter
 		var low:=Vector2i(((center-extent)/CELL_M).floor())
 		var high:=Vector2i(((center+extent)/CELL_M).floor())
-		var projected_half:float=(CELL_M+STEP_M)*0.5*(absf(across.x)+absf(across.y))+0.002
+		var projected_half:float=(CELL_M*0.5+gutter)*(absf(across.x)+absf(across.y))
 		for x in range(low.x,high.x+1):
 			for z in range(low.y,high.y+1):
 				var offset:Vector2=(Vector2(x,z)+Vector2.ONE*0.5)*CELL_M-center
@@ -278,12 +280,13 @@ static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 	if table_size.x>MAX_LOOKUP_AXIS or table_size.y>MAX_LOOKUP_AXIS:
 		return {"metrics":{"error":"lookup_extent","fixtures":rows.size(),"pages":pages.size(),
 			"table_width":table_size.x,"table_height":table_size.y}}
+	var samples:=sample_density(pages.size(),table_size)
+	if samples==0:
+		return {"metrics":{"error":"atlas_allocation","fixtures":rows.size(),"pages":pages.size()}}
 	var used_rows:=ceili(float(pages.size())/ATLAS_COLUMNS)
-	var image_size:=Vector2i(ATLAS_COLUMNS*PAGE,used_rows*PAGE)
-	var bytes:=4*(image_size.x*image_size.y+table_size.x*table_size.y)
-	if ATLAS_COLUMNS>255 or used_rows>255 or bytes>MAX_BYTES:
-		return {"metrics":{"error":"atlas_allocation","fixtures":rows.size(),"pages":pages.size(),
-			"atlas_bytes":bytes}}
+	var page:=samples+2
+	var step:=CELL_M/float(samples)
+	var image_size:=Vector2i(ATLAS_COLUMNS*page,used_rows*page)
 	var image:=Image.create(image_size.x,image_size.y,false,Image.FORMAT_RGH)
 	var lookup:=Image.create(table_size.x,table_size.y,false,Image.FORMAT_RGBA8)
 	var order:=pages.keys()
@@ -309,36 +312,49 @@ static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 		lookup.set_pixelv(idx,address)
 		var candidates: Array=pages[key]
 		max_candidates=maxi(max_candidates,candidates.size())
-		var first: Vector2=Vector2(key.x,key.y)*CELL_M-Vector2.ONE*(STEP_M*0.5)
+		var first: Vector2=Vector2(key.x,key.y)*CELL_M-Vector2.ONE*(step*0.5)
 		# Write candidate footprints only within their conservative texel bounds.
 		# Keep premultiplied elevation so bilinear filtering cannot edge-blend
 		# valid heights with empty texels, including the cell gutters.
 		var a:=PackedFloat32Array()
 		var h:=PackedFloat32Array()
-		a.resize(PAGE*PAGE)
-		h.resize(PAGE*PAGE)
+		a.resize(page*page)
+		h.resize(page*page)
 		for f:Dictionary in candidates:
 			var center:Vector2=f.center
 			var r:float=maxf(f.long,f.cross)
-			var lo:=Vector2i(((center-Vector2.ONE*r-first)/STEP_M).floor()).max(Vector2i.ZERO)
-			var hi:=Vector2i(((center+Vector2.ONE*r-first)/STEP_M).ceil()).min(Vector2i(PAGE-1,PAGE-1))
+			var lo:=Vector2i(((center-Vector2.ONE*r-first)/step).floor()).max(Vector2i.ZERO)
+			var hi:=Vector2i(((center+Vector2.ONE*r-first)/step).ceil()).min(Vector2i(page-1,page-1))
 			for py in range(lo.y,hi.y+1):
 				for px in range(lo.x,hi.x+1):
-					var p:=first+Vector2(px,py)*STEP_M
+					var p:=first+Vector2(px,py)*step
 					var power:=_energy(f,p)
 					if power<=0.001:
 						continue
-					var k:=py*PAGE+px
+					var k:=py*page+px
 					var slope:Vector2=f.slope
 					a[k]+=power
 					h[k]+=power*(float(f.height)+slope.dot(p-center))
-		for py in PAGE:
-			for px in PAGE:
-				var k:=py*PAGE+px
+		for py in page:
+			for px in page:
+				var k:=py*page+px
 				if a[k]>0.001:
-					image.set_pixel(x*PAGE+px,y*PAGE+py,Color(a[k],h[k],0,1))
+					image.set_pixel(x*page+px,y*page+py,Color(a[k],h[k],0,1))
 					lit_texels+=1
 	return {"atlas":image,"lookup":lookup,"grid":Vector4(minimum.x,minimum.y,table_size.x,table_size.y),
-		"metrics":{"fixtures":rows.size(),"pages":pages.size(),"elevated_pages":upper_pages,
+		"layout":Vector2(samples,page),
+		"metrics":{"fixtures":rows.size(),"pages":pages.size(),"elevated_pages":upper_pages,"samples_per_cell":samples,
 			"atlas_bytes":image.get_data_size()+lookup.get_data_size(),"lit_texels":lit_texels,
 			"max_page_candidates":max_candidates,"bake_ms":Time.get_ticks_msec()-begin}}
+
+## Pick the highest uniform density that keeps every page and the lookup.
+## Never pick a different resolution for adjacent cells.
+static func sample_density(page_count:int,table_size:Vector2i)->int:
+	var image_rows:=ceili(float(page_count)/ATLAS_COLUMNS)
+	if image_rows>255 or page_count<=0:
+		return 0
+	for samples:int in SAMPLE_OPTIONS:
+		var page:=samples+2
+		if 4*(ATLAS_COLUMNS*image_rows*page*page+table_size.x*table_size.y)<=MAX_BYTES:
+			return samples
+	return 0

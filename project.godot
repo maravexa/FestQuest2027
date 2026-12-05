@@ -211,6 +211,10 @@ roc_pavement_grid={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+roc_pavement_layout={
+"type": "vec2",
+"value": Vector2(24, 26)
+}
 roc_pavement_state={
 "type": "vec2",
 "value": Vector2(0, 0)

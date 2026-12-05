@@ -4,6 +4,7 @@
 global uniform sampler2D roc_pavement_page : filter_nearest, repeat_disable;
 global uniform sampler2D roc_pavement_atlas : filter_linear, repeat_disable;
 global uniform vec4 roc_pavement_grid;
+global uniform vec2 roc_pavement_layout;
 global uniform vec2 roc_pavement_state;
 global uniform vec4 roc_pavement_near_a;
 global uniform vec4 roc_pavement_near_b;
@@ -12,7 +13,7 @@ global uniform vec4 roc_pavement_near_c;
 float roc_height_filtered(vec2 addr, vec2 local_texel, float y) {
 	vec2 slot = floor(addr * 255.0 + 0.5) - 1.0;
 	if (slot.x < 0.0 || slot.y < 0.0) { return 0.0; }
-	vec2 atlas_px = slot * 26.0 + local_texel;
+	vec2 atlas_px = slot * roc_pavement_layout.y + local_texel;
 	vec2 tap = textureLod(roc_pavement_atlas,atlas_px / vec2(textureSize(roc_pavement_atlas,0)),0.0).rg;
 	float height = tap.g / max(tap.r,0.001);
 	return min(1.22,tap.r) * (1.0 - smoothstep(0.72,2.15,abs(height - y)));
@@ -37,7 +38,7 @@ vec3 roc_pavement_emit(vec3 p, vec3 eye, vec3 albedo, bool compatibility) {
 	if (fade <= 0.001) { return vec3(0.0); }
 	vec4 address = textureLod(roc_pavement_page,(page_cell+0.5)/roc_pavement_grid.zw,0.0);
 	// World centers at half texel inside a cell, plus one replicated gutter.
-	vec2 local_sample = (p.xz - world_cell*64.0)*(24.0/64.0) + vec2(1.0);
+	vec2 local_sample = (p.xz - world_cell*64.0)*(roc_pavement_layout.x/64.0) + vec2(1.0);
 	float power=max(roc_height_filtered(address.rg,local_sample,p.y),
 		roc_height_filtered(address.ba,local_sample,p.y));
 	if (power <= 0.001) { return vec3(0.0); }

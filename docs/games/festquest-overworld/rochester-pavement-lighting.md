@@ -16,8 +16,13 @@ or a substitute for the actual lamps or car lights.
   receiver height. Underpasses and upper roads use independent atlas channels
   even when their world XZ coordinates coincide. A gutter duplicates the
   world-space analytic footprint across page joins, so there is no seam.
-- A bounded 64 m page index only refers to populated 26×26 physical pages
-  covering 2.67 m world texels. Texture upload uses two shared textures in memory:
+- A bounded 64 m page index refers only to populated pages. The expanded city's
+  road and junction catalogue exceeded the old 7,600-page cap, disabling the
+  entire distant lightfield. The bake now chooses the densest uniform grid
+  (24, 20, or 16 interior samples per cell) that fits the existing 21 MiB
+  memory ceiling, including page-table and padding costs. All admitted
+  pages share one density to preserve bilinear seam continuity. Texture
+  upload still uses only two shared textures:
   a compact RGBA8 page table and a linear RG16F atlas. Build sampling is paced
   and the CPU raster runs once on a background worker. Both day and night reuse
   one uploaded field; no per-frame texture uploads or projection objects.
@@ -46,8 +51,9 @@ FQ_CONTRACT_USER_ROOT="$scratch" XDG_DATA_HOME="$scratch/data" \
   godot --headless --path . res://tools/verify_rochester_pavement_lighting.tscn
 ```
 
-For native proof run the same scene in a working graphics session with
-`FQ_PAVEMENT_CAPTURE=1`. The two identical Jefferson Avenue camera views
+For native proof use `tools/capture_rochester_road_audit.sh --pavement-release`
+with the pinned Godot build or run the same scene in a working graphics
+session with `FQ_PAVEMENT_CAPTURE=1`. The two identical Jefferson Avenue camera views
 have **all real spotlights switched off**. The test records drawn-object
 counters, captures the pavement A/B, measures lower-pavement pixel differences
 at source-identified fixtures beyond the real-light radius, and checks the
@@ -65,3 +71,12 @@ outgoing world, then verifies cancellation/reaping and prevents the outgoing
 shader owner from clearing a replacement atlas. A separate case removes a
 world while it is still sampling grade on the main thread. The production
 loading test covers the actual VR round trip and return to title.
+
+Municipal network expansion: the previous fixed cap rejected 10,149 pages
+outright. The adaptive build admitted 6,917 fixture inputs and 10,329
+populated pages (including four elevated pages). The 20-sample tier uses
+20,399,596 bytes for both textures, below the unchanged 21 MiB cap. In a
+matched Xena Forward+ 1080p test, both states submitted 438 draw calls; the
+lit pavement gained +0.063 at 177 m, +0.050 at 264 m, +0.033 at 367 m and
++0.009 at 455 m, with all three real spotlights disabled. Daylight returned
+to zero. This is a matched street capture, not a sustained-drive frame test.
