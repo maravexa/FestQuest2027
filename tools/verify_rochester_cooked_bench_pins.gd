@@ -38,13 +38,16 @@ func _exercise() -> void:
 	await _key(KEY_B)
 	_check("production build mode enables Dev travel",map.can_dev_fast_travel())
 	get_viewport().notify_mouse_entered()
-	await _travel(map,nav,player,"Park Ave Playtest",Nav.PARK_AVENUE_PILOT,false)
-	await _travel(map,nav,player,"I-490 Light Pilot",Nav.LIGHT_PILOT,true)
+	if "--sheppler-turnaround" in OS.get_cmdline_user_args():
+		await _travel(map,nav,player,Nav.SHEPPLER_LABEL,Nav.SHEPPLER_PILOT,false,false)
+	else:
+		await _travel(map,nav,player,"Park Ave Playtest",Nav.PARK_AVENUE_PILOT,false)
+		await _travel(map,nav,player,"I-490 Light Pilot",Nav.LIGHT_PILOT,true)
 	tree.quit(0 if _fail==0 else 1)
 
 
 func _travel(map:Node3D, nav:CanvasLayer, player:CharacterBody3D, label:String,
-		destination:Vector2, upper:bool) -> void:
+		destination:Vector2, upper:bool, require_cooked := true) -> void:
 	var tree := get_tree()
 	var start := Time.get_ticks_msec()
 	var original := player.global_position
@@ -100,7 +103,10 @@ func _travel(map:Node3D, nav:CanvasLayer, player:CharacterBody3D, label:String,
 			landed+=1
 			if tile.get_meta("rochester_ground_source","")=="baked":
 				bake+=1
-	_check(label+" has all nine required tiles from the baked ground",landed==9 and bake==9)
+	if require_cooked:
+		_check(label+" has all nine required tiles from the baked ground",landed==9 and bake==9)
+	else:
+		_check(label+" has all nine required tiles",landed==9)
 	var exclude: Array[RID] = [player.get_rid()]
 	var ray := PhysicsRayQueryParameters3D.create(position+Vector3.UP*0.4,
 		Vector3(position.x,player.world_feet_y()-0.9,position.z),1,exclude)
@@ -112,6 +118,10 @@ func _travel(map:Node3D, nav:CanvasLayer, player:CharacterBody3D, label:String,
 		_check(label+" lands on the actual upper road, not the underlying terrain",
 			grounded and floor.collider.is_in_group("rochester_road_surface")
 			and map.street_at(floor.position)=="I-490" and floor.position.y>lo+3.0)
+	elif label==Nav.SHEPPLER_LABEL:
+		_check(label+" traveler lands on the Sheppler Street road deck",grounded
+			and floor.collider.is_in_group("rochester_road_surface")
+			and map.street_at(floor.position)=="Sheppler Street")
 	else:
 		_check(label+" lands on an actual terrain or street collider",grounded
 			and (floor.collider.is_in_group("rochester_road_surface") or floor.collider.is_in_group("rochester_ground_surface")))

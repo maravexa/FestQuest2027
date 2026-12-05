@@ -18,6 +18,9 @@ const DOWNTOWN_LOT_PILOT := Vector2(-192.9606,-110.2647)
 const DOWNTOWN_LOT_NAME := "Spring Street · Parking Lot"
 const SOUTH_BROAD_PAINT_PILOT := Vector2(390.21, -246.9)
 const SOUTH_BROAD_LABEL := "South & Broad"
+# Land on the untrimmed residential stem, not on the sidewalk or bulb.
+const SHEPPLER_PILOT := Vector2(-1114.8816,-8044.5448)
+const SHEPPLER_LABEL := "Sheppler Street · Cul-de-sac"
 const MINIMAP_EDGE := 24.0
 const DRIVE_HINT_GAP := 8.0
 const MINIMAP_ASPECT := 184.0 / 246.0
@@ -236,6 +239,8 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 			"button":"Orchard Creek Circle","hint":"Test the connected northwestern residential roads."},
 		{"id":&"suburban_southland","point":Vector2(-1821.835,4716.48),"label":"Southland Drive","upper":false,
 			"button":"Southland Drive","hint":"Test the connected southern residential roads."},
+		{"id":&"sheppler_turnaround","point":SHEPPLER_PILOT,"label":SHEPPLER_LABEL,"upper":false,
+			"button":SHEPPLER_LABEL,"hint":"Inspect the paved turnaround and continuous sidewalk."},
 		{"id":&"kroc","point":airport_door,"label":"KROC Observatory","upper":false,
 			"button":"KROC Observatory","hint":"Mark the public viewing entrance at the terminal."},
 	]

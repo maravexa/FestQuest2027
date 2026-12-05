@@ -23,6 +23,16 @@ takes the same perimeter, so there is no separate circular mesh cutting into
 the road or a grass ring remaining in the center. This change does not move the
 source route, insert a new driving loop into navigation, or alter other road ends.
 
+## Playtest
+
+On the Rochester map, choose **Playtest → Sheppler Street · Cul-de-sac**.
+With Dev Mode enabled, click the map pin and confirm Fast Travel. You land on
+the street about 22 m before the bulb. The native Godot pin test enters from
+the production menu, selects the marker, confirms travel, waits for nine
+resident cells and raycasts the landing to the actual Sheppler Street deck:
+
+`res://tools/verify_rochester_cooked_bench_pins.tscn -- --sheppler-turnaround`
+
 ## Evidence and How to Extend
 
 Use the City of Rochester's [municipal pavement layer 73](https://maps.cityofrochester.gov/arcgis/rest/services/BaseMaps/ROC_Streets_BaseMap/MapServer/73)
