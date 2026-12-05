@@ -30,6 +30,8 @@ func _ready()->void:
 	var supported_tiles:=0
 	var wrong:=0
 	var bad_foundation:=0
+	var north_street_wings:Array=[]
+	var wing_sample:Dictionary={}
 	var observed_clearance_min:=INF
 	var total:Dictionary={}
 	var joints:Dictionary={}
@@ -46,7 +48,7 @@ func _ready()->void:
 		if active.is_empty():
 			continue
 		var start:=Time.get_ticks_usec()
-		var plan:=await Bridge.plan_tile(origin,active,data.roads,road_frames,ground,bespoke,water,Callable(),data.vertical_alignment.repairs.surveyed_deck_bands)
+		var plan:=await Bridge.plan_tile(origin,active,data.roads,road_frames,ground,bespoke,water,Callable(),data.vertical_alignment.repairs.surveyed_deck_bands,data.junctions.by_tile.get(tile,[]))
 		duration.append(Time.get_ticks_usec()-start)
 		if plan.beams.is_empty():
 			continue
@@ -74,6 +76,10 @@ func _ready()->void:
 				trace.append([tile,frame.mid.y,b.row[7],b.worst,b.depth])
 		for support:Dictionary in plan.supports:
 			support_total+=1
+			if support.id=="1050060" and support.evidence=="junction_wing":
+				north_street_wings.append(support)
+				wing_sample={"origin":origin,"plan":plan,"support":support}
+				print("JUNCTION_BRIDGE_WING ",support)
 			if support.abut: abutments+=1
 			else: piers+=1
 			for foot:Array in support.feet:
@@ -109,6 +115,28 @@ func _ready()->void:
 	check(families.size()==3 and float(total.get("grade_crossing",0))>=60.0,
 		"three structure families plus separately identified grade/crossing fallback")
 	check(support_total>=25 and piers>=10 and abutments>=10 and supported_tiles>=20 and bad_foundation==0,"grounded bearings survive whole-network water and terrain checks")
+	check(north_street_wings.size()==2 and Vector2(north_street_wings[0].p).distance_to(north_street_wings[1].p)>4.5,
+		"both guarded bridge bank wings under actual Cumberland asphalt, not a transverse wall or median pier")
+	if not wing_sample.is_empty():
+		var wroot:=Node3D.new()
+		var o:Vector2=wing_sample.origin
+		wroot.position=Vector3(o.x,0,o.y)
+		add_child(wroot)
+		Frames.mount(wroot,o,wing_sample.plan,Frames.material())
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		for wing:Dictionary in north_street_wings:
+			var foot:Array=wing.feet[0]
+			var pp:Vector2=foot[0]
+			var height:=lerpf(float(foot[1]),float(wing.top),.5)
+			var front:Vector2=wing.upstream
+			var eye:=Vector3(pp.x,height,pp.y)
+			var v:=Vector3(front.x,0.0,front.y)
+			var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye+v*1.1,eye-v*.9))
+			check(not hit.is_empty() and hit.collider.is_in_group("rochester_structure_support")
+				and not hit.collider.is_in_group("rochester_road_surface"),
+				"native ray hits grounded abutment %s without a second road collider"%str(pp))
+		wroot.queue_free()
 	check(wrong==0 and observed_clearance_min>=Bridge.CLEARANCE-.00001,
 		"accepted lower-road envelope and bespoke exclusions preserved")
 	check(welds>=9 and worst_delta<.016,"cross-tile asphalt attachment height agrees")

@@ -32,6 +32,12 @@ The shortest ~1 m intervals reach 13.09%; not all real approaches are flat. No s
 
 The physical collision test enters the overworld through the menus and drives the production sedan across North Street and separately underneath it. It covered 108.9 m on the upper deck and 102.8 m below: all 411/398 physics frames on-floor, no crest launch. Near the crossing the car was at 159.64 m versus 153.89 m on the other run. The adjacent legacy I-490 BIN1040262 fitted course remained within its original 3.8% cap across its 618.1 m route (−2.69% to +1.42%). Ordinary-road exact-port, legacy deck/survey and structural-framing tests remain separate regression gates.
 
+### Cumberland junction / North Street bridge appearance
+
+The bridge's north terminal roadway is drawn by the Cumberland Street four-way junction, not a standalone road strip. That patch fully trims the last 9.41 m road row. At the nominal abutment station, the underside sits within existing terrain, so a free-standing full-width support there would be wrong. At the mouth of that same patch, the two cheeks are exposed: each now uses a small grounded wing made by the shared structural kit. Each wing's complete candidate footprint is tested against the emitted junction triangles, actual ground, water and neighboring live road envelopes. The lower I-490 crossing and unsafe center/other-end bearing locations remain open. The map adds two supports to the existing mesh batch and no second road collider, asphalt, lane geometry, or height profile.
+
+The whole-region support test adds exactly two grounded wing positions at this crossing. A physics ray hits each wing structure without hitting a duplicate roadway collider, and the separate production sedan test drives both levels. This validates modeled clearances and attachment, not the exact design or materials of the real infrastructure.
+
 ## Reproduce
 
 Sources: [NYSDOT bridge inventory](https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0), [City of Rochester boundary](https://maps.cityofrochester.gov/server/rest/services/Hosted/City_Boundary/FeatureServer/0), [USGS 3DEP NY FEMA Region 2 Central 2018 EPT](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json). Projection is NAD83/UTM 18N for the frozen road inventory; vertical evidence is metre NAVD88. Modern reconstruction/excavation and unclassified decks can disagree with 2018 imagery.

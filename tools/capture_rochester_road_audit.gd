@@ -126,6 +126,10 @@ func _run() -> void:
 			["ny590-steel-terminal",Vector2(5697.5,-3943),Vector2(5691,-3935),"S-590",0,1.8,-1.25,"noon"],
 		])
 	if OS.get_environment("FQ_ROAD_AUDIT_BRIDGES")=="1":
+		# Same crossing and lower carriageway as the real two-tier car drive.
+		shots.append(["north-street-under-deck",Vector2(901.15,-1016.96),Vector2(863,-1013),"I-490",0,1.6,2.2,"noon"])
+		shots.append(["north-street-lower-approach",Vector2(928.0,-1019.77),Vector2(878,-1014.8),"I-490",0,1.7,1.25,"noon"])
+		shots.append(["north-street-wing-seat",Vector2(898.0,-1014.0),Vector2(887.8,-1028.2),"I-490",0,1.6,1.85,"noon"])
 		var under_eye:=Vector2(-587,-130)
 		var under_y:float=map.elevation_at(under_eye.x,under_eye.y)+1.7
 		shots.append(["i490-west-main-underpass",under_eye,Vector2(-571,-129),"",-1,1.7,158.8-under_y,"noon"])

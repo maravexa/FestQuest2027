@@ -25,10 +25,11 @@ static func needs_sections(row:Array)->bool:
 
 
 func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
-		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable())->Dictionary:
-	if sections.is_empty():
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable(),
+		junction_patches:Array=[])->Dictionary:
+	if sections.is_empty() and junction_patches.is_empty():
 		return {}
-	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick,survey_bands)
+	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick,survey_bands,junction_patches)
 	if not is_instance_valid(root) or (plan.beams.is_empty() and plan.supports.is_empty()):
 		return {}
 	if _material==null:
@@ -37,7 +38,8 @@ func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,
 
 
 static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
-		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable())->Dictionary:
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable(),
+		junction_patches:Array=[])->Dictionary:
 	var ready:Dictionary = sections.duplicate()
 	var index:=_blockers(origin,sections,roads)
 	var beams:Array=[]
@@ -130,7 +132,102 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 				result["evidence"]=credit
 				occupied[mark]=true
 				supports.append(result)
+	if not junction_patches.is_empty():
+		for row:Array in roads.get(_tile_key(origin+Vector2.ONE),[]):
+			# A large junction fan can consume an entire source row. Don't
+			# resurrect that strip or create a second road collider.
+			if sections.has(row) or not needs_sections(row): continue
+			var candidates:=_catalog(row)
+			if candidates.is_empty() or not sampler.is_valid() or (sampler.call(row,{}) as Array).size()>=2: continue
+			for band:Array in candidates:
+				var datum:Array=Catalog.STRUCTURES.get(str(band[4]),[])
+				if datum.is_empty() or not _road_obstruction(str(datum[1])): continue
+				# Only terminal bands. The crossing itself remains open.
+				var extent:=minf(2.4,float(datum[4])*.11)
+				if minf(band[2],band[3])>extent-float(datum[4])*.5 and maxf(band[2],band[3])<float(datum[4])*.5-extent: continue
+				var additional:=_junction_wing(row,band,junction_patches,index,sampler,ready,ground,owned,wet)
+				if additional.is_empty(): continue
+				for support:Dictionary in additional:
+					var q:Vector2=support.feet[0][0]
+					var mark:=Vector2i(roundi(2*q.x),roundi(2*q.y))
+					if occupied.has(mark):continue
+					supports.append(support)
+					occupied[mark]=true
+					_stat(evidence_counts,"junction_wing")
 	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied}
+
+
+## Cover only the small exposed cheek below a *real* junction/shared approach,
+## not the buried inventory bearing, the whole fan or the live lower road.
+static func _junction_wing(row:Array,band:Array,patches:Array,index:Dictionary,
+		sampler:Callable,cache:Dictionary,ground:Callable,owned:Callable,wet:Callable)->Array:
+	var a:=Vector2(row[0],row[1]);var b:=Vector2(row[2],row[3]);var run:=a.distance_to(b)
+	if run<2.0 or run>17.0:return []
+	var dir:=a.direction_to(b);var side:=Vector2(-dir.y,dir.x)
+	var width:=float(row[6]);var radius:=clampf(width*.12,.5,.82)
+	var faces:Array=[]
+	for patch:Dictionary in patches:
+		if not patch.has("center") or _xz(patch.center).distance_to(a.lerp(b,.5))>24.0:continue
+		faces.append(patch.faces)
+	if faces.is_empty():return []
+	var out:Array=[]
+	for sign_:float in [-1.0,1.0]:
+		for i in range(6):
+			var offset:=.8+i*.72
+			var station:=offset/run
+			if absf(float(band[2]))>absf(float(band[3])):station=1.0-station
+			if station<=band[0]+.025 or station>=band[1]-.025:continue
+			var p:=a.lerp(b,station)+side*(width*.62*sign_)
+			if _reserved(row,p) or (owned.is_valid() and bool(owned.call(p,row))):continue
+			var floor_lo:=INF;var floor_hi:=-INF;var ceiling:=INF;var held:=true
+			var checks:Array[Vector2]=[]
+			for x:float in [-1.0,0.0,1.0]:
+				for y:float in [-1.0,0.0,1.0]:
+					var q:=p+side*x*(radius*1.14)+dir*y*.66
+					var cap:=_junction_height(q,faces)
+					var footing:=float(ground.call(q))
+					if not is_finite(cap) or not is_finite(footing) or (wet.is_valid() and bool(wet.call(q))):
+						held=false
+						break
+					ceiling=minf(ceiling,cap-.05);floor_lo=minf(floor_lo,footing);floor_hi=maxf(floor_hi,footing)
+					checks.append(q)
+				if not held:break
+			if not held or ceiling-floor_hi<.36 or ceiling-floor_lo>3.8:continue
+			for q:Vector2 in checks:
+				# Treat the producing junction deck as a ceiling; reject
+				# all distinct lower-grade roads before producing geometry.
+				if not index.has(_cell(q)) or _support_strikes(q,row,index,sampler,cache,radius,ceiling-.26):
+					held=false
+					break
+			if not held:continue
+			out.append({"p":p,"top":ceiling,"upstream":dir,"side":side,"width":radius*2.15,
+				"seat_len":1.45,"feet":[[p,floor_lo-.28,radius]],"abut":true,
+				"id":str(band[4]),"evidence":"junction_wing"})
+			break
+	return out
+
+
+static func _junction_height(p:Vector2,faces:Array)->float:
+	var result:=INF
+	for mesh:PackedVector3Array in faces:
+		for i in range(0,mesh.size(),3):
+			var a:=mesh[i];var b:=mesh[i+1];var c:=mesh[i+2]
+			if not Geometry2D.point_is_inside_triangle(p,_xz(a),_xz(b),_xz(c)):continue
+			var plane:=Plane(a,b,c)
+			if absf(plane.normal.y)<.5:continue
+			result=minf(result,(plane.d-plane.normal.x*p.x-plane.normal.z*p.y)/plane.normal.y)
+	return result
+
+
+static func _road_obstruction(label:String)->bool:
+	# The NYSDOT internal road identities begin with a route code.
+	# Human/freeform, railway, river and ramp labels aren't authority.
+	return label.length()>=9 and label.right(7).is_valid_int() and not _crossing_no_pier(label)
+
+
+static func _tile_key(at:Vector2)->String:
+	var t:=_tile(at)
+	return "%d,%d"%[t.x,t.y]
 
 
 static func _catalog(row:Array)->Array:

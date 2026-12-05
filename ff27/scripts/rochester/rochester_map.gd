@@ -1364,7 +1364,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			root.set_meta("highway_dividers",divider_info)
 	if not bridge_sections.is_empty():
 		var bridge_info:=await _bridge_framing.mount_tile(root,origin,bridge_sections,_roads,
-			_sample_production_sections,bank_sampler.sample,_vertical_alignment.corridor.structural_at,_bridge_wet,tick,_vertical_alignment.repairs.surveyed_deck_bands)
+			_sample_production_sections,bank_sampler.sample,_vertical_alignment.corridor.structural_at,_bridge_wet,tick,_vertical_alignment.repairs.surveyed_deck_bands,patches)
 		if not is_instance_valid(root):
 			return
 		if not bridge_info.is_empty():
