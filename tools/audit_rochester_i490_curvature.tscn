@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/audit_rochester_i490_curvature.gd" id="1"]
+
+[node name="I490Curvature" type="Node"]
+script = ExtResource("1")
