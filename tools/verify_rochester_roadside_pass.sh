@@ -9,7 +9,13 @@ if [[ ! -x "$godot" ]]; then
   printf '%s\n' 'Point FQ_AUDIT_GODOT at the project’s Godot executable.' >&2
   exit 2
 fi
-if (( $# == 0 )); then
+if [[ "${1:-}" == "--impact" ]]; then
+  set -- tools/verify_rochester_vehicle_crashes.tscn \
+    tools/verify_rochester_traffic_crash.tscn \
+    tools/verify_rochester_breakaway_props.tscn \
+    tools/verify_rochester_actor_impacts.tscn \
+    tools/verify_rochester_impact_integration.tscn
+elif (( $# == 0 )); then
   set -- tools/verify_rochester_braking.tscn \
     tools/verify_festquest_rochester_motorcycle.tscn \
     tools/verify_rochester_stop_signs.tscn \
