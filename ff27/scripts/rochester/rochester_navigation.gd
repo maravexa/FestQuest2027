@@ -223,6 +223,10 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 			"button":SOUTH_BROAD_LABEL,"hint":"Mark the South Avenue approach to East Broad."},
 		{"id":&"high_falls_terrace","point":terrace.ARRIVAL,"label":terrace.LABEL,"upper":false,
 			"button":terrace.LABEL,"hint":"Walk the east-bank path from Pont de Rennes to the overlook."},
+		{"id":&"suburban_orchard","point":Vector2(-5552.32,-10108.27),"label":"Orchard Creek Circle","upper":false,
+			"button":"Orchard Creek Circle","hint":"Test the connected northwestern residential roads."},
+		{"id":&"suburban_southland","point":Vector2(-1821.835,4716.48),"label":"Southland Drive","upper":false,
+			"button":"Southland Drive","hint":"Test the connected southern residential roads."},
 		{"id":&"kroc","point":airport_door,"label":"KROC Observatory","upper":false,
 			"button":"KROC Observatory","hint":"Mark the public viewing entrance at the terminal."},
 	]

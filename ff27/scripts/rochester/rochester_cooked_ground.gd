@@ -18,7 +18,7 @@ const ROADS := "res://ff27/scripts/roads/"
 const DATA_INPUTS := [
 	"rochester.gis.gz", "rochester-waterfront.gis.gz", "rochester-genesee.gis.gz", "rochester-municipal-roads.json.gz",
 	"rochester-airport-public-roads.json.gz", "rochester-dewitt-public-roads.json.gz", "rochester-commodore-public-roads.json.gz",
-	"rochester-network-alignment.json.gz", "rochester-inventory-profiles.json.gz", "rochester-special-crossings.json.gz",
+	"rochester-network-alignment.json.gz", "rochester-regional-public-roads.json.gz", "rochester-regional-alignment.json.gz", "rochester-inventory-profiles.json.gz", "rochester-special-crossings.json.gz",
 	"rochester-followup-crossings.json.gz", "rochester-dewitt-bridge.json.gz", "rochester-penfield-deck.json.gz",
 	"rochester-south-broad-pilot.json", "rochester-terrain-detail.bin.gz",
 	"rochester_bay_lane_records.gd", "rochester_bay_waterline.gd", "rochester_companion_carriageways.gd",

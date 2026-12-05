@@ -23,6 +23,10 @@ PITCH = 2.0
 CELL = 32
 TARGET = DATA / 'rochester-network-alignment.json.gz'
 PACKS = ('rochester.gis.gz', 'rochester-waterfront.gis.gz', 'rochester-municipal-roads.json.gz')
+REGIONAL = 'rochester-regional-public-roads.json.gz'
+REGIONAL_TARGET = DATA / 'rochester-regional-alignment.json.gz'
+REGIONAL_INPUTS = (*PACKS, 'rochester-airport-public-roads.json.gz', 'rochester-dewitt-public-roads.json.gz',
+                   'rochester-commodore-public-roads.json.gz', REGIONAL)
 EXCLUDE = {'', 'Parking Lot', 'Walkway', 'El Camino Trail', 'Driveway', 'Unnamed Street', 'Private Road'}
 def signature(r):
     return tuple(r[:4])+ (r[7],str(r[9]))
@@ -81,10 +85,25 @@ def fit_profile(raw, station, is_freeway, legacy_freeway):
             return residual, True
     return old, False
 
-def bake():
-    blobs=[(DATA/name).read_bytes() for name in PACKS]
+def bake(regional=False):
+    blobs=[(DATA/name).read_bytes() for name in (REGIONAL_INPUTS if regional else PACKS)]
     packs=[json.loads(gzip.decompress(blob)) for blob in blobs]
-    rows=[r for pack in packs for tile in pack['roads'].values() for r in tile]
+    if regional:
+        rows_by_tile=defaultdict(list)
+        for pack in packs[:-1]:
+            for tile, signatures in pack.get('retired_rows', {}).items():
+                for retired in signatures:
+                    rows_by_tile[tile]=[r for r in rows_by_tile[tile] if r[:10]!=retired]
+            for tile, fragments in pack['roads'].items():
+                rows_by_tile[tile].extend(fragments)
+        rows=[r for tile in rows_by_tile.values() for r in tile]
+        start_of_regional=len(rows)
+        for tile in packs[-1]['roads'].values():
+            for r in tile:
+                rows.append([*r, {'road_class':packs[-1]['profiles'][r[9]][2]}])
+    else:
+        rows=[r for pack in packs for tile in pack['roads'].values() for r in tile]
+        start_of_regional=0
     dem0=grid(packs[0]['heights'],SOUTH_BASE)
     dem1=grid(packs[1]['road_heights'],NORTH_WATERFRONT)
     def height(x,z):
@@ -115,7 +134,9 @@ def bake():
         if r[4] or r[5] or str(r[9]) in protected:
             barrier.update(covering(a,b,float(r[6])+15))
             continue
-        if signature(r) in ordinary_spans or r[7] in EXCLUDE or a==b or math.dist(a,b)<.1:continue
+        # Treat the old road graph as connectivity constraints, not curves
+        # we can refit. The new correction tapers to zero at the old seam.
+        if i<start_of_regional or signature(r) in ordinary_spans or r[7] in EXCLUDE or a==b or math.dist(a,b)<.1:continue
         if r[7] in ('I-490','East Main Street') and -100<min(a[0],b[0])<600 and -600<min(a[1],b[1])<500:continue
         if 4900<min(a[0],b[0])<5750 and 940<min(a[1],b[1])<1540:continue
         candidates[i]=n
@@ -180,7 +201,9 @@ def bake():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--check',action='store_true')
-    args=parser.parse_args();out=bake()
+    parser.add_argument('--regional',action='store_true',help='bake only fresh regional spans without changing the legacy profiles')
+    args=parser.parse_args();out=bake(args.regional)
+    target=REGIONAL_TARGET if args.regional else TARGET
     if args.check:
-        if gzip.decompress(TARGET.read_bytes())!=gzip.decompress(out):raise SystemExit('baked alignment stale')
-    else:TARGET.write_bytes(out)
+        if gzip.decompress(target.read_bytes())!=gzip.decompress(out):raise SystemExit('baked alignment stale')
+    else:target.write_bytes(out)

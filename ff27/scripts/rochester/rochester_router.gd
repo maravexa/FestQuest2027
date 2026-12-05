@@ -8,7 +8,9 @@ const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.g
 const BUCKET_M := 128.0
 const START_SNAP_M := 45.0
 const DESTINATION_SNAP_M := 72.0
-const MAX_SEGMENTS := 60000
+# Released regional network is about 76k directed source spans before
+# virtual route endpoints. Leave bounded headroom for local authored edits.
+const MAX_SEGMENTS := 90000
 const MAX_FRAGMENT_M := 1024.0
 const GRADE_WEIGHT := 4.0
 const END_EPSILON_M := 0.005

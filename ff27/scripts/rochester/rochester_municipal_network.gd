@@ -7,6 +7,7 @@ const PATH := "res://ff27/data/rochester/rochester-municipal-roads.json.gz"
 const AIRPORT := "res://ff27/data/rochester/rochester-airport-public-roads.json.gz"
 const DEWITT := "res://ff27/data/rochester/rochester-dewitt-public-roads.json.gz"
 const COMMODORE := "res://ff27/data/rochester/rochester-commodore-public-roads.json.gz"
+const REGIONAL := "res://ff27/data/rochester/rochester-regional-public-roads.json.gz"
 const NORTH := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const MAX_BYTES := 4*1024*1024
 
@@ -15,7 +16,7 @@ static func merge(roads: Dictionary, base_hash: String) -> bool:
 		return false
 	# These official source links are outside the original city pilot's extent.
 	return _merge_layer(roads,base_hash,AIRPORT) and _merge_layer(roads,base_hash,DEWITT) \
-		and _merge_layer(roads,base_hash,COMMODORE)
+		and _merge_layer(roads,base_hash,COMMODORE) and _merge_layer(roads,base_hash,REGIONAL)
 
 static func _merge_layer(roads:Dictionary,base_hash:String,layer_path:String)->bool:
 	var packed:=FileAccess.get_file_as_bytes(layer_path)
@@ -25,6 +26,10 @@ static func _merge_layer(roads:Dictionary,base_hash:String,layer_path:String)->b
 		return false
 	if layer.parents.get("rochester.gis.gz")!=base_hash or layer.parents.get("rochester-waterfront.gis.gz")!=FileAccess.get_sha256(NORTH):
 		return false
+	if layer_path==REGIONAL:
+		for frozen:String in [PATH,AIRPORT,DEWITT,COMMODORE]:
+			if layer.parents.get(frozen.get_file())!=FileAccess.get_sha256(frozen):
+				return false
 	var n:=0
 	var profiles:Dictionary={}
 	for id:String in layer.profiles:

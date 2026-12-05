@@ -1,0 +1,309 @@
+{
+  "accepted_centreline_m": 2819065.83,
+  "accepted_fcc": {
+    "A15": 1135,
+    "A17": 14,
+    "A21": 238,
+    "A25": 148,
+    "A30": 152,
+    "A31": 3921,
+    "A32": 1,
+    "A35": 541,
+    "A40": 581,
+    "A41": 12542,
+    "A42": 2,
+    "A45": 335,
+    "A49": 1,
+    "A60": 186,
+    "A61": 428,
+    "A62": 66,
+    "A63": 668,
+    "A64": 77,
+    "A73": 38
+  },
+  "accepted_id_sha256": "6f1db3217ee9b13b1cd7a87b2aaf088ca890c236f8370ce1cc770c8b476e6cd4",
+  "accepted_ids": 21074,
+  "accepted_uncovered_m": 0.0,
+  "added_centreline_m": 1073034.97,
+  "added_ids_sha256": "b2e9526b93129d3574683e762f966a4895bee7ae4b0c0dc45d21bc8cd876a257",
+  "added_source_ids": 6765,
+  "additions": 29777,
+  "excluded_id_sha256": "4b30b65824b9bbd99514212f45712dffc20c1ed6de3711ae080e7f58911d8deb",
+  "excluded_ids": 2010,
+  "exclusions": {
+    "explicit private/off-street name despite public jurisdiction code": {
+      "count": 3,
+      "examples": [
+        "481561277",
+        "481561279",
+        "481561280"
+      ]
+    },
+    "no nonzero centerline inside playable terrain": {
+      "count": 554,
+      "examples": [
+        "437606443",
+        "437606445",
+        "437606451",
+        "437606452",
+        "437606463",
+        "437606464",
+        "437606466",
+        "437606467",
+        "437606468",
+        "437606471"
+      ]
+    },
+    "non-public/unknown jurisdiction 10": {
+      "count": 409,
+      "examples": [
+        "437606988",
+        "437607092",
+        "437607457",
+        "437607839",
+        "437607840",
+        "437608145",
+        "437608253",
+        "437608254",
+        "437608255",
+        "437608256"
+      ]
+    },
+    "non-public/unknown jurisdiction 14": {
+      "count": 818,
+      "examples": [
+        "437606895",
+        "437606896",
+        "437606901",
+        "437606906",
+        "437606911",
+        "437606912",
+        "437606916",
+        "437607030",
+        "437607042",
+        "437607168"
+      ]
+    },
+    "non-public/unknown jurisdiction 15": {
+      "count": 64,
+      "examples": [
+        "437608282",
+        "441645307",
+        "441645310",
+        "441645315",
+        "441645317",
+        "800072305",
+        "800072323",
+        "800072326",
+        "800072373",
+        "800072375"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A54": {
+      "count": 12,
+      "examples": [
+        "437627862",
+        "437627884",
+        "437627970",
+        "437628056",
+        "437628391",
+        "437645470",
+        "600010677",
+        "600010678",
+        "600029362",
+        "800003718"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A70": {
+      "count": 37,
+      "examples": [
+        "437613670",
+        "437613834",
+        "437614086",
+        "437614150",
+        "437614185",
+        "437614300",
+        "437614344",
+        "437614346",
+        "437614347",
+        "437614349"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A71": {
+      "count": 67,
+      "examples": [
+        "437614778",
+        "437628589",
+        "437628722",
+        "437629065",
+        "437630546",
+        "437632374",
+        "437634215",
+        "437634904",
+        "437643108",
+        "437643316"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A74": {
+      "count": 15,
+      "examples": [
+        "437626644",
+        "437627419",
+        "442397707",
+        "442403221",
+        "444180360",
+        "448369790",
+        "800001602",
+        "800003685",
+        "800003803",
+        "800003805"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A75": {
+      "count": 1,
+      "examples": [
+        "800003131"
+      ]
+    },
+    "non-road/restricted/unclassified FCC A78": {
+      "count": 30,
+      "examples": [
+        "443591226",
+        "443591227",
+        "443591230",
+        "443591482",
+        "443592081",
+        "443592082",
+        "443592083",
+        "443592084",
+        "800003234",
+        "800003277"
+      ]
+    }
+  },
+  "geometric_method": "NYS NAD83 / UTM zone 18N, game X east and Z south, clipped at the 256 m grid and half-open terrain rectangle. Source shapes and separate carriageways are measured as planar centerline meters, rounded to 0.01 m at packing (not GIS accuracy). Collinear same-ID overlap permits 0.10 m cross-track residual; gaps above 0.06 m are checked for coverage. Values may count both municipalities at borders.",
+  "intentional_exception_centreline_m": 132.84,
+  "intentional_exception_ids_with_source_geometry": [
+    "437624850",
+    "437625354",
+    "481561441"
+  ],
+  "municipalities": {
+    "Brighton": {
+      "accepted_m": 299515.58,
+      "added_ids": 1418,
+      "added_m": 215913.48,
+      "added_rows": 6164,
+      "source_ids": 2092
+    },
+    "Chili": {
+      "accepted_m": 73015.69,
+      "added_ids": 342,
+      "added_m": 60834.01,
+      "added_rows": 1676,
+      "source_ids": 459
+    },
+    "East Rochester": {
+      "accepted_m": 3472.13,
+      "added_ids": 37,
+      "added_m": 3219.3,
+      "added_rows": 76,
+      "source_ids": 39
+    },
+    "Gates": {
+      "accepted_m": 220522.99,
+      "added_ids": 853,
+      "added_m": 146049.76,
+      "added_rows": 3245,
+      "source_ids": 1338
+    },
+    "Greece": {
+      "accepted_m": 586914.42,
+      "added_ids": 2291,
+      "added_m": 376860.54,
+      "added_rows": 10024,
+      "source_ids": 3739
+    },
+    "Irondequoit": {
+      "accepted_m": 377773.16,
+      "added_ids": 799,
+      "added_m": 110615.41,
+      "added_rows": 2804,
+      "source_ids": 2716
+    },
+    "Penfield": {
+      "accepted_m": 67118.54,
+      "added_ids": 388,
+      "added_m": 57853.79,
+      "added_rows": 2184,
+      "source_ids": 466
+    },
+    "Pittsford": {
+      "accepted_m": 67936.41,
+      "added_ids": 286,
+      "added_m": 43039.46,
+      "added_rows": 1626,
+      "source_ids": 463
+    },
+    "Rochester": {
+      "accepted_m": 1055727.82,
+      "source_ids": 9370
+    },
+    "Webster": {
+      "accepted_m": 73227.67,
+      "added_ids": 379,
+      "added_m": 62839.5,
+      "added_rows": 2040,
+      "source_ids": 444
+    }
+  },
+  "packed_bytes": 460532,
+  "parent_rows": 46046,
+  "parents": {
+    "rochester-airport-public-roads.json.gz": "8344b519a495757cb2e42a97c5944661f44e6cadeb4f4008f9a967b2ac19956c",
+    "rochester-commodore-public-roads.json.gz": "38162c6af1308e78dbe94e3c7c8850fcf2ddee71325ad2f951f10cbcbd14fbfa",
+    "rochester-dewitt-public-roads.json.gz": "3a88aec8ccd7f666ef26aace0eeee86931dfec85311a039a564d2ad825dde1d9",
+    "rochester-municipal-roads.json.gz": "2c58e88b355e20cbdead45545165f31af5adcf73850ff3cc662edd1fe6bb5da1",
+    "rochester-waterfront.gis.gz": "90a4055b3514e6a0ef601cf150170df43208703317c541454b00dc49bb7cb534",
+    "rochester.gis.gz": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa"
+  },
+  "preserved_exception_ids": [
+    "437624850",
+    "437625354",
+    "437628589",
+    "437628722",
+    "437629065",
+    "442396037",
+    "443591482",
+    "481561441",
+    "800004270"
+  ],
+  "remaining_uncovered_ids": 0,
+  "scope": "Current playable Rochester terrain only, not all of Monroe County or a new terrain extension. This verifies centerline coverage of the enumerated public source, not pavement surveys, legal turns, traffic controls, junction layouts or Godot driveability.",
+  "selection": "Active A1\u2013A4, A60\u201364 and A73 features in public NYS jurisdictions 01, 02, 03, 06, 12, 13. Explicit names identifying private roads or non-road links are a secondary fail-closed filter. A street merely named Trail remains eligible when motor-road attributes agree.",
+  "source": "https://nysgeohub.ny.gov/arcgis/rest/services/Transportation/NYS_Streets/MapServer/5",
+  "source_cache_sha256": "7c7fe8f5495af4a1b73b0034d871184af9ee66366c1b9539d524cf5623789c30",
+  "source_data_dictionary": "https://gis.ny.gov/system/files/documents/2023/07/streets_data_dictionary.pdf",
+  "source_object_inventory_sha256": "5adb45030847ec0e2fc0e037c158f6e87368a19873ec01f212e7c542915340b3",
+  "source_objects": 23084,
+  "stats": {
+    "extended_existing_ids": 16,
+    "new_source_ids": 6749,
+    "source_fragments_checked_above_6cm": 74000
+  },
+  "supplement_sha256": "d8134d83c987de3493a36b30fcc9ea79dcb6475a2abf273a3f54f098e7ead30c",
+  "tiles_receiving_additions": 2424,
+  "unpacked_bytes": 2635121,
+  "utm_bounds": [
+    278334,
+    4774956,
+    296766,
+    4794412
+  ],
+  "world_xz_bounds": [
+    -9216,
+    -13312,
+    9216,
+    6144
+  ]
+}
