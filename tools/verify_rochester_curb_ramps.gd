@@ -29,8 +29,10 @@ func _exercise()->void:
 		await _surface_contract(map,pilot)
 		var lighting:=map.get_node_or_null("RoadLightingPilot")
 		if is_instance_valid(lighting):
-			for i in 15:
+			var fixture_deadline:=Time.get_ticks_msec()+25000
+			while not lighting._city_ready and Time.get_ticks_msec()<fixture_deadline:
 				await tree.process_frame
+			_check("full City streetlight inventory mounted before measuring pad clearance",lighting._city_ready)
 			var pads:Array=map._west_main_streetscape.tactile
 			var nearest:=INF
 			var pole_count:=0
@@ -41,8 +43,24 @@ func _exercise()->void:
 					continue
 				pole_count+=1
 				for row:Dictionary in pads:
-					nearest=minf(nearest,Walk._pad_distance(p,row.quad))
+					var clearance:=Walk._pad_distance(p,row.quad)
+					nearest=minf(nearest,clearance)
+					if clearance<.34:
+						print("FQ_TACTILE pole_overlap city_id=",f.get("city_id","none")," source=",f.get("provenance","authored")," point=",p)
 			_check("all %d mounted downtown poles clear the tactile pads (nearest %.2f m)" % [pole_count,nearest],pole_count>=2 and nearest>=.34)
+		var assembly:=pilot.get_parent().get_node_or_null("WestMainTrafficSignals")
+		var mast_positions:Dictionary={}
+		var mast_clearance:=INF
+		if is_instance_valid(assembly):
+			var heads:Array=assembly.get_meta("heads",[])
+			for head:Dictionary in heads:
+				var stem:Vector3=head.pole
+				var point:=Vector2(stem.x,stem.z)
+				mast_positions[point]=true
+				for pad:Dictionary in map._west_main_streetscape.tactile:
+					mast_clearance=minf(mast_clearance,Walk._pad_distance(point,pad.quad))
+		_check("all %d modeled signal masts clear the tactile pads (nearest %.2f m)" % [mast_positions.size(),mast_clearance],
+			mast_positions.size()==4 and mast_clearance>=.36)
 		await _capture(map,pilot,"west-main-tactile.png")
 	var selected:Dictionary={}
 	for entry:Dictionary in map._signal_network.sites.values():

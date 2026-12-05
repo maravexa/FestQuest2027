@@ -242,7 +242,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 		"crossed_source_ids":crossed_ids,"yield_for_crossing":crossing_active,"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
 
 
-func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
+func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable())->void:
 	if approaches.size()<3:
 		return
 	var visual:=Node3D.new()
@@ -275,6 +275,10 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
 			else other.port+other.direction*2.65)
 		var curb: Vector2=far+right*(float(other.get("width",item.width))+1.08)
 		var foot: float=sample_ground.call(curb)
+		if mast_clearance.is_valid():
+			var safe:Vector3=mast_clearance.call(_xyz(curb,foot))
+			curb=Vector2(safe.x,safe.z)
+			foot=safe.y
 		var y := foot+6.80
 		var stem:=_xyz(curb-local_origin,foot)
 		var shape:=CollisionShape3D.new()

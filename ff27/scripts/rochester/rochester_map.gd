@@ -1056,7 +1056,8 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 		if not _west_main_streetscape.is_empty():
 			_make_streetscape(root,origin)
 		if is_instance_valid(_west_main_signals):
-			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample)
+			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample,
+				func(base:Vector3)->Vector3: return Streetscape.clear_fixture(_west_main_streetscape,base))
 	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
 	_high_falls.mount_tile(root,tile,ground_sampler.sample)

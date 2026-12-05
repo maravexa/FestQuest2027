@@ -129,3 +129,8 @@ would overlap a tactile panel; the street blades and light pool follow the
 same base. This leaves the city survey poles at their supplied coordinates.
 The fixture test checks the actual mounted pole positions, not only a proposed
 relocation.
+The West Main signal assembly also slides its simulated mast and collider
+along the walkway when they cross a pad. Signal heads still face their
+original approaches and the stop locations and timing are untouched. The
+runtime check waits for the built-out streetscene, then checks the four
+distinct signal support positions separately from streetlight posts.
