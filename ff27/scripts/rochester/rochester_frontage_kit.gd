@@ -65,7 +65,7 @@ static func wall_color(style: Dictionary, family: StringName, id: StringName) ->
 
 
 static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
-		style: Dictionary, family: StringName, id: StringName, entrance: int, real_entries: Array = []) -> void:
+		style: Dictionary, family: StringName, id: StringName, entrance: int, real_entries: Array = [], geometry_family: StringName = &"") -> void:
 	var house := family == &"house"
 	var industry := family == &"industrial"
 	var shop := family in [&"brick_office",&"storefront",&"glass_office"]
@@ -126,6 +126,8 @@ static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
 			if ground and front and real_entries.is_empty():
 				_entrance(set,center,face,d,w,bottom_story,trim,painted,family,id)
 			for bay in bays:
+				if geometry_family==&"victorian" and front and floor_number==1 and bay==bays-1:
+					continue # The actual Victorian upper bay supplies its own glazing.
 				var x := (bay+0.5)*step-w*0.5
 				if ground and front and real_entries.is_empty() and bay == floori(float(bays)*0.5):
 					continue

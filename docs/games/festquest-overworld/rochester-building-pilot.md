@@ -213,10 +213,17 @@ pedestrian doors when each approach fits. Larger loading bays are façade
 details, not drive-in garages.
 
 The address selector reserves the full width of a short, graded access
-strip between the façade and a nearby, eligible sidewalk. It rejects wet
-ground, active road reservations and both authored and imported neighboring
-footprints. The ramp/strip geometry is built from the accepted height
-samples. This is a game navigation rule, not a civic accessibility claim.
+strip between the façade and a nearby, eligible sidewalk. It connects to
+the actual built sidewalk centerline used for pedestrian navigation, at its
+published grade. It rejects wet ground, active road reservations and both
+authored and imported neighboring footprints. A lot across a tile seam
+without an eligible same-tile sidewalk remains background massing rather
+than acquiring a residency-dependent door. Short but physically built
+sidewalk runs count even where they are too short to schedule NPCs.
+Industrial footprints with no sidewalk can instead connect to a
+grade-safe apron outside the actual asphalt edge; this does not generate
+a fake sidewalk or send the player into a travel lane. The ramp/strip
+geometry is built from the accepted height samples. This is a game navigation rule, not a civic accessibility claim.
 All regular tile publication and teardown still apply. Structural pieces,
 door visuals and weathered facade layers are batched; only a used hinge
 creates a tween. Dense parcel checks and mesh assembly run in slices
@@ -227,6 +234,10 @@ rejects the inside of a building even though walking in is allowed.
 Run the focused fixture with `FQ_BUILDING_FIXTURE_ONLY=1`. The full
 `tools/verify_rochester_enterable_buildings.tscn` goes through the real
 Overworld menu, streams three representative districts and tests open,
-physical traversal, return and shut against unpinned footprint lots.
+physical traversal, return and shut against unpinned footprint lots. The
+last access sample must ray-hit the actual sidewalk collider independently
+of the new building and its own entry strip. An industrial apron instead
+needs supported ground outside the road and a separate ray hit on the
+adjacent asphalt deck.
 Use `tools/capture_rochester_road_audit.sh --building-units` in a private
 compositor to reproduce the exterior and interior reference captures.

@@ -19,6 +19,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	var bank_only:=false
 	var cap := 0
 	var walk_paths: Array = []
+	var frontage_paths: Array = []
 	walk.begin(Mesh.PRIMITIVE_TRIANGLES)
 	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tactile.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -118,7 +119,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					# back through its preceding section. Neither collision nor an NPC
 					# route may cross the rejected slice; the pavement remains untouched.
 					if not accepts_section(q0,q1,side):
-						_end_path(walk_paths,path)
+						_end_path(walk_paths,path,frontage_paths)
 						paths[side]=PackedVector3Array()
 						continue
 					var center_a:=q0[1].lerp(q0[2],0.48)+offset
@@ -127,7 +128,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 						if path.is_empty():path.append(center_a)
 						path.append(center_b)
 					elif not path.is_empty():
-						_end_path(walk_paths,path)
+						_end_path(walk_paths,path,frontage_paths)
 						path=PackedVector3Array()
 					paths[side]=path
 					var av:=lerpf(float(a.station),float(b.station),ta)
@@ -144,7 +145,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					cap+=1
 		for side: int in [1,-1]:
 			var path: PackedVector3Array=paths[side]
-			_end_path(walk_paths,path)
+			_end_path(walk_paths,path,frontage_paths)
 	if tick.is_valid():
 		for patch: Dictionary in patches:
 			await tick.call()
@@ -158,7 +159,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	if tick.is_valid():
 		await tick.call()
 	curb.index()
-	var result:Dictionary={"walk":walk.commit(),"curb":curb.commit(),"strips":cap,"walk_paths":walk_paths}
+	var result:Dictionary={"walk":walk.commit(),"curb":curb.commit(),"strips":cap,"walk_paths":walk_paths,"frontage_paths":frontage_paths}
 	if tactile_count>0:
 		tactile.index()
 		result["tactile"]=tactile.commit()
@@ -169,8 +170,14 @@ static func _xz_length(v:Vector3)->float:
 	return Vector2(v.x,v.z).length()
 
 
-static func _end_path(out:Array,p:PackedVector3Array)->void:
-	if p.size()>=2 and p[0].distance_to(p[-1])>=10.0:out.append(p)
+static func _end_path(out:Array,p:PackedVector3Array,frontage:Array)->void:
+	if p.size()<2:
+		return
+	var span:=p[0].distance_to(p[-1])
+	if span>=0.75:
+		frontage.append(p)
+	if span>=10.0:
+		out.append(p)
 
 
 static func _ramp_ranges(crossing:Dictionary,length:float,side:int)->Array[Vector2]:

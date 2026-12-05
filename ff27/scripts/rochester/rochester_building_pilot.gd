@@ -361,7 +361,7 @@ func blocks_building_access(poly:PackedVector2Array,own:Vector2)->bool:
 	return false
 
 
-func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary={}, ground: Callable=Callable(), blocked: Callable=Callable(),slice: Callable=Callable()) -> void:
+func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary={}, ground: Callable=Callable(), blocked: Callable=Callable(),slice: Callable=Callable(),sidewalk: Callable=Callable(),roadside:Callable=Callable()) -> void:
 	var items := lots_in(tile)
 	if items.is_empty():
 		return
@@ -383,7 +383,7 @@ func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary={}, ground: Call
 		var size: Vector3 = lot[2]
 		var yaw: float = lot[3]
 		if ground.is_valid():
-			var real_site:=Enterable.plan(lot[0],center,size,yaw,lot[4],roads,ground,blocked)
+			var real_site:=Enterable.plan(lot[0],center,size,yaw,lot[4],roads,ground,blocked,sidewalk,roadside)
 			if not real_site.is_empty():
 				Enterable.enqueue(root,real_site)
 				continue

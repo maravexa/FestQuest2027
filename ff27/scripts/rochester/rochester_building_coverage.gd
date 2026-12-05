@@ -84,7 +84,7 @@ func rows_in(tile: Vector2i) -> Array:
 
 
 func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callable,
-		landmarks_and_staging: Callable, water: Callable, access_blocker:Callable=Callable(),slice:Callable=Callable()) -> bool:
+		landmarks_and_staging: Callable, water: Callable, access_blocker:Callable=Callable(),slice:Callable=Callable(),sidewalk:Callable=Callable(),roadside:Callable=Callable()) -> bool:
 	if not owns(tile):
 		return false
 	var rows := rows_in(tile)
@@ -143,7 +143,7 @@ func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callab
 		if access_blocker.is_valid() and style in [0,1,3]:
 			var category: StringName = [&"house",&"storefront",&"", &"industrial"][style]
 			var id:=StringName("footprint_%d_%d_%d"%[tile.x,tile.y,seed_])
-			var enterable:=Enterable.plan(id,center,Vector3(size.x,height,size.y),yaw,category,_roads,ground,access_blocker)
+			var enterable:=Enterable.plan(id,center,Vector3(size.x,height,size.y),yaw,category,_roads,ground,access_blocker,sidewalk,roadside)
 			if not enterable.is_empty():
 				Enterable.enqueue(root,enterable)
 				continue

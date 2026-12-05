@@ -26,6 +26,7 @@ const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.
 const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
+const BuildingAccess = preload("res://ff27/scripts/rochester/rochester_building_access.gd")
 const EnterableBuildings = preload("res://ff27/scripts/rochester/rochester_enterable_buildings.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.gd")
@@ -1225,13 +1226,23 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	if not _genesee.ready:
 		_pilot_river.mount_tile(root,tile)
 	var building_slice:=_yield_if_budget if paced else Callable()
+	var accepted_walks:=BuildingAccess.sidewalk_index(root.get_meta(&"rochester_building_walks",[]))
+	if root.has_meta(&"rochester_building_walks"):
+		root.remove_meta(&"rochester_building_walks")
+	var sidewalk:=func(at:Vector2,road_direction:Vector2)->Vector3:
+		return BuildingAccess.cooked_sidewalk(at,road_direction,accepted_walks)
+	var cooked_roads:={}
+	var roadside:=func(at:Vector2,row:Array)->Dictionary:
+		if not cooked_roads.has(row):
+			cooked_roads[row]=_sample_production_sections(row)
+		return BuildingAccess.roadside_apron(at,cooked_roads[row])
 	var covered:bool=await _building_coverage.mount_tile(root,tile,ground_sampler.sample,_building_pilot.reserved_for_generated,
-		_reserve_rochester_landmark,_rochester_building_water,_block_building_entry_access,building_slice)
+		_reserve_rochester_landmark,_rochester_building_water,_block_building_entry_access,building_slice,sidewalk,roadside)
 	if not is_instance_valid(root):
 		return
 	if not covered:
 		_make_city_blocks(root,tile,origin)
-	await _building_pilot.mount_tile(root,tile,_roads,ground_sampler.sample,_block_building_entry_access,building_slice)
+	await _building_pilot.mount_tile(root,tile,_roads,ground_sampler.sample,_block_building_entry_access,building_slice,sidewalk,roadside)
 	if not is_instance_valid(root):
 		return
 	await _enterable_buildings.mount_tile(root,tile,building_slice)
@@ -1617,7 +1628,9 @@ func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Ar
 	if result.get("bank_only",false):
 		return true
 	_ensure_walkers()
-	_ambient_walkers.register_walks(root,result.get("walk_paths",[]))
+	var walk_paths:Array=result.get("walk_paths",[])
+	root.set_meta(&"rochester_building_walks",result.get("frontage_paths",walk_paths))
+	_ambient_walkers.register_walks(root,walk_paths)
 	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
 	var walk_body := root.get_child(-1) as StaticBody3D
 	walk_body.name = "RochesterNetworkSidewalkCollider"

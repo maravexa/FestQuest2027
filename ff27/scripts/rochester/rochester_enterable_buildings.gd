@@ -63,7 +63,7 @@ static func family_for(center:Vector2,size:Vector3,base_family:StringName,stable
 
 
 static func plan(id:StringName,center:Vector2,size:Vector3,yaw:float,base_family:StringName,
-		roads:Dictionary,ground:Callable,blocked:Callable)->Dictionary:
+		roads:Dictionary,ground:Callable,blocked:Callable,sidewalk:Callable=Callable(),roadside:Callable=Callable())->Dictionary:
 	var family:=family_for(center,size,base_family,id)
 	if family.is_empty():
 		return {}
@@ -81,7 +81,7 @@ static func plan(id:StringName,center:Vector2,size:Vector3,yaw:float,base_family
 	if top-low>0.87:
 		return {}
 	var floor_y:=top+0.07
-	var doors:=Access.plan(center,size,yaw,floor_y,str(id).hash(),family,roads,ground,blocked)
+	var doors:=Access.plan(center,size,yaw,floor_y,str(id).hash(),family,roads,ground,blocked,sidewalk,roadside)
 	if doors.is_empty():
 		return {}
 	return {"id":id,"center":center,"size":size,"yaw":yaw,"floor":floor_y,"low":low-0.18,
@@ -130,7 +130,7 @@ func mount_tile(root:Node3D,tile:Vector2i,slice:Callable=Callable())->void:
 		var palette:={"band":WALLS[site.family].lightened(0.08),"wall":WALLS[site.family],"glass":Color("#506973"),
 			"story":2.90 if style==&"house" else 4.45,"bay":2.8 if style!=&"industrial" else 5.0}
 		Frontage.build(fittings,Vector3(site.center.x,site.floor,site.center.y)-tile_pos,
-			Basis(Vector3.UP,site.yaw),site.size,palette,style,site.id,site.front,site.entries)
+			Basis(Vector3.UP,site.yaw),site.size,palette,style,site.id,site.front,site.entries,site.family)
 	if slice.is_valid():
 		await slice.call()
 		if not is_instance_valid(root):
@@ -243,7 +243,7 @@ func _facade(trims:Array,peaks:Array,owner:StaticBody3D,site:Dictionary,p:Vector
 				for at:float in [-0.42,-0.26,-0.12,0.0,0.12,0.26,0.42]:
 					_piece(trims,null,gable_pos,face,Vector3(at*peak_w,h+gable_h*0.5*(1.0-absf(at)*2.0),-0.55),
 						Vector3(0.12,gable_h*(1.0-absf(at)*2.0),0.10),trim)
-				for at:float in [-0.4,0.4]:
+				for at:float in [-0.47,0.47]:
 					_piece(trims,null,p,face,Vector3(w*at,h*0.73,front_z-0.052),Vector3(0.18,h*0.50,0.11),trim)
 			elif style==&"gothic_revival":
 				var pointed:=gable_pos+face*Vector3(0,h+gable_h*0.32,-0.56)
@@ -251,7 +251,9 @@ func _facade(trims:Array,peaks:Array,owner:StaticBody3D,site:Dictionary,p:Vector
 				_roof_pair(trims,pointed,face,0.83,0.21,0.49,0.55,trim)
 			else:
 				# A visible projecting bay above the front path.
-				var bay_pos:=Vector3(w*0.26,3.48,front_z-0.31)
+				var bottom_story:=minf(h*0.52,3.25)
+				var upper_step:=(h-bottom_story-0.48)/(1 if h<7.5 else 2)
+				var bay_pos:=Vector3(w/3.0,bottom_story+upper_step*0.53,front_z-0.31)
 				_piece(trims,null,p,face,bay_pos,Vector3(1.31,1.55,0.58),wall.darkened(0.08))
 				_piece(trims,null,p,face,bay_pos+Vector3(0,0,-0.31),Vector3(0.90,1.06,0.044),Color("#4d646d"))
 		if style in [&"porch_duplex",&"victorian"]:
@@ -265,7 +267,7 @@ func _facade(trims:Array,peaks:Array,owner:StaticBody3D,site:Dictionary,p:Vector
 		for entry:Dictionary in site.entries:
 			if not entry.secondary:
 				var division:=float(entry.offset)
-				_piece(trims,null,p,face,Vector3(division,h*0.64,front_z-0.10),Vector3(0.73,0.21,0.19),trim.lightened(0.15))
+				_piece(trims,null,p,face,Vector3(division,DOOR_H+0.30,front_z-0.10),Vector3(0.73,0.21,0.19),trim.lightened(0.15))
 		_piece(trims,owner,p,face,Vector3(0,h+0.12,0),Vector3(w+0.055,0.24,d+0.055),trim.darkened(0.25))
 	else:
 		_piece(trims,owner,p,face,Vector3(0,h+0.14,0),Vector3(w+0.18,0.28,d+0.18),trim)
@@ -333,7 +335,7 @@ func _path(vertices:PackedVector3Array,walk:PackedVector3Array,tile_pos:Vector3)
 		var a:=walk[i]-tile_pos
 		var b:=walk[i+1]-tile_pos
 		var side:=Vector3(b.z-a.z,0,a.x-b.x).normalized()*Access.WALK_HALF
-		vertices.append_array(PackedVector3Array([a+side,a-side,b+side,a-side,b-side,b+side]))
+		vertices.append_array(PackedVector3Array([a+side,b+side,a-side,a-side,b+side,b-side]))
 
 
 func _mount_paths(root:Node3D,owner:StaticBody3D,vertices:PackedVector3Array)->void:

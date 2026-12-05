@@ -39,6 +39,8 @@ func _exercise()->void:
 	if capture=="1":
 		capture=OS.get_environment("FQ_CONTRACT_USER_ROOT")
 	for i in Focus.size():
+		if OS.get_environment("FQ_BUILDING_WAREHOUSE_ONLY")=="1" and i<2:
+			continue
 		var began_site:=Time.get_ticks_msec()
 		var target:Vector2=Focus[i]
 		if not await _region(map,player,target,tree):
@@ -73,6 +75,9 @@ func _exercise()->void:
 			_found[family]=await _try_site(map,player,tile,site,tree,capture)
 		if OS.get_environment("FQ_BUILDING_SINGLE_WALK")=="1":
 			break
+	if OS.get_environment("FQ_BUILDING_WAREHOUSE_ONLY")=="1":
+		await _clean_exit(tree,0 if _found.get(&"big_box",false) and _fail==0 else 1)
+		return
 	if OS.get_environment("FQ_BUILDING_SINGLE_WALK")=="1":
 		await _clean_exit(tree,0 if _found.get(&"victorian",false) and _fail==0 else 1)
 		return
@@ -107,6 +112,10 @@ func _check_art_inputs()->void:
 	var no_blocks:=func(_p:PackedVector2Array,_own:Vector2,_road:Array)->bool:return false
 	var blocked:=func(_p:PackedVector2Array,_own:Vector2,_road:Array)->bool:return true
 	var links:=Access.plan(Vector2(60,37),Vector3(9,7,10),0.0,0.08,4,&"victorian",roads,ground,no_blocks)
+	var indexed:=Access.sidewalk_index([PackedVector3Array([Vector3(45,0.15,25.8),Vector3(76,0.15,25.8)])])
+	_check("entrance anchor snaps to the emitted walk center and rejects unrelated paths",
+		Access.cooked_sidewalk(Vector2(60,26.2),Vector2.RIGHT,indexed).is_equal_approx(Vector3(60,0.15,25.8))
+		and not Access.cooked_sidewalk(Vector2(60,26.2),Vector2.UP,indexed).is_finite())
 	_check("side entrance only follows independently clear street, never appears on a blocked plot",
 		links.size()==2 and links[0].street=="Fixture Street" and links[1].street=="Back Alley" and links[1].secondary and
 			Access.plan(Vector2(60,37),Vector3(9,7,10),0.0,0.08,4,&"victorian",roads,ground,blocked).is_empty())
@@ -145,6 +154,20 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 	var inside:=front-tilt*Vector3.FORWARD*3.30
 	var center:=Vector3(site.center.x,site.floor,site.center.y)
 	var main_usable:=path.size()>2 and not str(record.source).is_empty()
+	# The last step actually meets the emitted physical sidewalk collider.
+	var end:=path[-1]
+	var sidewalk_q:=PhysicsRayQueryParameters3D.create(end+Vector3.UP*0.25,end-Vector3.UP*0.14,1,
+		[player.get_rid(),record.shape.get_parent().get_rid()])
+	var sidewalk_hit:=map.get_world_3d().direct_space_state.intersect_ray(sidewalk_q)
+	var paved:bool=site.entries[0].exact_sidewalk and not sidewalk_hit.is_empty() and sidewalk_hit.collider.is_in_group("rochester_sidewalk_surface")
+	var apron_ref:Vector3=site.entries[0].apron_road
+	var apron:=false
+	if apron_ref.is_finite():
+		var road_hit:=_ray(map,player,apron_ref+Vector3.UP*0.35,apron_ref-Vector3.UP*0.25)
+		# The approach stays outside the traveled deck and has ordinary
+		# ground support beside it rather than inventing a painted sidewalk.
+		apron=site.family==&"big_box" and not road_hit.is_empty() and road_hit.collider.is_in_group("rochester_road_surface") and \
+			not sidewalk_hit.is_empty() and not sidewalk_hit.collider.is_in_group("rochester_road_surface")
 	var before:=_ray(map,player,front,inside)
 	var floor_hit:=_ray(map,player,center+Vector3.UP*0.45,center-Vector3.UP*0.35)
 	var wall:=_ray(map,player,center+Vector3.UP*1.02,center+Vector3.UP*1.02+tilt*Vector3.BACK*100.0)
@@ -164,6 +187,8 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 	if record.open:
 		actual_passage=await _grounded_step(player,inside,tree,site,"inside")
 	if not capture.is_empty() and DisplayServer.get_name()!="headless":
+		player.velocity=Vector3.ZERO
+		map._update_drive_hud(player)
 		await _capture(map,site,front,inside,capture)
 	var actual_return:bool=false
 	if actual_passage:
@@ -174,12 +199,12 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 	await tree.create_timer(0.29).timeout
 	await tree.physics_frame
 	var closed:=_ray(map,player,front,inside)
-	var success:bool=(main_usable and before.get("collider",null)==record.shape.get_parent() and
+	var success:bool=(main_usable and (paved or apron) and before.get("collider",null)==record.shape.get_parent() and
 		floor_hit.get("collider",null)==record.shape.get_parent() and wall.get("collider",null)==record.shape.get_parent() and
 		unobstructed and no_furniture and actual_passage and actual_return and not record.open and
 		closed.get("collider",null)==record.shape.get_parent())
-	_check("real %s footprint %s on %s at %s: solid floor/walls; E opens; walk through and return; E relatches (path=%s before=%s walk=%s return=%s clear=%s closed=%s)"%[
-		site.family,site.id,record.street,site.center,main_usable,before.get("collider",null),actual_passage,actual_return,unobstructed,not record.open],success)
+	_check("real %s footprint %s on %s at %s: solid floor/walls; E opens; walk through and return; E relatches (path=%s actual_paved_sidewalk=%s actual_roadside_apron=%s before=%s walk=%s return=%s clear=%s closed=%s)"%[
+		site.family,site.id,record.street,site.center,main_usable,paved,apron,before.get("collider",null),actual_passage,actual_return,unobstructed,not record.open],success)
 	return success
 
 
@@ -217,7 +242,8 @@ func _capture(map:Node3D,site:Dictionary,front:Vector3,inside:Vector3,output:Str
 	var target:=Vector3(site.center.x,site.floor+site.size.y*0.42,site.center.y)
 	var outward:=Vector3(front.x-inside.x,0,front.z-inside.z).normalized()
 	var across:=Vector3(outward.z,0,-outward.x)
-	camera.global_position=front+outward*maxf(8.0,site.size.x*0.55)+across*2.2+Vector3.UP*3.2
+	camera.global_position=front+outward*maxf(10.0,maxf(site.size.x,site.size.y*1.23)*0.72) \
+		+across*maxf(2.8,site.size.x*0.20)+Vector3.UP*3.5
 	camera.look_at(target)
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
