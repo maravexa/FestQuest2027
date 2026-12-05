@@ -410,8 +410,13 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_map"):
 		var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
 		if map != null and map.has_method("open_rochester_map"):
-			# Focused text/input UI and existing Overworld modals own their own keys.
-			if get_viewport().gui_get_focus_owner() != null or _booting or _paused or _player_dead \
+			# Only active modals and editable text own this shortcut. The
+			# shared dialog can restore a Button's focus after a map closes.
+			var focused:=get_viewport().gui_get_focus_owner()
+			var editing:=is_instance_valid(focused) and focused.is_visible_in_tree() \
+				and (focused is LineEdit or focused is TextEdit)
+			if editing or preload("res://shared/ui/overlay_host.gd").blocked(self) \
+					or _booting or _paused or _player_dead \
 					or _vr_transitioning or _cyber_girl_open or _character_open or _station_open \
 					or _script_forge_open or _blacksmith_open \
 					or (build_mode and build_mode.active and not map.call("can_dev_fast_travel")) \

@@ -32,6 +32,11 @@ const AUDIT_CASE := Color("#151017")
 const AUDIT_LIST_SIZE := 4
 
 signal location_selected(point: Vector2)
+signal fast_travel_selected(site: Dictionary)
+
+const TRAVEL_ICON_RADIUS := 12.0
+const TRAVEL_HIT_RADIUS := 18.0
+const TRAVEL_INK := Color("#a4f1ff")
 
 var _tiles: Dictionary
 var _districts: Array
@@ -56,6 +61,8 @@ var _waypoint_distance := ""
 var _route := PackedVector2Array()
 var _chrome_exclusions: Array = []
 var _pilot := Vector2.INF
+var _travel_sites: Array = []
+var _travel_gate: Callable
 var _initial_zoom := true
 var _viewport_road_count: int = 0
 var _visible_labels: PackedStringArray = []
@@ -611,6 +618,60 @@ func set_pilot(point: Vector2) -> void:
 	queue_redraw()
 
 
+## The same catalog and visibility gate drive drawing and pointer input.
+func set_fast_travel_sites(sites: Array, gate: Callable) -> void:
+	_travel_sites=sites.duplicate(true)
+	_travel_gate=gate
+	queue_redraw()
+
+
+func _travel_icons() -> Array:
+	var shown: Array = []
+	if _small or not _travel_gate.is_valid() or not bool(_travel_gate.call()):
+		return shown
+	var bounds:=Rect2(Vector2.ONE*TRAVEL_HIT_RADIUS,size-Vector2.ONE*TRAVEL_HIT_RADIUS*2.0)
+	for site: Dictionary in _travel_sites:
+		var at:=_to_view(site.point)
+		var covered:=not bounds.has_point(at)
+		for chrome: Rect2 in _chrome_exclusions:
+			covered=covered or chrome.grow(TRAVEL_ICON_RADIUS).has_point(at)
+		if covered:
+			continue
+		# On wide zooms avoid overlapping icons. Zoom reveals the nearby
+		# sites, and the existing keyboard-accessible Playtest list stays.
+		for prior: Dictionary in shown:
+			covered=covered or Vector2(prior.at).distance_to(at)<TRAVEL_HIT_RADIUS*1.5
+		if not covered:
+			shown.append({"at":at,"site":site})
+	return shown
+
+
+func _travel_at(view_point: Vector2) -> Dictionary:
+	var nearest:=TRAVEL_HIT_RADIUS*TRAVEL_HIT_RADIUS
+	var selected:Dictionary={}
+	for marker:Dictionary in _travel_icons():
+		var d:=Vector2(marker.at).distance_squared_to(view_point)
+		if d<=nearest:
+			nearest=d
+			selected=marker.site
+	return selected
+
+
+func _get_tooltip(at_position: Vector2) -> String:
+	var site:=_travel_at(at_position)
+	return "Fast travel · %s"%site.label if not site.is_empty() else ""
+
+
+func _paint_fast_travel() -> void:
+	for marker:Dictionary in _travel_icons():
+		var at:Vector2=marker.at
+		draw_circle(at,TRAVEL_ICON_RADIUS,BG)
+		draw_arc(at,TRAVEL_ICON_RADIUS-1.0,0,TAU,28,TRAVEL_INK,2.0,true)
+		# Drawn vector at screen scale: readable at every map zoom or font.
+		draw_colored_polygon(PackedVector2Array([at+Vector2(1,-8),at+Vector2(-5,1),
+			at+Vector2(-1,1),at+Vector2(-2,8),at+Vector2(6,-2),at+Vector2(1,-2)]),TRAVEL_INK)
+
+
 func reset_gesture() -> void:
 	_cancel_zoom()
 	_dragging = false
@@ -719,8 +780,12 @@ func _gui_input(event: InputEvent) -> void:
 					and _press_at.distance_to(event.position) <= CLICK_DRAG_PX \
 					and Rect2(Vector2.ZERO, size).has_point(event.position)
 				reset_gesture()
-				if select and not _select_audit_at(event.position):
-					location_selected.emit(_to_world(event.position))
+				if select:
+					var site:=_travel_at(event.position)
+					if not site.is_empty():
+						fast_travel_selected.emit(site)
+					elif not _select_audit_at(event.position):
+						location_selected.emit(_to_world(event.position))
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
 		_cancel_zoom()
@@ -772,6 +837,7 @@ func _draw() -> void:
 	_paint_route()
 	_paint_waypoint()
 	_paint_road_audit(bounds)
+	_paint_fast_travel()
 	var mark := _to_view(_marker).clamp(Vector2(14,14),size-Vector2(14,14))
 	var side := _heading.orthogonal()
 	draw_circle(mark,10,Color(0.03,0.07,0.08,0.95))
@@ -939,7 +1005,7 @@ func _paint_route() -> void:
 
 func _paint_waypoint() -> void:
 	var safe := Rect2(Vector2(16, 16), size-Vector2(32, 49 if _small else 32))
-	if not _small and _pilot != Vector2.INF:
+	if not _small and _pilot != Vector2.INF and (not _travel_gate.is_valid() or not _travel_gate.call()):
 		var pin := _to_view(_pilot)
 		if safe.has_point(pin):
 			draw_circle(pin, 7.0, BG)

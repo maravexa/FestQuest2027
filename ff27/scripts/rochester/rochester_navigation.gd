@@ -53,6 +53,9 @@ var _readout: Label
 var _waypoint_readout: Label
 var _clear_waypoint_button: Button
 var _fast_travel_button: Button
+var _fast_travel_dialog: StyledConfirmDialog
+var _travel_candidate: Dictionary = {}
+var _base_travel_sites: Array = []
 var _waypoint := Vector2.INF
 var _waypoint_name := ""
 var _upper_deck := false
@@ -128,6 +131,7 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_map_view.configure(cache,districts,false)
 	_map_view.set_pilot(LIGHT_PILOT)
 	_map_view.location_selected.connect(_choose_map_location)
+	_map_view.fast_travel_selected.connect(_confirm_fast_travel)
 	_map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.add_child(_map_view)
 	var audit_gate := Callable(get_parent(),"can_dev_fast_travel")
@@ -210,8 +214,21 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	var airport_door := preload("res://ff27/airports/kroc/layout.gd").entrance()
 	_playtest_choices.add_child(_map_button("KROC Observatory","Mark the public viewing entrance at the terminal.",
 		_pick_playtest.bind(_choose_named_pilot.bind(airport_door,"KROC Observatory")),44.0))
+	_base_travel_sites=[
+		{"point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true},
+		{"point":playtest_point,"label":"West Main Playtest","upper":false},
+		{"point":PARK_AVENUE_PILOT,"label":"Park Ave Playtest","upper":false},
+		{"point":SOUTH_BROAD_PAINT_PILOT,"label":SOUTH_BROAD_LABEL,"upper":false},
+		{"point":airport_door,"label":"KROC Observatory","upper":false},
+	]
+	_refresh_travel_sites()
 	_playtest_menu.hide()
 	_overlay.add_child(_playtest_menu)
+	_fast_travel_dialog=StyledConfirmDialog.new()
+	_fast_travel_dialog.name="RochesterFastTravelConfirm"
+	_fast_travel_dialog.confirmed.connect(_travel_confirmed)
+	_fast_travel_dialog.canceled.connect(func()->void: _travel_candidate.clear())
+	_overlay.add_child(_fast_travel_dialog)
 	_overlay.resized.connect(_layout_map_chrome)
 	_map_tools.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
 	_map_actions.minimum_size_changed.connect(_layout_map_chrome.call_deferred)
@@ -241,6 +258,7 @@ func set_waterfront(water_polygons: Array, landmarks: Array, waterfront_spot:=Ve
 		_playtest_choices.add_child(_waterfront_button)
 	if is_instance_valid(_waterfront_button):
 		_waterfront_button.visible=waterfront_spot.is_finite()
+	_refresh_travel_sites()
 
 
 func _choose_waterfront() -> void:
@@ -257,6 +275,16 @@ func set_high_falls_view(point: Vector2) -> void:
 		_playtest_choices.add_child(_high_falls_button)
 	if is_instance_valid(_high_falls_button):
 		_high_falls_button.visible = point.is_finite()
+	_refresh_travel_sites()
+
+
+func _refresh_travel_sites() -> void:
+	var sites:=_base_travel_sites.duplicate()
+	if _waterfront_spot.is_finite():
+		sites.append({"point":_waterfront_spot,"label":"Port & Waterfront","upper":false})
+	if _high_falls_spot.is_finite():
+		sites.append({"point":_high_falls_spot,"label":"High Falls / Pont de Rennes","upper":false})
+	_map_view.set_fast_travel_sites(sites,Callable(get_parent(),"can_dev_fast_travel"))
 
 
 func _choose_high_falls_view() -> void:
@@ -682,7 +710,32 @@ func _update_waypoint_readout() -> void:
 
 
 func _fast_travel() -> void:
-	if not _open or _travel_busy or _waypoint == Vector2.INF or not get_parent().can_dev_fast_travel():
+	if _waypoint != Vector2.INF:
+		_confirm_fast_travel({"point":_waypoint,"label":_waypoint_name,"upper":_upper_deck})
+
+
+func _confirm_fast_travel(site: Dictionary) -> void:
+	if not _open or _travel_busy or not get_parent().can_dev_fast_travel() \
+			or _fast_travel_dialog.visible or not get_parent().valid_rochester_map_target(site.point):
+		return
+	_travel_candidate=site.duplicate()
+	var place:=str(site.label)
+	if place.is_empty():
+		place="the selected waypoint"
+	_fast_travel_dialog.setup("FAST TRAVEL","Travel on foot to %s? Any vehicle stays where it is."%place,
+		"Travel","Cancel")
+	_fast_travel_dialog.set_confirm_destructive(false)
+	_fast_travel_dialog.popup()
+
+
+func _travel_confirmed() -> void:
+	if _travel_candidate.is_empty():
+		return
+	var target:=_travel_candidate
+	_travel_candidate={}
+	if not _open or _travel_busy or not get_parent().can_dev_fast_travel():
+		return
+	if not set_waypoint(target.point,target.label,target.upper):
 		return
 	_travel_busy = true
 	_update_waypoint_readout()
@@ -747,8 +800,13 @@ func close_map() -> void:
 	if not _open:
 		return
 	_open = false
+	var focused:=get_viewport().gui_get_focus_owner()
+	if is_instance_valid(focused) and (_overlay.is_ancestor_of(focused) or _fast_travel_dialog.is_ancestor_of(focused)):
+		focused.release_focus()
 	_toggle_traffic()
 	_close_playtest_menu(false)
+	_fast_travel_dialog.hide()
+	_travel_candidate.clear()
 	_overlay.hide()
 	_map_view.reset_gesture()
 	_layout_hud()
@@ -762,6 +820,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if _travel_busy:
 		get_viewport().set_input_as_handled()
+		return
+	if _fast_travel_dialog.visible:
+		# The shared modal owns Escape and pointer focus. In particular,
+		# do not pan or close the underlying map while deciding.
+		if event.is_action_pressed("toggle_map"):
+			get_viewport().set_input_as_handled()
 		return
 	if _playtest_menu.visible:
 		if event.is_action_pressed("ui_cancel"):

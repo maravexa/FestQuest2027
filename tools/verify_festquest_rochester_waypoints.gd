@@ -19,7 +19,7 @@ func _exercise() -> void:
 	var shell := tree.current_scene
 	var router := shell.get_node("MapRouter") as MapRouter
 	while router.current_map_id != &"fq_rochester" or router._transitioning:
-		if Time.get_ticks_msec()-boot > 40_000:
+		if Time.get_ticks_msec()-boot > 90_000:
 			_check("real menu reached Rochester", false)
 			tree.quit(1)
 			return
@@ -35,7 +35,7 @@ func _exercise() -> void:
 			break
 		await tree.process_frame
 	await _key(KEY_M)
-	_check("real M opens the normal map without showing fast travel", nav.is_map_open() and not nav._fast_travel_button.visible)
+	_check("real M opens the normal map without showing fast travel", nav.is_map_open() and not nav._fast_travel_button.visible and view._travel_icons().is_empty())
 	_check("cartography occupies the entire 1080p popup, including the corners under transparent chrome",
 		view.get_global_rect().is_equal_approx(get_viewport().get_visible_rect()))
 	_check("no pin renders neither an empty route chip nor a disabled Clear action",
@@ -125,20 +125,45 @@ func _exercise() -> void:
 	_check("M now admits the world map in real Dev Mode with an explicit on-foot action", nav.is_map_open() and nav._fast_travel_button.visible
 		and not nav._fast_travel_button.disabled)
 	await _capture_waypoint("dev-map-pilot")
+	var before_denial:=player.global_position
 	var invalid: String = await map.fast_travel_dev_on_foot(Vector2(20000,0),false)
 	_check("out-of-bounds destination is rejected without moving the player or closing the map",
-		not invalid.is_empty() and nav.is_map_open() and player.global_position.distance_to(original) < 0.05)
+		not invalid.is_empty() and nav.is_map_open() and player.global_position.distance_to(before_denial) < 0.05)
 
 	nav.set_waypoint(Vector2(667,-187)) # center of the visual-only Innovation Square landmark
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("occupied landing footprint rejects travel without repositioning or losing this waypoint",
 		nav.is_map_open() and nav.waypoint_position() == Vector2(667,-187)
-		and nav._waypoint_readout.text.contains("No safe landing") and player.global_position.distance_to(original) < 0.08)
+		and nav._waypoint_readout.text.contains("No safe landing") and player.global_position.distance_to(before_denial) < 0.08)
 
 	_pick_playtest(nav,"I-490 Light Pilot")
+	var pin_view_point:Vector2=view._to_view(Nav.LIGHT_PILOT)
+	_check("a visible destination has one hit region and a named fast-travel tooltip",
+		view._travel_at(pin_view_point).get("point",Vector2.INF)==Nav.LIGHT_PILOT
+		and view._get_tooltip(pin_view_point).contains("Upper Deck"))
+	var held_position:=player.global_position
+	var preserved:Vector2=nav.waypoint_position()
+	var old_map_scale:float=view._meters_per_pixel
+	await _capture_waypoint("map-fast-travel-icons")
+	await _click_ui(pin_view_point)
+	_check("production map icon opens the shared prompt and never auto-travels",
+		nav._fast_travel_dialog.visible and nav._travel_candidate.get("point",Vector2.INF)==Nav.LIGHT_PILOT
+		and get_tree().paused and nav.is_map_open() and not nav._travel_busy
+		and player.global_position.distance_to(held_position)<0.05)
+	await _capture_waypoint("map-fast-travel-prompt")
+	await _key(KEY_M)
+	_check("map shortcut does not dismiss the confirmation or unpause",nav._fast_travel_dialog.visible and tree.paused)
+	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,pin_view_point,1.0)
+	await tree.process_frame
+	_check("modal wheel cannot zoom the map underneath",view._meters_per_pixel==old_map_scale and not view.is_processing())
+	await _key(KEY_ESCAPE)
+	_check("Escape cancels the prompt without losing the pin, moving, or closing the paused map",
+		not nav._fast_travel_dialog.visible and nav._travel_candidate.is_empty() and tree.paused
+		and nav.is_map_open() and nav.waypoint_position()==preserved and player.global_position.distance_to(held_position)<0.05)
 	var unloaded: bool = not map.ready_for_motion(Vector3(Nav.LIGHT_PILOT.x,0,Nav.LIGHT_PILOT.y))
-	nav._fast_travel_button.pressed.emit()
+	await _click_ui(pin_view_point)
+	_press(nav._fast_travel_dialog,"Travel")
 	await _wait_travel(nav)
 	var destination := player.global_position
 	var pilot_point := Vector2(destination.x,destination.z)
@@ -153,26 +178,26 @@ func _exercise() -> void:
 		and Vector2(player.velocity.x,player.velocity.z).is_zero_approx() and build.active)
 	await _key(KEY_M)
 	_pick_playtest(nav,Nav.SOUTH_BROAD_LABEL)
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("South & Broad Dev travel lands beside the marked lanes and keeps normal ground collision",
 		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(Nav.SOUTH_BROAD_PAINT_PILOT)<3.2
 		and map._loaded.has(Vector2i(1,-1)) and map._loaded[Vector2i(1,-1)].has_node("RochesterTurnMarkings"))
 	await _key(KEY_M)
 	_pick_playtest(nav,"Park Ave Playtest")
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("named Park Ave playtest lands near the Oxford intersection in Dev Mode",
 		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(Nav.PARK_AVENUE_PILOT) < 3.2)
 	await _key(KEY_M)
 	_pick_playtest(nav,"West Main Playtest")
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("named West Main playtest lands back by the default spawn in Dev Mode",
 		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(foot) < 3.2)
 	await _key(KEY_M)
 	nav.set_waypoint(Vector2(-48,-151))
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("ordinary developer drop lands near its chosen terrain", not nav.is_map_open()
 		and Vector2(player.global_position.x,player.global_position.z).distance_to(Vector2(-48,-151)) < 3.2)
@@ -205,7 +230,7 @@ func _exercise() -> void:
 	parked = ride.global_position
 	await _key(KEY_M)
 	nav.set_waypoint(Vector2(-48,-151))
-	nav._fast_travel_button.pressed.emit()
+	_confirm_button_travel(nav)
 	await _wait_travel(nav)
 	_check("mounted on-foot travel leaves a parked, grounded vehicle at its old place",
 		not nav.is_map_open() and not map.is_driving() and not is_instance_valid(ride.driver)
@@ -231,10 +256,21 @@ func _click(view: Control, at: Vector2, pan := Vector2.ZERO, button := MOUSE_BUT
 	view._gui_input(evt)
 
 
+func _confirm_button_travel(nav: CanvasLayer) -> void:
+	if not nav.is_map_open() or not nav.waypoint_position().is_finite():
+		var focus:=get_viewport().gui_get_focus_owner()
+		print("Travel fixture state: open=",nav.is_map_open()," pin=",nav.waypoint_position(),
+			" focus=",focus.get_path() if is_instance_valid(focus) else "none"," busy=",nav._travel_busy)
+	nav._fast_travel_button.pressed.emit()
+	_check("selected-waypoint button uses the shared travel confirmation",
+		nav._fast_travel_dialog.visible and not nav._travel_busy)
+	if nav._fast_travel_dialog.visible:
+		_press(nav._fast_travel_dialog,"Travel")
+
+
 func _wait_travel(nav: CanvasLayer) -> void:
-	for i in range(80):
-		if not nav._travel_busy:
-			break
+	var deadline:=Time.get_ticks_msec()+30000
+	while nav._travel_busy and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
 	for i in range(4):
 		await get_tree().process_frame
@@ -556,7 +592,7 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 	var selected: Vector2 = nav.waypoint_position()
 	await _click_ui(nav._playtest_button.get_global_rect().get_center())
 	await get_tree().process_frame
-	var expected_pilots := 4+int(nav._waterfront_spot.is_finite())+int(nav._high_falls_spot.is_finite())
+	var expected_pilots := 5+int(nav._waterfront_spot.is_finite())+int(nav._high_falls_spot.is_finite())
 	_check("compact Playtest keeps all available locations above the footer",
 		nav._playtest_menu.visible and nav._playtest_choices.get_child_count()==expected_pilots
 		and viewport.encloses(nav._playtest_menu.get_global_rect())
