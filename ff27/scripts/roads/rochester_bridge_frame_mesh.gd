@@ -2,6 +2,8 @@
 ## Bathes no extra screen passes; the visual batch and just the solid supports own one tile.
 extends RefCounted
 
+const Rails=preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
+
 const CONCRETE:=Color(0.50,0.49,0.45)
 const ABUTMENT:=Color(0.49,0.46,0.42)
 const FLANGE:=Color(0.27,0.29,0.27)
@@ -29,11 +31,20 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	var physical:=SurfaceTool.new()
 	physical.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var length:=0.0
+	var barrier_length:=0.0
+	var heavy_feet:=0
+	var rail_collision:=SurfaceTool.new()
+	rail_collision.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for run:Dictionary in plan.get("edge_rails",[]):
+		Rails.emit(visual,rail_collision,shift,run)
+		barrier_length+=Vector3(run.a).distance_to(run.b)
 	for run:Dictionary in plan.beams:
 		_beam(visual,shift,run)
 		length+=Vector3(run.a.mid).distance_to(run.b.mid)
 	for support:Dictionary in plan.supports:
 		_support(visual,physical,shift,support)
+		for foot:Array in support.feet:
+			if foot.size()>3 and Vector2(foot[3])!=Vector2.ZERO:heavy_feet+=1
 	visual.index()
 	var mesh:=MeshInstance3D.new()
 	mesh.name="RochesterProceduralBridgeFraming"
@@ -42,18 +53,27 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	# Below-grade details have no new shadow pass or draw-per-pier.
 	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mesh)
-	if not plan.supports.is_empty():
+	if not plan.supports.is_empty() or barrier_length>0.0:
 		var body:=StaticBody3D.new()
 		body.name="RochesterProceduralBridgeSupports"
 		body.add_to_group("rochester_structure_support")
-		var shape:=CollisionShape3D.new()
-		physical.index()
-		shape.shape=physical.commit().create_trimesh_shape()
-		shape.shape.backface_collision=true
-		body.add_child(shape)
+		if not plan.supports.is_empty():
+			_add_collision(body,physical,"GroundedSupports")
+		if barrier_length>0.0:
+			_add_collision(body,rail_collision,"DeckEdgeBarriers")
+			body.add_to_group("rochester_bridge_edge_barrier")
 		root.add_child(body)
-	return {"metres":length,"bays":plan.beams.size(),"supports":plan.supports.size(),
+	return {"metres":length,"edge_barrier_m":barrier_length,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
+
+
+static func _add_collision(body:StaticBody3D,mesh:SurfaceTool,id:String)->void:
+	var shape:=CollisionShape3D.new()
+	shape.name=id
+	mesh.index()
+	shape.shape=mesh.commit().create_trimesh_shape()
+	shape.shape.backface_collision=true
+	body.add_child(shape)
 
 
 static func _beam(st:SurfaceTool,offset:Vector3,run:Dictionary)->void:
@@ -128,8 +148,12 @@ static func _support(st:SurfaceTool,col:SurfaceTool,shift:Vector3,item:Dictionar
 				shift,ABUTMENT)
 			_box(st,col,q,long,lateral,Vector2(radius*2.15,1.23),top-cap_height*.62,top+.03,shift,CONCRETE)
 		else:
-			_post(st,col,q,top-cap_height+.05,float(foot[1]),radius,shift)
-			_box(st,col,q,long,lateral,Vector2(radius*1.75,.96),top-cap_height*.98,top-cap_height*.52,shift,ABUTMENT)
+			var chamber:Vector2=foot[3] if foot.size()>3 else Vector2.ZERO
+			if chamber==Vector2.ZERO:
+				_post(st,col,q,top-cap_height+.05,float(foot[1]),radius,shift)
+				_box(st,col,q,long,lateral,Vector2(radius*1.75,.96),top-cap_height*.98,top-cap_height*.52,shift,ABUTMENT)
+			else:
+				_massive_pier(st,col,q,long,lateral,chamber,top,float(foot[1]),shift)
 	if item.abut:
 		return
 	var lo:float=cap_positions.min()
@@ -141,6 +165,35 @@ static func _support(st:SurfaceTool,col:SurfaceTool,shift:Vector3,item:Dictionar
 		top-cap_height*.54,top+.027,shift,SUBSTRUCTURE)
 	_box(st,null,p+lateral*((hi+lo)*.5),long,lateral,Vector2(span-.08,float(item.seat_len)*.83),
 		top-cap_height*.65,top-cap_height*.49,shift,CONCRETE)
+
+
+## Board-formed face proportions and chamfered edges and a chunky top block. Limited
+## silhouette detail with stepped plinth/cap, without per-pier material nodes.
+static func _massive_pier(st:SurfaceTool,col:SurfaceTool,p:Vector2,along:Vector2,side:Vector2,
+		half:Vector2,top:float,bottom:float,shift:Vector3)->void:
+	var h:=maxf(.20,top-bottom)
+	var rings:=[Vector2(bottom,1.0),Vector2(bottom+minf(.45,h*.17),1.0),
+		Vector2(bottom+minf(.58,h*.24),.86),Vector2(top-minf(.72,h*.29),.77),
+		Vector2(top-minf(.47,h*.21),.94),Vector2(top+.028,1.0)]
+	var corners:=[Vector2(-.76,-1.0),Vector2(.76,-1.0),Vector2(1.0,-.72),Vector2(1.0,.72),
+		Vector2(.76,1.0),Vector2(-.76,1.0),Vector2(-1.0,.72),Vector2(-1.0,-.72)]
+	for k in range(1,rings.size()):
+		var low:Vector2=rings[k-1]
+		var high:Vector2=rings[k]
+		for i in corners.size():
+			var aa:Vector2=corners[i]*half
+			var bb:Vector2=corners[(i+1)%corners.size()]*half
+			var a:=side*aa.x+along*aa.y
+			var b:=side*bb.x+along*bb.y
+			var n:Vector2=(a+b).normalized()
+			_quad(st,col,_point(p+a*low.y,low.x)-shift,_point(p+b*low.y,low.x)-shift,
+				_point(p+b*high.y,high.x)-shift,_point(p+a*high.y,high.x)-shift,
+				Vector3(n.x,0.0,n.y),SUBSTRUCTURE.lerp(Color(.65,.62,.57),.42 if k==4 else .16))
+	for i in corners.size():
+		var aa:Vector2=corners[i]*half
+		var bb:Vector2=corners[(i+1)%corners.size()]*half
+		_tri(st,col,_point(p,top+.028)-shift,_point(p+side*aa.x+along*aa.y,top+.028)-shift,
+			_point(p+side*bb.x+along*bb.y,top+.028)-shift,Vector3.UP,CONCRETE)
 
 
 static func _post(st:SurfaceTool,col:SurfaceTool,p:Vector2,top:float,bottom:float,r:float,shift:Vector3)->void:

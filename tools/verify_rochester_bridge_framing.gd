@@ -30,6 +30,15 @@ func _ready()->void:
 	var supported_tiles:=0
 	var wrong:=0
 	var bad_foundation:=0
+	var rail_ids:Dictionary={}
+	var rail_lanes_seen:Dictionary={}
+	var seam_rail:Dictionary={}
+	var rail_length:=0.0
+	var broad_piers:=0
+	var sites_for_render:Array=[]
+	var barrier_sample:Dictionary={}
+	var stone_sample:Dictionary={}
+	var rail_tiles:=0
 	var north_street_wings:Array=[]
 	var wing_sample:Dictionary={}
 	var observed_clearance_min:=INF
@@ -50,6 +59,18 @@ func _ready()->void:
 		var start:=Time.get_ticks_usec()
 		var plan:=await Bridge.plan_tile(origin,active,data.roads,road_frames,ground,bespoke,water,Callable(),data.vertical_alignment.repairs.surveyed_deck_bands,data.junctions.by_tile.get(tile,[]))
 		duration.append(Time.get_ticks_usec()-start)
+		if not plan.edge_rails.is_empty():
+			rail_tiles+=1
+		for rail:Dictionary in plan.edge_rails:
+			rail_length+=Vector3(rail.a).distance_to(rail.b)
+			if not str(rail.id).is_empty():rail_ids[rail.id]=true
+			if rail.wrapped_walk:rail_lanes_seen[rail.row[9]]=true
+			for q:Vector3 in [rail.a,rail.b]:
+				var key:=Vector2i(roundi(q.x*500),roundi(q.z*500))
+				var v:Array=seam_rail.get_or_add(key,[])
+				v.append([tile,q.y])
+			if barrier_sample.is_empty() and rail.id=="1050060":
+				barrier_sample={"origin":origin,"plan":plan,"rail":rail}
 		if plan.beams.is_empty():
 			continue
 		for bin_:String in plan.inventory_ids:
@@ -84,6 +105,12 @@ func _ready()->void:
 			else: piers+=1
 			for foot:Array in support.feet:
 				footings+=1
+				if foot.size()>3 and Vector2(foot[3])!=Vector2.ZERO:
+					broad_piers+=1
+					var p:Vector2=foot[0]
+					if sites_for_render.size()<8 and p.length_squared()<6500.0*6500.0:
+						sites_for_render.append([support.id,support.evidence,p,float(foot[1]),support.top,foot[3],support.upstream,support.side])
+					if stone_sample.is_empty():stone_sample={"origin":origin,"plan":plan,"foot":foot,"support":support}
 				var p:Vector2=foot[0]
 				if bool(water.call(p)) or float(foot[1])>=float(ground.call(p)) or float(support.top)<=float(foot[1]):
 					bad_foundation+=1
@@ -117,6 +144,63 @@ func _ready()->void:
 	check(support_total>=25 and piers>=10 and abutments>=10 and supported_tiles>=20 and bad_foundation==0,"grounded bearings survive whole-network water and terrain checks")
 	check(north_street_wings.size()==2 and Vector2(north_street_wings[0].p).distance_to(north_street_wings[1].p)>4.5,
 		"both guarded bridge bank wings under actual Cumberland asphalt, not a transverse wall or median pier")
+	var welded_rail_ports:=0
+	var max_rail_step:=0.0
+	for overlap:Array in seam_rail.values():
+		for i in overlap.size():
+			for j in range(i+1,overlap.size()):
+				if overlap[i][0]==overlap[j][0]:continue
+				welded_rail_ports+=1
+				max_rail_step=maxf(max_rail_step,absf(float(overlap[i][1])-float(overlap[j][1])))
+	print("BRIDGE_EDGE_BATCH bins=",rail_ids.size()," metres=",rail_length," tiles=",rail_tiles,
+		" walks=",rail_lanes_seen.size()," heavy_footings=",broad_piers,
+		" welded_rail_ports=",welded_rail_ports," max_step=",max_rail_step)
+	print("BRIDGE_HEAVY_CAPTURE ",sites_for_render)
+	check(rail_ids.size()>=100 and rail_length>7500.0 and rail_tiles>100,
+		"physical outside edge barriers across the mapped regional bridges")
+	check(broad_piers>=18 and not stone_sample.is_empty(),"broad piers remain widespread with independently checked footprints")
+	check(welded_rail_ports>=15 and max_rail_step<.02,"bridge rails share native tile-edge heights")
+	if not barrier_sample.is_empty():
+		var rroot:=Node3D.new()
+		var o:Vector2=barrier_sample.origin
+		rroot.position=Vector3(o.x,0,o.y);add_child(rroot)
+		Frames.mount(rroot,o,barrier_sample.plan,Frames.material())
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var r:Dictionary=barrier_sample.rail
+		var a:Vector3=Vector3(r.a).lerp(r.b,.5)+Vector3.UP*.68
+		var n:Vector3=Vector3(r.out_a).lerp(r.out_b,.5)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a-n*2.0,a+n*2.0))
+		var part:Node=null
+		if not hit.is_empty() and hit.collider.is_in_group("rochester_bridge_edge_barrier"):
+			part=hit.collider.shape_owner_get_owner(hit.collider.shape_find_owner(hit.shape))
+		check(is_instance_valid(part) and part.name=="DeckEdgeBarriers","native horizontal collision hits the North Street barrier, not road or lower deck")
+		rroot.queue_free()
+	else:
+		check(false,"North Street receives usable edge rails")
+	if not stone_sample.is_empty():
+		var sroot:=Node3D.new()
+		var o:Vector2=stone_sample.origin
+		sroot.position=Vector3(o.x,0,o.y);add_child(sroot)
+		Frames.mount(sroot,o,stone_sample.plan,Frames.material())
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var f:Array=stone_sample.foot
+		var x:Vector2=f[0]
+		var s:Dictionary=stone_sample.support
+		var p:=Vector3(x.x,lerpf(float(f[1]),float(s.top),.48),x.y)
+		var sid:=Vector3(s.side.x,0,s.side.y)
+		var along:=Vector3(s.upstream.x,0,s.upstream.y)
+		# Ray beyond the old cylindrical silhouette, stays inside the
+		# real wide checked footprint of the narrower central shaft.
+		p+=sid*minf(float(f[3].x)*.61,float(f[2])+.20)
+		var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p+along*2.0,p-along*2.0))
+		var part:Node=null
+		if not hit.is_empty() and hit.collider.is_in_group("rochester_structure_support"):
+			part=hit.collider.shape_owner_get_owner(hit.collider.shape_find_owner(hit.shape))
+		check(is_instance_valid(part) and part.name=="GroundedSupports","native ray finds the enlarged pier shaft with a separate collision shape")
+		sroot.queue_free()
+
 	if not wing_sample.is_empty():
 		var wroot:=Node3D.new()
 		var o:Vector2=wing_sample.origin

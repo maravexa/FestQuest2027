@@ -3,6 +3,8 @@ extends RefCounted
 
 const DeckRepairs = preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const Catalog = preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
+const Rails = preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
+const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const MeshKit = preload("res://ff27/scripts/roads/rochester_bridge_frame_mesh.gd")
 const TILE := 256.0
 const BUCKET := 32.0
@@ -30,7 +32,7 @@ func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,
 	if sections.is_empty() and junction_patches.is_empty():
 		return {}
 	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick,survey_bands,junction_patches)
-	if not is_instance_valid(root) or (plan.beams.is_empty() and plan.supports.is_empty()):
+	if not is_instance_valid(root) or (plan.beams.is_empty() and plan.supports.is_empty() and plan.edge_rails.is_empty()):
 		return {}
 	if _material==null:
 		_material=MeshKit.material()
@@ -44,6 +46,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 	var index:=_blockers(origin,sections,roads)
 	var beams:Array=[]
 	var supports:Array=[]
+	var edge_rails:Array=[]
 	var inventory_ids:Dictionary={}
 	var evidence_counts:Dictionary={}
 	var denied:Dictionary={}
@@ -88,6 +91,12 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			if not surveyed and not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):
 				_stat(denied,"only_relative_level")
 				continue
+			var edge_start:=float(run[0].t)
+			var edge_end:=float(run[-1].t)
+			# Keep intersections and merges clear at the ends of the strip.
+			if not (bool(frames[0].get("opening_a",false)) and (float(lo.t)-edge_start)*a.distance_to(b)<2.75
+					or bool(frames[-1].get("opening_b",false)) and (edge_end-float(hi.t))*a.distance_to(b)<2.75):
+				_add_edge_rails(edge_rails,lo,hi,row,index,sampler,ready,bin_)
 			var family:=int(datum[2]) if explicit else (1 if width>8.0 else 0)
 			var soffit_depth:=MeshKit.depth(family)
 			var worst:=minf(_foot(lo),_foot(hi))
@@ -154,7 +163,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 					supports.append(support)
 					occupied[mark]=true
 					_stat(evidence_counts,"junction_wing")
-	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied}
+	return {"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails}
 
 
 ## Cover only the small exposed cheek below a *real* junction/shared approach,
@@ -268,7 +277,7 @@ static func _stations(row:Array,sections:Array,profile:Array)->Array:
 	for f:Dictionary in sections:
 		var lane:Dictionary=f.get("lane_meta",{})
 		var t:=float(lane.get("inventory_station",clampf((_xz(f.mid)-a).dot(d)/denom,0.0,1.0)))
-		seq.append({"t":t,"mid":f.mid,"left":f.left,"right":f.right,"level":f.level,"station":f.station})
+		seq.append({"t":t,"mid":f.mid,"left":f.left,"right":f.right,"level":f.level,"station":f.station,"width":float(f.get("width",_xz(f.left).distance_to(_xz(f.right))*.5))})
 	if profile.is_empty():
 		return seq
 	var needed:Array[float]=[]
@@ -298,7 +307,46 @@ static func _stations(row:Array,sections:Array,profile:Array)->Array:
 static func _frame_between(a:Dictionary,b:Dictionary,t:float,dist:float)->Dictionary:
 	return {"t":dist,"mid":Vector3(a.mid).lerp(b.mid,t),
 		"left":Vector3(a.left).lerp(b.left,t),"right":Vector3(a.right).lerp(b.right,t),
-		"level":lerpf(a.level,b.level,t),"station":lerpf(a.station,b.station,t)}
+		"level":lerpf(a.level,b.level,t),"station":lerpf(a.station,b.station,t),
+		"width":lerpf(float(a.get("width",.1)),float(b.get("width",.1)),t)}
+
+## A road edge shares the same cross-sections on both streaming tiles. Keep
+## both sides if they are outside all distinct same-height travel surfaces.
+static func _add_edge_rails(out:Array,lo:Dictionary,hi:Dictionary,row:Array,index:Dictionary,
+		sampler:Callable,cache:Dictionary,bin_:String)->void:
+	var walk:=SurfaceKit.eligible_walk(row)
+	for side:int in [-1,1]:
+		var a:=Rails.anchor(lo,side,row)
+		var b:=Rails.anchor(hi,side,row)
+		var accepted:=true
+		for q:Vector3 in [a,a.lerp(b,.5),b]:
+			if _rail_strikes(q,row,index,sampler,cache):
+				accepted=false
+				break
+		if not accepted or a.distance_squared_to(b)<.003:continue
+		var out_a:=Vector3(lo.left)-Vector3(lo.right);out_a.y=0
+		var out_b:=Vector3(hi.left)-Vector3(hi.right);out_b.y=0
+		out.append({"a":a,"b":b,"out_a":out_a.normalized()*side,"out_b":out_b.normalized()*side,
+			"wrapped_walk":walk,"id":bin_,"row":row})
+
+
+static func _rail_strikes(q:Vector3,row:Array,index:Dictionary,sampler:Callable,cache:Dictionary)->bool:
+	var p:=_xz(q)
+	for item:Array in index.get(_cell(p),[]):
+		var other:Array=item[0]
+		if row==other or str(row[9])==str(other[9]):continue
+		var c:=Geometry2D.get_closest_point_to_segment(p,item[1],item[2])
+		if p.distance_to(c)>float(other[6])+.4:continue
+		var deck:=_section_at(other,c,cache,sampler)
+		if deck.is_empty():continue # validated live junction clearance separately
+		if absf(q.y-float(deck.mid.y))>.7:continue
+		var v:=_xz(deck.mid)-c
+		# Another source fragment of the same continuous carriageway shares
+		# this terminal. It does not overlap an independent travel surface.
+		var cosine:=absf(Vector2(item[3]).normalized().dot(Vector2(row[2]-row[0],row[3]-row[1]).normalized()))
+		if str(other[7])==str(row[7]) and cosine>.9 and v.length()<.8:continue
+		if p.distance_to(Geometry2D.get_closest_point_to_segment(p,_xz(deck.left),_xz(deck.right)))<.20:return true
+	return false
 
 
 static func _bearing_stations(span:Array,datum:Array,a:Dictionary,b:Dictionary)->Array:
@@ -359,7 +407,16 @@ static func _bearing(frame:Dictionary,row:Array,along:Vector2,width:float,drop:f
 		var rise:=footing_top-bottom
 		if stopped or not is_finite(bottom) or rise<.48 or rise>MAX_SUPPORT:
 			continue
-		support_pts.append([p,bottom-.28,foot_radius])
+		var chamber:=Vector2.ZERO
+		if not abut:
+			# A solid pier can only thicken if the *whole* chamber has ground
+			# and is outside every lower path. Retain a compact pier where a
+			# wider safely aligned footprint cannot physically fit.
+			var full:=Vector2(clampf(width*.094,.76,1.30),clampf(width*.077,.70,1.10))
+			var boxed:=_pier_footprint(p,along,lateral,full,row,index,sampler,cache,ground,wet,footing_top)
+			if is_finite(boxed):
+				chamber=full;bottom=boxed
+		support_pts.append([p,bottom-.28,foot_radius,chamber])
 		if not abut and (width<7.0 or support_pts.size()>=2):
 			break
 	# Preserve whole spans as traversable, and never create a wide
@@ -380,6 +437,19 @@ static func _bearing(frame:Dictionary,row:Array,along:Vector2,width:float,drop:f
 				return {}
 	return {"p":_xz(mid),"top":footing_top,"upstream":along,"side":lateral,"width":width_cap,"seat_len":seat_len,
 		"feet":support_pts,"abut":abut}
+
+
+static func _pier_footprint(p:Vector2,along:Vector2,lateral:Vector2,half:Vector2,row:Array,
+		index:Dictionary,sampler:Callable,cache:Dictionary,ground:Callable,wet:Callable,top:float)->float:
+	var bottom:=INF
+	for x:float in [-1.0,0.0,1.0]:
+		for y:float in [-1.0,0.0,1.0]:
+			var c:=p+lateral*x*(half.x+.09)+along*y*(half.y+.09)
+			if not index.has(_cell(c)) or (wet.is_valid() and bool(wet.call(c))) \
+					or _support_strikes(c,row,index,sampler,cache,.21,top):
+				return INF
+			bottom=minf(bottom,float(ground.call(c)))
+	return bottom if top-bottom>=.48 and top-bottom<=MAX_SUPPORT else INF
 
 
 static func _blockers(origin:Vector2,sections:Dictionary,roads:Dictionary)->Dictionary:
