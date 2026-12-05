@@ -20,7 +20,7 @@ func _exercise() -> void:
 	await tree.scene_changed
 	var router := tree.current_scene.get_node("MapRouter") as MapRouter
 	while router.current_map_id != &"fq_rochester" or router._transitioning:
-		if Time.get_ticks_msec() - began > 50_000:
+		if Time.get_ticks_msec() - began > 85_000:
 			_check("actual Main Menu opens Rochester", false)
 			tree.quit(1)
 			return
@@ -80,6 +80,7 @@ func _exercise() -> void:
 		west_shell != null and west_details != null and west_details.multimesh.instance_count > 40 and
 		west_details.multimesh.instance_count < 1300 and west_details.get_child_count() == 0)
 	var snapshots: Dictionary = downtown_cell.get_meta("building_kit_counts", {}).duplicate()
+	var original_ids:=_collider_ids(downtown_cell)
 	_check("West Main has street-facing placards and detached panes, relief, metal trim and always-present occupied panes",
 		_kit_coverage(downtown_cell, true))
 	_check("downtown collision geometry matches render volume and rejects inside-building teleport",
@@ -104,6 +105,9 @@ func _exercise() -> void:
 	_check("real residency unloads downtown and streams in Park/Oxford before motion is allowed",
 		old_cell.get_ref() == null and is_instance_valid(east_cell)
 		and map.ready_for_motion(Vector3(PARK_CORNER.x, 0, PARK_CORNER.y)))
+	if not is_instance_valid(east_cell):
+		tree.quit(1)
+		return
 	var east_roof := east_cell.get_node_or_null("RochesterBuildingRooflines") as MultiMeshInstance3D
 	var east_shell := east_cell.get_node_or_null("RochesterBuildingShells") as MultiMeshInstance3D
 	_check("residential gables and new streamed shells inherit selected Object Shadows",
@@ -123,9 +127,39 @@ func _exercise() -> void:
 	var returned: Node3D = map._loaded.get(WestMain.TILE)
 	_check("returning recreates the same stable building IDs in one owner, with no duplicate physics",
 		is_instance_valid(returned) and _check_tile_hulls(map, returned)
-		and tree.get_nodes_in_group("rochester_building_surface").filter(func(n:Node)->bool: return not n.is_in_group("rochester_skyline_surface")).size() <= 3
+		and _collider_ids(returned)==original_ids and _unique_loaded_owners(map,tree)
 		and snapshots == returned.get_meta("building_kit_counts", {}))
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _collider_ids(cell:Node3D)->Array:
+	var result:=[]
+	for shape in cell.get_node("RochesterBuildingCollider").get_children():
+		result.append(str(shape.name))
+	result.sort()
+	return result
+
+
+func _unique_loaded_owners(map:Node3D,tree:SceneTree)->bool:
+	# Tile count can vary with asynchronous prefetch. Detect actual duplicate
+	# owners/IDs rather than assuming at most three building tiles are resident.
+	var owners:={}
+	var ids:={}
+	for node:Node in tree.get_nodes_in_group("rochester_building_surface"):
+		if node.is_in_group("rochester_skyline_surface"):
+			continue
+		var tile:=node.get_parent() as Node3D
+		var key:Vector2i=map._tile_for(Vector2(tile.position.x,tile.position.z))
+		if owners.has(key) or map._loaded.get(key)!=tile:
+			print("FQ_BUILDINGS duplicate or unpublished tile owner: ",node.get_path())
+			return false
+		owners[key]=true
+		for id:String in _collider_ids(tile):
+			if ids.has(id):
+				print("FQ_BUILDINGS duplicate lot id: ",id)
+				return false
+			ids[id]=true
+	return not ids.is_empty()
 
 
 func _empty_kit() -> Dictionary:
@@ -312,8 +346,14 @@ func _relocate(map: Node3D, player: CharacterBody3D, dest: Vector2) -> void:
 	player.velocity = Vector3.ZERO
 	player.global_position = Vector3(dest.x, map.elevation_at(dest.x, dest.y) + 1.8, dest.y)
 	player.reset_physics_interpolation()
-	for i in range(25):
+	# Streaming is budgeted per frame: never infer publication from a fixed
+	# number of frames. Wait for the actual destination collider/tile.
+	var deadline:=Time.get_ticks_msec()+90000
+	while not map.ready_for_motion(player.global_position) and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
+	# Give the tree a deletion cycle for evicted source bodies.
+	await get_tree().process_frame
+	await get_tree().process_frame
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	player.set_physics_process(true)

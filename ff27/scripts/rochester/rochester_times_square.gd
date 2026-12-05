@@ -64,6 +64,7 @@ static func build(ground: float) -> Node3D:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.add_to_group("rochester_building_surface")
+	body.add_to_group("rochester_skyline_surface")
 	root.add_child(body)
 	var box := BoxShape3D.new()
 	box.size = BASE + Vector3(0, 1.0, 0)
