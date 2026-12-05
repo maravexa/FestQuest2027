@@ -177,6 +177,16 @@ func _verify_parkway_underpass(data:RefCounted)->void:
 				local_peak=maxf(local_peak,100.0*absf(a.y-b.y)/run)
 	print("FQ_FAWN_HILL road_rows=",local_rows," max_grade_pct=",local_peak)
 	_check(local_rows==2 and local_peak<4.0,"Fawn Hill approach cannot inherit a false four-metre road rise")
+	var has_spencer:=false
+	var has_cliff:=false
+	var has_gorge_road:=false
+	for key:String in ["-4,-7","-3,-7"]:
+		for row:Array in data.roads.get(key,[]):
+			has_spencer=has_spencer or str(row[9])=="437627502"
+			has_cliff=has_cliff or str(row[9]) in ["437627504","437627719"]
+			has_gorge_road=has_gorge_road or str(row[9])=="800004270"
+	_check(has_spencer and has_cliff and not has_gorge_road,
+		"Spencer / Cliff stays connected but no made-up asphalt descends into the gorge")
 
 
 func _f(x:float,y:float,z:float,bank_y:float=0.0) -> Dictionary:

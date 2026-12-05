@@ -183,6 +183,11 @@ def get_roads(base):
     for key,f in sorted(unique.items()):
         a=f["attributes"]
         shield,hwy,fcc=[a.get(i) or "" for i in ("SHIELD","HighwayNumber","FCC")]
+        # NYS class A78 is a planned road with no known construction start,
+        # even if Status=Active. A separate verified built source may
+        # supply it later; do not emit pavement from the plan centerline.
+        if fcc == "A78":
+            continue
         ft,tt=a.get("FromZlev") or 0,a.get("ToZlev") or 0
         width=5.1 if shield=="I" else 3.5 if fcc.startswith("A6") else 4.2
         name=f"{shield}-{hwy}" if shield and hwy else a.get("CompleteStreetName") or "Ramp"

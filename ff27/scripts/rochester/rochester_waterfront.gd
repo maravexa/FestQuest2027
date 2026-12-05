@@ -28,6 +28,11 @@ const GROUND_PASSAGES := {
 	}},
 }
 var _ground_passages := {}
+# City pavement polygon 3342 ends at the Spencer / Cliff turnaround.
+# The existing connected junction already seats the only supported first
+# ~3 m of full road width. Dropping precisely this source continuation
+# keeps the remaining 76 m gorge fall off the mesh, route and earthwork.
+const SPENCER_GORGE_CONTINUATION := Rect2(-809.0,-1639.0,72.6,18.0)
 var water: Array[PackedVector2Array] = []
 # Generalized blueprints laid along the official river/lake outlines (metres).
 # West-pier bends align with the charted edge; pier/terminal art is illustrative.
@@ -87,10 +92,13 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 			if Vector2(row[0],row[1]).distance_squared_to(expected)<0.0004:
 				var hits:Dictionary=matched_ground_passages.get_or_add(row[7],{})
 				hits[str(row[9])]=true
+		var incoming:Array=data.roads[key]
+		if key in ["-4,-7","-3,-7"]:
+			incoming=incoming.filter(_is_drivable_waterfront_row)
 		if not roads.has(key):
-			roads[key] = data.roads[key]
+			roads[key] = incoming
 		else:
-			roads[key].append_array(data.roads[key])
+			roads[key].append_array(incoming)
 	heights=new_heights
 	_road_heights=road_heights
 	_ground_passages.clear()
@@ -101,6 +109,13 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 	spot=PORT
 	complete=true
 	return true
+
+
+static func _is_drivable_waterfront_row(row:Array)->bool:
+	if row.size()<10 or row[7]!="Spencer Street" or str(row[9])!="800004270":
+		return true
+	return not (SPENCER_GORGE_CONTINUATION.has_point(Vector2(row[0],row[1]))
+		and SPENCER_GORGE_CONTINUATION.has_point(Vector2(row[2],row[3])))
 
 
 ## Return only the vertical input; preserve the original GIS value for
