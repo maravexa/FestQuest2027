@@ -89,6 +89,7 @@ func _run() -> void:
 		_check(not swatch.get_popup().visible and swatch.has_focus(), "color Cancel restores swatch")
 		_check(str(creator._working.get("hair_color_hex", "")) == original_hex, "dismissing the custom picker preserves exact preset identity")
 	await _exercise_palette(creator)
+	await _exercise_expanded_colors(creator)
 	await _open_identity(creator)
 	if await _focus_by_tab(creator._actions_open):
 		await _pad(JOY_BUTTON_A)
@@ -249,7 +250,8 @@ func _exercise_palette(creator: CharacterCreator) -> void:
 	var initial_focus := start if original_hex.is_empty() else 0
 	if not _check(palette.visible and palette._tiles[initial_focus].has_focus(), "palette opens on equipped preset or first choice for a custom color"):
 		return
-	var key := KEY_LEFT if initial_focus % palette._grid.columns > 0 else KEY_RIGHT
+	var tile_position := palette._tiles[initial_focus].get_index()
+	var key := KEY_LEFT if tile_position % palette._grid.columns > 0 or tile_position == palette._grid.get_child_count() - 1 else KEY_RIGHT
 	await _key(key)
 	var target := palette._tiles.find(get_viewport().gui_get_focus_owner())
 	_check(target >= 0 and target != initial_focus, "keyboard moves focus within the palette")
@@ -277,6 +279,46 @@ func _exercise_palette(creator: CharacterCreator) -> void:
 		await _click(palette._tiles[initial_focus])
 		_check(not palette.visible and opener.has_focus() and int(creator._working.hair_color) == initial_focus,
 			"mouse selects a preset and restores the opener")
+
+
+func _exercise_expanded_colors(creator: CharacterCreator) -> void:
+	var hair := creator._color_refs["hair_color"].opener as Button
+	var palette := creator._palette
+	var start := int(creator._working.hair_color)
+	_check(not CosmeticsCatalog.HAIR_COLORS[start].get("dyed", false), "fresh avatars default to natural hair, not rainbow dyes")
+	_check(CosmeticsCatalog.normalize({"hair_color": 6, "skin": 5}).hair_color == 6
+		and CosmeticsCatalog.HAIR_COLORS[6].name == "Teal"
+		and CosmeticsCatalog.SKIN_TONES[5].color == Color(0.28, 0.21, 0.17), "legacy save indices and tints are stable")
+	if await _focus_by_tab(hair):
+		await _pad(JOY_BUTTON_A)
+		_check(palette._grid.get_child_count() == 18 and palette._dye_grid.get_child_count() == 14, "palette separates 18 natural and 14 dyed swatches")
+		var last_natural := palette._grid.get_child(palette._grid.get_child_count() - 1) as Button
+		last_natural.grab_focus()
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+		var focused := get_viewport().gui_get_focus_owner() as Button
+		if _check(focused != null and focused.get_parent() == palette._dye_grid, "D-pad moves from natural hair into Rainbow Dyes"):
+			var target := palette._tiles.find(focused)
+			await _pad(JOY_BUTTON_A)
+			_check(int(creator._working.hair_color) == target and hair.has_focus(), "rainbow dye records original catalog index and restores focus")
+			_check(CosmeticsCatalog.effective_hair_color(creator._working) == CosmeticsCatalog.HAIR_COLORS[target].color, "rainbow dye resolves to the player avatar tint")
+			await _pad(JOY_BUTTON_A)
+			_check(palette._tiles[target].has_focus() and palette._tiles[target].button_pressed,
+				"reopening scrolls back to the selected rainbow dye")
+			await _capture("rainbow-hair")
+		if palette.visible:
+			await _pad(JOY_BUTTON_B)
+	var skin := creator._color_refs["skin"].opener as Button
+	if await _focus_by_tab(skin):
+		await _key(KEY_ENTER)
+		_check(palette._grid.get_child_count() == 24 and not palette._dye_grid.visible, "skin picker shows 24 skin tones, no hair grouping")
+		var target := 23
+		palette._tiles[target].grab_focus()
+		await _frames(4)
+		await _capture("skin-tones")
+		await _key(KEY_ENTER)
+		_check(int(creator._working.skin) == target and skin.has_focus()
+			and CosmeticsCatalog.effective_skin_color(creator._working) == CosmeticsCatalog.SKIN_TONES[target].color,
+			"keyboard selects a deep skin tint and preserves the canonical index")
 
 
 func _open_identity(creator: CharacterCreator) -> void:
@@ -373,11 +415,15 @@ func _exercise_pack(creator: CharacterCreator) -> void:
 	var a := "user://mods/creator_contract_a/"
 	var b := "user://mods/creator_contract_b/"
 	creator._working_name = "Creator Contract"
+	creator._select_preset(31, "hair_color")
+	creator._select_preset(23, "skin")
 	creator._tattoo_design = TattooDesign.new()
 	creator._tattoo_design.add_stroke(&"pen", PackedVector2Array([Vector2(0.3, 0.4)]), 0.02, Color.FIREBRICK)
 	creator._save_mod_character_to("creator_contract_a", a)
 	var saved: Variant = creator._read_character_list(a.path_join("characters.json"))
 	if _check(saved is Array and saved.size() == 1, "named pack contains one character"):
+		var saved_colors := CosmeticsCatalog.normalize(saved[0].cosmetics)
+		_check(saved_colors.hair_color == 31 and saved_colors.skin == 23, "expanded palettes survive character pack save and reload")
 		var tattoo := TattooDesign.from_json(saved[0].cosmetics.get("tattoo"))
 		_check(tattoo != null and tattoo.strokes.size() == 1, "tattoo survives serialized preset")
 		_check(creator._working_def != null and creator._working_def.mod_id == "creator_contract_a", "save reselects owning pack")

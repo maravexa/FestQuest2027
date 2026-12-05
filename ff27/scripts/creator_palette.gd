@@ -10,6 +10,10 @@ var inspector: Control
 var _panel := PanelContainer.new()
 var _title: Label
 var _grid := GridContainer.new()
+var _dye_grid := GridContainer.new()
+var _natural_heading: Label
+var _dye_heading: Label
+var _scroll: ScrollContainer
 var _tiles: Array[Button] = []
 
 
@@ -35,28 +39,50 @@ func _ready() -> void:
 	var close := MenuActionButton.make("Close", hide, {"context": OPTION.CONTEXT, "compact": true, "min_width": 90})
 	close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	header.add_child(close)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	column.add_child(scroll)
-	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_grid.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_grid.add_theme_constant_override("h_separation", 8)
-	_grid.add_theme_constant_override("v_separation", 8)
-	scroll.add_child(_grid)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	column.add_child(_scroll)
+	var groups := VBoxContainer.new()
+	groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	groups.add_theme_constant_override("separation", 10)
+	_scroll.add_child(groups)
+	_natural_heading = _add_group(groups, "Natural", _grid)
+	_dye_heading = _add_group(groups, "Rainbow Dyes", _dye_grid)
 	inspector.item_rect_changed.connect(_layout)
 	OVERLAYS.own(self, true, inspector)
 
 
-func open(title: String, palette: Array[Dictionary], selected: int, opener: Button, apply_choice: Callable) -> void:
+func _add_group(groups: VBoxContainer, title: String, grid: GridContainer) -> Label:
+	var heading := UITextStandard.make_label(UITextStandard.Role.BODY, title,
+		{"context": OPTION.CONTEXT, "color": HIERARCHY.heading_color(OPTION.ACCENT)})
+	groups.add_child(heading)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	groups.add_child(grid)
+	return heading
+
+
+func open(title: String, palette: Array[Dictionary], selected: int, opener: Button, apply_choice: Callable,
+		order: Array[int] = [], grouped: bool = false) -> void:
 	_apply_choice = apply_choice
 	for tile in _tiles:
-		_grid.remove_child(tile)
+		tile.get_parent().remove_child(tile)
 		tile.queue_free()
 	_tiles.clear()
 	_title.text = title
-	for index in palette.size():
+	_tiles.resize(palette.size())
+	# Other picker users (garments and brows) retain a single grid.
+	var indices := order.duplicate()
+	if indices.is_empty():
+		for index in palette.size():
+			indices.append(index)
+	_natural_heading.visible = grouped
+	_dye_heading.visible = grouped
+	_dye_grid.visible = grouped
+	for index in indices:
 		var entry := palette[index]
 		var tile := Button.new()
 		tile.custom_minimum_size = Vector2(100, UITouch.button_height(102))
@@ -80,6 +106,8 @@ func open(title: String, palette: Array[Dictionary], selected: int, opener: Butt
 		var label := UITextStandard.make_label(UITextStandard.Role.BODY,
 			("✓  " if index == selected else "") + str(entry.name),
 			{"context": OPTION.CONTEXT, "base_size": 17, "color": HIERARCHY.VALUE})
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tile.tooltip_text = str(entry.name)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(label)
 		var active_style := HIERARCHY.group_style(OPTION.ACCENT)
@@ -91,12 +119,21 @@ func open(title: String, palette: Array[Dictionary], selected: int, opener: Butt
 		ring.set_border_width_all(3)
 		tile.add_theme_stylebox_override("focus", ring)
 		tile.pressed.connect(_choose.bind(index))
-		_grid.add_child(tile)
-		_tiles.append(tile)
+		var grid := _dye_grid if grouped and entry.get("dyed", false) else _grid
+		grid.add_child(tile)
+		_tiles[index] = tile
 	opener.grab_focus()
 	show()
 	_layout()
-	_tiles[maxi(selected, 0)].grab_focus()
+	var focused := _tiles[maxi(selected, 0)]
+	_scroll.scroll_vertical = 0
+	focused.grab_focus()
+	_reveal_focus.call_deferred(focused)
+
+
+func _reveal_focus(focused: Button) -> void:
+	if visible and is_instance_valid(focused) and focused.has_focus():
+		_scroll.ensure_control_visible(focused)
 
 
 func _layout() -> void:
@@ -104,6 +141,7 @@ func _layout() -> void:
 		return
 	var area := inspector.get_global_rect()
 	_grid.columns = clampi(int((area.size.x - 50) / 140), 1, 4)
+	_dye_grid.columns = _grid.columns
 	_panel.position = area.position
 	_panel.size = area.size
 

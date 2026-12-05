@@ -1853,7 +1853,8 @@ func _add_color_axis(parent: Container, label: String, axis: String, title: Stri
 func _open_palette(axis: String) -> void:
 	var refs := _color_refs[axis] as Dictionary
 	var selected := int(_working.get(axis, 0)) if str(_working.get(axis + "_hex", "")).is_empty() else -1
-	_palette.open(refs.title, _palette_for(axis), selected, refs.opener, _select_preset.bind(axis))
+	_palette.open(refs.title, _palette_for(axis), selected, refs.opener, _select_preset.bind(axis),
+		_preset_order(axis), axis == "hair_color")
 
 
 func _add_appearance_row(parent: VBoxContainer, title: String, style_axis: StringName, color_axis: String) -> Dictionary:
@@ -1927,7 +1928,11 @@ func _load_working_from_entry(entry: Dictionary) -> void:
 		if PlayerCharacter.has_cosmetics_override(id):
 			return
 		_working["skin"] = randi() % CosmeticsCatalog.SKIN_TONES.size()
-		_working["hair_color"] = randi() % CosmeticsCatalog.HAIR_COLORS.size()
+		var natural_hair := _preset_order("hair_color")
+		var first_dye := 0
+		while first_dye < natural_hair.size() and not CosmeticsCatalog.HAIR_COLORS[natural_hair[first_dye]].get("dyed", false):
+			first_dye += 1
+		_working["hair_color"] = natural_hair[randi_range(0, first_dye - 1)]
 		_working["eye_color"] = randi() % CosmeticsCatalog.EYE_COLORS.size()
 		_working.erase("skin_hex")
 		_working.erase("hair_color_hex")
@@ -2223,7 +2228,9 @@ func _on_color_cycle(axis: String, dir: int) -> void:
 	var palette: Array[Dictionary] = _palette_for(axis)
 	if palette.is_empty():
 		return
-	_select_preset(wrapi(int(_working.get(axis, 0)) + dir, 0, palette.size()), axis)
+	var order := _preset_order(axis)
+	var current := order.find(int(_working.get(axis, 0)))
+	_select_preset(order[wrapi(current + dir, 0, order.size())], axis)
 
 
 func _select_preset(index: int, axis: String) -> void:
@@ -2341,13 +2348,30 @@ func _select_preview_clip(full_clip: String) -> void:
 			return
 
 
+## Display order is separate from stored indices. Arrows and the swatch picker use the same order.
+func _preset_order(axis: String) -> Array[int]:
+	var entries := _palette_for(axis)
+	var order: Array[int] = []
+	for index in entries.size():
+		order.append(index)
+	if axis == "hair_color":
+		order.sort_custom(func(a: int, b: int) -> bool:
+			var a_dyed: bool = entries[a].get("dyed", false)
+			var b_dyed: bool = entries[b].get("dyed", false)
+			return a < b if a_dyed == b_dyed else not a_dyed)
+	elif axis == "skin":
+		order.sort_custom(func(a: int, b: int) -> bool:
+			return b != 0 and (a == 0 or entries[a].color.get_luminance() > entries[b].color.get_luminance()))
+	return order
+
+
 ## The palette array for a colour axis, or [] for an unknown axis.
 func _palette_for(axis: String) -> Array[Dictionary]:
 	match axis:
 		"hair_color":
 			return CosmeticsCatalog.HAIR_COLORS
 		"brow_color":
-			return CosmeticsCatalog.HAIR_COLORS  # brows reuse the natural hair-colour range, own index
+			return CosmeticsCatalog.HAIR_COLORS.slice(0, CosmeticsCatalog.BROW_PALETTE_SIZE)
 		"eye_color":
 			return CosmeticsCatalog.EYE_COLORS
 		"lip_color":

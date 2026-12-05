@@ -242,13 +242,39 @@ const HAIR_COLORS: Array[Dictionary] = [
 	{"name": "Auburn",  "color": Color(0.55, 0.22, 0.14)},
 	{"name": "Blonde",  "color": Color(0.86, 0.72, 0.42)},
 	{"name": "Silver",  "color": Color(0.78, 0.80, 0.85)},
-	{"name": "Teal",    "color": Color(0.20, 0.60, 0.62)},
-	{"name": "Violet",  "color": Color(0.52, 0.32, 0.66)},
+	{"name": "Teal",    "color": Color(0.20, 0.60, 0.62), "dyed": true},
+	{"name": "Violet",  "color": Color(0.52, 0.32, 0.66), "dyed": true},
+	# Append-only: saves and mods store the numeric preset index.
+	{"name": "Soft Black", "color": Color("#353038")},
+	{"name": "Espresso", "color": Color("#4B3631")},
+	{"name": "Dark Chocolate", "color": Color("#65483E")},
+	{"name": "Chestnut", "color": Color("#8D5740")},
+	{"name": "Ash Brown", "color": Color("#867465")},
+	{"name": "Golden Brown", "color": Color("#A87247")},
+	{"name": "Copper", "color": Color("#C56D3D")},
+	{"name": "Strawberry Blonde", "color": Color("#DAA275")},
+	{"name": "Honey Blonde", "color": Color("#E4B96B")},
+	{"name": "Ash Blonde", "color": Color("#C7B89D")},
+	{"name": "Platinum", "color": Color("#F5EBDC")},
+	{"name": "Steel Gray", "color": Color("#9897A3")},
+	{"name": "Cherry Red", "color": Color("#EA263A"), "dyed": true},
+	{"name": "Tangerine", "color": Color("#FF7932"), "dyed": true},
+	{"name": "Sunflower", "color": Color("#FFD637"), "dyed": true},
+	{"name": "Lime", "color": Color("#A6DE31"), "dyed": true},
+	{"name": "Emerald", "color": Color("#27BC70"), "dyed": true},
+	{"name": "Mint", "color": Color("#8FF3CA"), "dyed": true},
+	{"name": "Ice Blue", "color": Color("#8BDEFA"), "dyed": true},
+	{"name": "Electric Blue", "color": Color("#416BFF"), "dyed": true},
+	{"name": "Lavender", "color": Color("#BE9DEF"), "dyed": true},
+	{"name": "Magenta", "color": Color("#E439BF"), "dyed": true},
+	{"name": "Bubblegum", "color": Color("#FA87C1"), "dyed": true},
+	{"name": "Rose Pink", "color": Color("#F97B99"), "dyed": true},
 ]
 
 ## Default eyebrow-colour index into HAIR_COLORS (1 = Black) — brows read dark by default, independent of
 ## the hairstyle's colour. (Index 0 "Natural" = white tint, undesirable for the textureless brow material.)
 const BROW_COLOR_DEFAULT: int = 1
+const BROW_PALETTE_SIZE: int = 8  # Keep the original independent brow choices.
 
 ## Eye-colour palette (index 0 = Natural = unchanged).
 const EYE_COLORS: Array[Dictionary] = [
@@ -275,12 +301,31 @@ const LIPSTICK_COLORS: Array[Dictionary] = [
 
 ## Skin-tone palette (index 0 = Natural = unchanged; the rest shade darker via multiply).
 const SKIN_TONES: Array[Dictionary] = [
-	{"name": "White", "color": Color.WHITE},
+	{"name": "Base Skin", "color": Color.WHITE},
 	{"name": "Tan",     "color": Color(0.82, 0.66, 0.52)},
 	{"name": "Olive",   "color": Color(0.70, 0.56, 0.42)},
 	{"name": "Brown",   "color": Color(0.54, 0.40, 0.30)},
 	{"name": "Deep",    "color": Color(0.40, 0.29, 0.22)},
 	{"name": "Ebony",   "color": Color(0.28, 0.21, 0.17)},
+	# Append-only: the original six saved tints stay at their original indices.
+	{"name": "Fair Cool", "color": Color("#F2D9D1")},
+	{"name": "Fair Neutral", "color": Color("#F5E1D0")},
+	{"name": "Fair Warm", "color": Color("#F7DDBE")},
+	{"name": "Light Cool", "color": Color("#E6C1B9")},
+	{"name": "Light Neutral", "color": Color("#E9C8AB")},
+	{"name": "Light Golden", "color": Color("#E5BF94")},
+	{"name": "Light Olive", "color": Color("#D2BD99")},
+	{"name": "Medium Rosy", "color": Color("#C69989")},
+	{"name": "Medium Neutral", "color": Color("#C9A084")},
+	{"name": "Medium Golden", "color": Color("#C79D73")},
+	{"name": "Medium Olive", "color": Color("#B5A077")},
+	{"name": "Medium-Deep Warm", "color": Color("#A87958")},
+	{"name": "Medium-Deep Olive", "color": Color("#978364")},
+	{"name": "Deep Red-Brown", "color": Color("#855B53")},
+	{"name": "Deep Golden", "color": Color("#8F6549")},
+	{"name": "Deep Neutral", "color": Color("#735B50")},
+	{"name": "Rich Cool", "color": Color("#5E4848")},
+	{"name": "Rich Warm", "color": Color("#634737")},
 ]
 
 ## Body-shape axes — each a float in [0, 1] stored under its `key`, BODY_NEUTRAL (0.5) = neutral / base body
@@ -394,7 +439,7 @@ static func normalize(cosm: Dictionary) -> Dictionary:
 		"hair_color_hex": _valid_hex(cosm.get("hair_color_hex", "")),
 		"brows": _valid_id(BROWS, cosm.get("brows", &"default"), &"default"),
 		# Eyebrow colour: own index into HAIR_COLORS (+ hex override), decoupled from hair_color.
-		"brow_color": clampi(int(cosm.get("brow_color", BROW_COLOR_DEFAULT)), 0, HAIR_COLORS.size() - 1),
+		"brow_color": clampi(int(cosm.get("brow_color", BROW_COLOR_DEFAULT)), 0, BROW_PALETTE_SIZE - 1),
 		"brow_color_hex": _valid_hex(cosm.get("brow_color_hex", "")),
 		"eye_color": clampi(int(cosm.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
 		"eye_color_hex": _valid_hex(cosm.get("eye_color_hex", "")),
