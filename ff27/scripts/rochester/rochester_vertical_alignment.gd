@@ -42,6 +42,8 @@ var _city: Array = []
 var _city_ties := Vector2.ZERO
 var corridor := CorridorPilot.new()
 var repairs := DeckRepairs.new()
+const CompanionRecords = preload("res://ff27/data/rochester/rochester_companion_carriageways.gd")
+var companions := DeckRepairs.new()
 var ordinary := OrdinaryAlignment.new()
 var monroe_cut := preload("res://ff27/scripts/rochester/rochester_monroe_cut.gd").new()
 var network_fit := preload("res://ff27/scripts/rochester/rochester_network_alignment.gd").new()
@@ -59,6 +61,11 @@ func _prepare_existing(roads: Dictionary, imported: Callable) -> void:
 	_prepare_city(roads,imported)
 	corridor.prepare(imported)
 	repairs.prepare(roads,imported)
+	var companion_tiles := {}
+	for tile: String in CompanionRecords.TILES:
+		if roads.has(tile):
+			companion_tiles[tile] = roads[tile]
+	companions.prepare(companion_tiles,imported,CompanionRecords.PATHS)
 	# Fail closed on a rebuilt/mismatched pack: the chosen ramp seams must
 	# still be exact same-tag connections. Never substitute a nearby crossing.
 	var needed := [[NORTH_JOIN,NORTH_RAMP],[SOUTH_JOIN,SOUTH_RAMP],[WEST_JOIN,WINTON]]
@@ -118,6 +125,8 @@ func pilot_manifest() -> Dictionary:
 
 
 func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:float=INF) -> bool:
+	if companions.matches_segment(a,b,route,ga,gb):
+		return true
 	if inventory_decks.matches_segment(a,b,route,ga,gb) or corridor.matches_segment(a,b,route,ga,gb) or repairs.matches_segment(a,b,route,ga,gb):
 		return true
 	if route==CITY_MAIN:
@@ -129,6 +138,11 @@ func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:floa
 
 
 func height(p: Vector2, route: String, original: float, level:float=0.0) -> float:
+	# The creek BIN's old eastbound fit inferred a hump. Actual station
+	# returns on both carriageways supersede it, never the road below.
+	var companion:float=companions.height_at(p,route,level)
+	if is_finite(companion):
+		return companion
 	var surface:=inventory_decks.height_at(p,route,level)
 	if is_finite(surface):
 		# Heights are packed as integer mm. A pinned tie representing exactly
