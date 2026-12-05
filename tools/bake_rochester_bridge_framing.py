@@ -27,6 +27,20 @@ CARD = {"NB":(0,-1),"SB":(0,1),"WB":(-1,0),"EB":(1,0),
         "NORTHBOUND":(0,-1),"SOUTHBOUND":(0,1),"WESTBOUND":(-1,0),"EASTBOUND":(1,0)}
 EXCLUDE = re.compile(r"\b(?:CSX|RGRTA|RIT|RAILROAD|SUBWAY|RAILWAY|RAIL|PLAZA|PEDESTRIAN|PED|BIKE|WALKWAY|TRAIL|TUNNEL|LOAD DOCK)\b")
 ROUTE = re.compile(r"\b(I|NY|US|S|SH|P|U|STATE ROUTE|INTERSTATE)\s*[- ]?\s*(\d{1,3}[A-Z]?|9\d\d[A-Z])\b")
+# Hand-checked NYS Streets IDs at the official BIN points (same carried
+# centerline/tier). The frozen game uses route shields instead of actual
+# street names here. Never guess from the nearest *crossed* road. Bind the
+# seed to an exact source ID; continuation still follows exact grade ports.
+CITY_CARRIER_SEEDS = {
+    "1026060":{"437627840","437627846"}, # Tryon Park over 590
+    "1050119":{"442396153","442396200"}, # Inner Loop EB over State
+    "1052191":{"437621004","437621029"}, # NY104 WB over Carter
+    "1052221":{"448344452","448372311"}, # NY104 WB over Culver
+    "1064009":{"437659149","437659164"}, # Inner Loop EB over Plymouth
+    "1095610":{"510092431","510092444"}, # Latta / SH-941A, not the lake parkway
+    "4318000":{"437642060","511163638"}, # Hawthorn Drive over Red Creek
+    "4443110":{"437626203","437626126"}, # Lee Road / C-154 over Erie Canal
+}
 CENTER = (287550,4781100)
 
 
@@ -54,7 +68,7 @@ def words(label):
 
 def signatures(label):
     s=label.upper().strip()
-    if EXCLUDE.search(s): return (),()
+    if EXCLUDE.search(s) or re.search(r"\b(?:RR|R R|WATER LINE|ABANDONED)\b|ROCH\W+&\s*SOUTHERN",s): return (),()
     direction=next((value for name,value in CARD.items() if re.search(r"\b"+name+r"\b",s)),())
     # Complex ramp inventory label points can land at unnamed merge geometry.
     # They can be modeled from the runtime grade/crossing gate instead.
@@ -135,7 +149,9 @@ def align(rows,source):
         for i in range(gx-1,gx+2):
             for j in range(gz-1,gz+2):
                 for r,rs in grid[i,j]:
-                    if not any(s in rs for s in tags):continue
+                    if bin_ in CITY_CARRIER_SEEDS:
+                        if str(r[9]) not in CITY_CARRIER_SEEDS[bin_]:continue
+                    elif not any(s in rs for s in tags):continue
                     distance,t=closest(point,r)
                     if distance>min(27.0,max(14.0,span*.29)):continue
                     if heading and r[8] in ("FT","TF"):
@@ -218,7 +234,7 @@ def main():
     raw.sort(key=lambda f:f[0][0])
     digest=hashlib.sha256(json.dumps(raw,separators=(",",":")).encode()).hexdigest()
     rows=[]
-    for path in [DATA/"rochester.gis.gz",DATA/"rochester-waterfront.gis.gz"]:
+    for path in [DATA/"rochester.gis.gz",DATA/"rochester-waterfront.gis.gz",DATA/"rochester-municipal-roads.json.gz"]:
         with gzip.open(path,"rt") as source:
             rows.extend(r for group in json.load(source)["roads"].values() for r in group)
     spans,meta,summary=align(rows,data)

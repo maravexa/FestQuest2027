@@ -151,7 +151,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
 				not _protected_route(route),route=="I-490" or fitted or ordinary,
 				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b),monroe,
-				alignment.repairs.surveyed_ground_bands(row) if alignment!=null else []]
+				(alignment.repairs.surveyed_ground_bands(row)+alignment.inventory_decks.approach_bands(row)) if alignment!=null else []]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -276,7 +276,7 @@ func sample(p: Vector2) -> float:
 			deck=float(_deck_height.call(closest,level,hint[3]))
 			var rise:=deck-float(_elevation.call(closest.x,closest.y))
 			if ground_seat:
-				fit_delta=rise # surveyed class-2 support; never fill class-17 bridge returns
+				fit_delta=rise # either surveyed ground or a non-deck BIN approach
 			elif rise>0.60:
 				continue
 		var extent := 1.0-smoothstep(width+SHOULDER_FULL,width+SHOULDER_FEATHER,distance)

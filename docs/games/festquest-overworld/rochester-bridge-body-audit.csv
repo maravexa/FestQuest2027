@@ -1,0 +1,398 @@
+bin,in_city,carried,crossed,disposition,grade_before_pct_4m,grade_after_pct_4m,grade_after_pct_1m,median_abs_evidence_error_m,split_steps
+1014810,no,NY18 ,SMITH CREEK     ,bound road: fitted,3.79,1.64,1.65,,0
+1014820,yes,NY104 ,KODAK PARK RR   ,bound road: coupled road/deck survey,25.51,2.04,2.52,0.023,0
+1014830,yes,NY104 ,GENESEE RIVER   ,separate bespoke model,,,,,
+1014841,no,590 47 43013026,940C 940C43035007,eligible carrier not securely matched,,,,,
+1014842,no,NY590 ,940C 940C43035007,bound road: existing authored alignment,1.32,1.32,1.38,0.005,0
+1014850,no,CULVER RD,IROND. BAY OUTLET,special structural family / nonbridge: separate audit,,,,,
+1021589,no,NY31 ,390 390 43011005,bound road: fitted,30.13,1.91,1.93,0.009,0
+1021640,yes,NY31 - MONROE AVE,490I490I43022049,bound road: existing authored alignment,1.22,1.22,1.27,0.011,0
+1021650,no,NY31 ,ALLEN CREEK     ,bound road: fitted,1.2,0.5,0.54,,0
+1021661,no,I590 , 31 31 43033019 ,bound road: coupled road/deck survey,20.57,3.62,4.61,0.011,0
+1021662,no,I590 - Rochester Outer Loop,31 31 43033019,bound road: fitted,16.72,0.98,1.0,0.016,0
+1022111,no,I490 , 31F 31F43011007,separate bespoke model,,,,,
+1022112,no,I490 - Eastern Expressway, 31F 31F43011007,separate bespoke model,,,,,
+1023021,no,I490 - I490,33  33 43031117,bound road: coupled road/deck survey,45.36,0.42,0.51,0.017,0
+1023022,no,I490 - Western Expressway,33  33 43031117,bound road: coupled road/deck survey,21.15,0.33,0.46,0.018,0
+1023030,no,NY33 ,390I390I43037016,bound road: coupled road/deck survey,12.12,2.26,3.15,0.013,0
+1023099,no,NY33A ,LITTLE BLACK CRK,special structural family / nonbridge: separate audit,,,,,
+1023101,no,I390 - Rochester Outer Loop,33A 33A43021152,bound road: coupled road/deck survey,29.4,5.14,5.9,0.035,0
+1023102,no,I390 - I390, 33A 33A43021152,bound road: coupled road/deck survey,18.71,3.03,3.03,0.015,0
+1025811,no,I490 ,390I390I43011000,bound road: existing authored alignment,1.91,1.91,1.98,1.61,0
+1025812,no,I490 - Western Expressway,390I390I43037020,bound road: existing authored alignment,1.51,1.51,1.61,1.348,0
+1025820,no,I490 - Western Expressway,390I390I43037019,bound road: fitted,22.29,2.08,2.46,0.094,0
+1025841,no,I390 - Rochester Outer Loop,ROCH & SOUTHERN RR,bound road: coupled road/deck survey,30.64,4.41,6.86,0.018,0
+1025842,no,I390 - I390,ROCH & SOUTHERN RR,bound road: coupled road/deck survey,33.14,0.76,0.94,0.027,0
+1025851,no,I390 - Rochester Outer Loop,BUELL ROAD,bound road: fitted,23.18,1.6,1.72,0.026,0
+1025852,no,I390 - I390,Buell Road,bound road: coupled road/deck survey,22.82,1.98,3.26,0.037,0
+1025869,no,NY204 - NY204,390I390I43037000,bound road: fitted,20.98,0.57,0.61,0.046,0
+1025930,no,I590 - Rochester Outer Loop,ALLENS CREEK    ,special structural family / nonbridge: separate audit,,,,,
+1025940,no,EDGEWOOD AVE,590I590I43011021,eligible carrier not securely matched,,,,,
+1025951,no,I590 ,ALLENS CK RD,bound road: coupled road/deck survey,32.68,1.44,1.61,0.006,0
+1025952,no,I590 - Rochester Outer Loop,ALLENS CK RD,bound road: coupled road/deck survey,31.15,1.08,1.09,0.01,0
+1025960,no,I590 - Rochester Outer Loop,ALLENS CREEK    ,special structural family / nonbridge: separate audit,,,,,
+1025970,no,ELMWOOD AVE,590I590I43011037,eligible carrier not securely matched,,,,,
+1025980,yes,HIGHLAND AVE,590I590I43012000,bound road: coupled road/deck survey,11.59,3.28,3.9,0.072,0
+1026041,no,590 590 43011005,941V286A43011002,eligible carrier not securely matched,,,,,
+1026042,no,NY590 ,941V286A43011002,bound road: fitted,22.61,0.75,0.75,0.018,0
+1026059,no,NY590 ,286 286 43011001,bound road: fitted,22.52,0.11,0.14,0.024,0
+1026060,yes,TRYON PK,590 590 43012006,bound road: coupled road/deck survey,21.39,1.45,2.08,0.007,0
+1026070,no,WINTON RD N,590 590 43013004,eligible carrier not securely matched,,,,,
+1026089,no,NY590 - NY590,404 941B43011007,bound road: fitted,19.93,1.33,1.38,0.013,0
+1029000,no,NY65 - CLOVER ST,ALLEN CREEK,bound road: fitted,5.15,1.08,1.08,0.009,0
+1035220,no,NY96 ,ALLEN CREEK     ,special structural family / nonbridge: separate audit,,,,,
+1035970,no,NY390 - NY390,947A947A43021197,bound road: coupled road/deck survey,14.67,1.57,1.89,0.006,0
+1035989,no,947A - Lake Ontario St Pkwy,ROUND POND CREEK,special structural family / nonbridge: separate audit,,,,,
+1035999,no,947A - Lake Ontario St Pkwy,DEWEY AVE,bound road: fitted,16.47,0.12,0.15,0.013,0
+1036010,no,GREENLEAF RD,947A947A43011218,eligible carrier not securely matched,,,,,
+1036469,yes,NY104 ,940K 940K43011036,bound road: fitted,22.18,1.2,1.24,0.027,0
+1036470,no,NY104 - KEELER ST EXPY,590  47 43013022,bound road: fitted,26.6,2.32,3.03,0.092,0
+1040261,no,I490 - I490,204 204 43011000,bound road: fitted,20.98,1.66,1.7,0.008,0
+1040262,no,I490 - Western Expressway,204 204 43011000,bound road: existing authored alignment,0.05,0.07,0.15,2.07,0
+1040270,no,NY204 to I490 WB,LITTLE BLACK CRK,special structural family / nonbridge: separate audit,,,,,
+1040280,no,NY204 - NY204,LITTLE BLACK CRK,special structural family / nonbridge: separate audit,,,,,
+1040291,no,204 204 43011006,PIXLEY ROAD     ,eligible carrier not securely matched,,,,,
+1040292,no,NY204 - NY204,PIXLEY ROAD,bound road: coupled road/deck survey,28.76,4.07,6.77,0.015,0
+1042760,no,941V - Blossom Rd,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+1043430,no,PAUL RD,LITTLE BLACK CREEK,eligible carrier not securely matched,,,,,
+1043450,no,NY153 ,490I490I43023038,bound road: fitted,25.15,1.28,1.28,0.014,0
+1044511,no,286 286 43011007,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+1044512,no,NY286 ,IRONDEQUOIT CREEK,bound road: fitted,13.32,0.63,0.67,0.004,0
+1044521,no,286 286 43011014,OLD MILL RUN    ,eligible carrier not securely matched,,,,,
+1044522,no,NY286 ,OLD MILL RUN    ,bound road: fitted,16.16,2.29,2.34,0.003,0
+1048519,no,PENFIELD RD,490I490I43023006,eligible carrier not securely matched,,,,,
+1048530,no,PENFIELD RD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+1048631,no,I490 - I490,LITTLE BLACK CRK,special structural family / nonbridge: separate audit,,,,,
+1048632,no,I490 - Western Expressway,LITTLE BLACK CRK,special structural family / nonbridge: separate audit,,,,,
+1048641,no,I490 - I490,CSX TRANS/AMTRAK,bound road: coupled road/deck survey,32.63,4.71,7.32,0.013,0
+1048642,no,I490 - Western Expressway,CSX TRANS/AMTRAK,bound road: coupled road/deck survey,26.15,4.53,7.39,0.018,0
+1048650,no,I490 EB to NY531,490I490I43021159,nonroad / ambiguous ramp: not bound,,,,,
+1048660,no,NY531 to I490 EB,490I490I43021160,nonroad / ambiguous ramp: not bound,,,,,
+1048670,no,WEGMAN RD,490I490I43021162,eligible carrier not securely matched,,,,,
+1048680,no,940L - Howard Rd,490I490I43021172,eligible carrier not securely matched,,,,,
+1048727,yes,I490 ,940IK940K43011004,bound road: fitted,21.84,0.23,0.27,0.006,0
+1048728,yes,Ramp A to 940K,940K940K43011004,nonroad / ambiguous ramp: not bound,,,,,
+1048729,yes,I490 - Western Expressway,940K940K43011004,bound road: fitted,24.92,0.0,0.0,0.023,0
+1048760,yes,ALEXANDER ST,490I490I43022040,bound road: fitted,18.11,0.28,0.3,0.061,0
+1048770,yes,AVERILL AVE,490I490I43022041,bound road: fitted,15.69,0.17,0.21,0.108,0
+1048780,yes,MEIGS ST,490I490I43022043,bound road: coupled road/deck survey,8.79,3.15,4.55,0.101,0
+1048790,yes,GOODMAN ST S,490I490I43022045,bound road: fitted,18.82,0.46,0.5,0.173,0
+1048800,yes,CULVER RD,490I490I43022055,bound road: fitted,12.42,1.52,1.57,0.007,0
+1048810,yes,COLBY ST PEDESTRIAN,490I490I43022061,nonroad / ambiguous ramp: not bound,,,,,
+1048829,yes,WINTON RD S,490I490I43022065,bound road: fitted,10.03,2.39,2.46,0.074,0
+1048860,no,CLOVER ST,490I490I43023004,eligible carrier not securely matched,,,,,
+1048870,no,LANDING RD S,490I490I43023011,eligible carrier not securely matched,,,,,
+1048880,no,I490 - Eastern Expressway,ALLEN CREEK     ,bound road: bounded structural fairing,7.59,4.71,5.65,,0
+1048899,no,NY441 ,490I490I43023015,bound road: fitted,27.5,1.61,1.68,0.025,0
+1048900,no,Allen Creek School Pedestrian Bridge,490I490I43023016,special structural family / nonbridge: separate audit,,,,,
+1048929,no,940U - W COMMERCIAL ST,490I490I43023028,eligible carrier not securely matched,,,,,
+1049759,yes,940K - Mount Read Blvd,CSX FALLS BRANCH,bound road: fitted,28.96,0.07,0.07,0.003,0
+1049770,yes,RIDGEWAY AVE,940K940K43011029,bound road: fitted,15.2,3.39,3.42,0.006,0
+1049789,yes,940K - Mount Read Blvd,KODAK RAILROAD  ,bound road: fitted,15.76,1.43,1.44,0.008,0
+1049800,no,940L - Howard Rd,CSX TRANS/AMTRAK,eligible carrier not securely matched,,,,,
+1050060,yes,NORTH ST,940T940T43011011,bound road: coupled road/deck survey,33.17,0.74,0.8,0.006,0
+1050070,yes,JOSEPH AVE,940T940T43011008,bound road: coupled road/deck survey,25.78,0.92,0.93,0.003,0
+1050080,yes,CLINTON AVE N,940T940T43011007,bound road: coupled road/deck survey,22.51,1.22,1.35,0.003,0
+1050099,yes,ST PAUL ST,940T940T43011006,bound road: coupled road/deck survey,15.12,3.38,3.49,0.024,0
+1050109,yes,940T - INNER LOOP,BROWNS RACEWAY  ,bound road: coupled road/deck survey,35.89,3.97,4.86,0.176,0
+1050119,yes,940T - INNER LOOP,STATE STREET    ,bound road: fitted,18.51,0.3,0.34,0.032,0
+1050121,yes,I490 ,Ramp Z,bound road: coupled road/deck survey,3.89,3.89,4.02,0.007,0
+1050122,yes,I490 - Rochester Inner Loop,Ramp Z,bound road: existing authored alignment,2.77,2.77,2.78,0.014,0
+105012A,yes,Ramp A to Griffith St,RAMP Z          ,nonroad / ambiguous ramp: not bound,,,,,
+105012B,yes,Ramp 0I490014313C to I490 EB,RAMPZ TO I490EB ,nonroad / ambiguous ramp: not bound,,,,,
+1050139,yes,NY31 Monroe Ave to Ramp 0I490014313C,RAMP LB         ,nonroad / ambiguous ramp: not bound,,,,,
+1050160,yes,MAIN ST EAST,940T940T43011015,bound road: fitted,16.36,0.48,0.52,0.006,0
+1050170,yes,SCIO ST,940T940T43011013,bound road: fitted,18.98,2.74,2.78,0.096,0
+1050390,no,NY531 to I490 EB,490I EB TO 531 WB,nonroad / ambiguous ramp: not bound,,,,,
+1051289,no,NY590 ,104 104 43035207,bound road: coupled road/deck survey,34.61,0.93,1.62,0.01,0
+1051290,no,NORTON ST,590 590 43013015,eligible carrier not securely matched,,,,,
+1051310,no,NY404 - EMPIRE BLVD,IRONDEQUOIT CREEK,bound road: fitted,13.31,0.4,0.42,0.013,0
+1052080,no,DEWITT RD,104 104 43035227,eligible carrier not securely matched,,,,,
+1052090,no,BAY RD,104 104 43035231,eligible carrier not securely matched,,,,,
+1052101,no,104 104 43035236,MAPLE DRIVE     ,eligible carrier not securely matched,,,,,
+1052102,no,NY104 ,MAPLE DRIVE     ,bound road: fitted,14.5,0.38,0.42,0.02,0
+1052130,yes,ST PAUL ST,104 104 43032025,bound road: fitted,12.0,0.6,0.62,0.048,0
+1052140,no,E RIDGE RD,104 104 43035212,eligible carrier not securely matched,,,,,
+1052160,yes,CLINTON AVE N,104 104 43032027,bound road: fitted,22.51,0.42,0.44,0.005,0
+1052170,yes,SENECA AVE,104 104 43032029,bound road: fitted,16.32,0.49,0.49,0.001,0
+1052189,yes,NY104 - KEELER ST EXPY,HUDSON AVENUE   ,bound road: coupled road/deck survey,27.49,1.3,1.52,0.033,0
+1052191,yes,104 104 43032037,CARTER STREET   ,bound road: fitted,20.1,0.37,0.56,0.026,0
+1052192,yes,NY104 ,CARTER STREET   ,bound road: existing authored alignment,0.0,0.0,0.0,1.31,0
+1052200,no,PORTLAND AVE,104 104 43033000,eligible carrier not securely matched,,,,,
+1052211,no,104 104 43033004,RAMP TO 104 EB  ,eligible carrier not securely matched,,,,,
+1052212,no,NY104 - KEELER ST EXPY,RAMP TO 104 EB  ,bound road: fitted,27.03,0.15,0.19,0.022,0
+1052221,yes,104 104 43035200,CULVER ROAD     ,bound road: fitted,20.19,0.31,0.35,0.014,0
+1052222,yes,NY104 ,CULVER ROAD     ,bound road: fitted,21.58,0.26,0.3,0.01,0
+1052239,no,NY104 ,IRONDEQUOIT BAY ,special structural family / nonbridge: separate audit,,,,,
+1052241,no,NY590 SB to CR241,104 104 43035213,nonroad / ambiguous ramp: not bound,,,,,
+1052242,no,CR241 to NY509 NB,104 104 43035213,nonroad / ambiguous ramp: not bound,,,,,
+1052251,no,NY104 ,RAMP B          ,bound road: fitted,14.12,4.05,4.08,0.007,0
+1052252,no,NY104 ,RAMP B          ,bound road: fitted,23.82,4.15,4.15,0.008,0
+1052280,no,I490 EB to NY390 NB,390I390I43011000,nonroad / ambiguous ramp: not bound,,,,,
+1052290,no,NY390 - NY390,490I490I43021179,bound road: fitted,18.67,1.67,1.68,0.004,0
+1062349,yes,I490 - Western Gateway,BROWN STREET    ,bound road: existing authored alignment,4.35,4.35,4.38,0.027,0
+1062359,yes,I490 - Western Gateway,RTE 31X,bound road: coupled road/deck survey,15.99,1.37,1.57,0.017,0
+1062361,yes,I490 ,PLATT STREET    ,bound road: coupled road/deck survey,32.33,8.96,11.74,0.044,0
+1062362,yes,I490 - Western Gateway,PLATT STREET    ,bound road: coupled road/deck survey,29.47,4.9,6.01,0.031,0
+1062389,yes,I490 - Western Gateway,GLIDE STREET    ,bound road: existing authored alignment,0.97,0.97,0.98,0.374,0
+1062399,yes,I490 - Western Gateway,CSX CHARLOTTE BRANCH,bound road: existing authored alignment,2.23,2.23,2.29,0.009,0
+1062400,yes,AMES ST,490I490I43022015,bound road: coupled road/deck survey,27.44,0.43,0.62,0.006,0
+1062410,yes,COLVIN ST PEDESTRIAN,490I490I43022016,nonroad / ambiguous ramp: not bound,,,,,
+1062420,yes,CHILD ST,490I490I43022017,bound road: fitted,16.87,1.03,1.07,0.025,0
+1062430,yes,SAXTON ST,490I490I43022021,bound road: fitted,12.13,0.35,0.36,0.069,0
+1062440,yes,GRAPE ST,490I490I43022022,bound road: coupled road/deck survey,21.28,2.45,3.68,0.063,0
+1062471,no,104 104 43031168,390 390 43011035,eligible carrier not securely matched,,,,,
+1062472,no,NY104 - RIDGE RD WEST,390 390 43011035,bound road: coupled road/deck survey,17.92,1.46,1.97,0.006,0
+1062480,no,Ramp A to Ramp B,104 104 43031168,nonroad / ambiguous ramp: not bound,,,,,
+1062491,no,390 390 43011028,LATONA RD       ,eligible carrier not securely matched,,,,,
+1062492,no,NY390 - NY390,LATONA RD       ,bound road: fitted,17.05,1.02,1.02,0.004,0
+1062501,no,390 390 43011026,WEILAND ROAD    ,eligible carrier not securely matched,,,,,
+1062502,no,NY390 - NY390,WEILAND ROAD    ,bound road: coupled road/deck survey,19.58,1.14,1.15,0.005,0
+1062510,no,RIDGEWAY AVE,390 390 43011023,eligible carrier not securely matched,,,,,
+1062521,no,NY390 SB to Lexington Ave,LEXINGTON AVENUE,nonroad / ambiguous ramp: not bound,,,,,
+1062522,no,NY390 - NY390,LEXINGTON AVENUE,bound road: fitted,24.22,1.13,1.17,0.008,0
+1062540,no,NY390 - NY390,TROLLEY BOULEVARD,bound road: bounded structural fairing,15.83,10.93,11.94,,0
+1063790,no,Ramp A to Ramp B,RAMP GB,nonroad / ambiguous ramp: not bound,,,,,
+1063860,yes,HOLLENBECK ST,104 104 43032026,bound road: coupled road/deck survey,16.74,0.64,0.78,0.024,0
+1063870,yes,SOUTH AVE,490IS00 43153001,bound road: existing authored alignment,1.93,1.93,2.02,0.004,0
+1063919,no,NY441 ,CSX TRANS/AMTRAK,bound road: fitted,22.8,3.42,3.44,0.073,0
+1063950,no,NY390 - NY390,490I490I43021179,bound road: coupled road/deck survey,17.8,4.36,5.53,0.016,0
+1063969,no,E RIDGE RD,104 104 43035211,eligible carrier not securely matched,,,,,
+1064009,yes,940T - INNER LOOP,PLYMOUTH AVENUE ,bound road: coupled road/deck survey,37.53,0.96,1.31,0.022,0
+1070320,no,Pedestrian,390I 390I43031153,nonroad / ambiguous ramp: not bound,,,,,
+1070330,no,U OF R PEDESTRIAN,390I 390I43032000,nonroad / ambiguous ramp: not bound,,,,,
+1070531,no,I390 - Rochester Outer Loop,383 383 43011157,bound road: existing authored alignment,2.16,2.16,2.16,0.011,0
+1070532,no,I390 ,383 383 43011157,bound road: existing authored alignment,2.69,2.69,2.69,0.019,0
+1070881,no,I590 ,SOUTH WINTON ROAD,bound road: coupled road/deck survey,20.71,4.19,5.84,0.022,0
+1070882,no,I590 - Rochester Outer Loop,SOUTH WINTON ROAD,bound road: fitted,19.29,0.43,0.52,0.018,0
+1070900,no,NY15A - E HENRIETTA,390I390I43031142,bound road: coupled road/deck survey,25.85,1.7,2.35,0.034,0
+1070910,no,Ramp B to NY15,390I390I43031146,nonroad / ambiguous ramp: not bound,,,,,
+1070920,no,CLINTON AVE S,590I590I43011004,eligible carrier not securely matched,,,,,
+1070930,no,I590 - Rochester Outer Loop,SOUTH CLINTON AVENUE  ,eligible carrier not securely matched,,,,,
+1070940,no,I390 - Rochester Outer Loop,590I590I43011002,bound road: coupled road/deck survey,21.19,2.5,3.8,0.078,0
+1070950,no,I590 ,390I390I43031133,bound road: coupled road/deck survey,2.82,2.52,2.64,7.451,0
+1071961,no,390 390 43011046,MAIDEN LANE     ,eligible carrier not securely matched,,,,,
+1071962,no,NY390 ,MAIDEN LANE,bound road: fitted,21.33,0.27,0.27,0.02,0
+1072360,no,PEDESTRIAN BRIDGE,390 390 43011044,nonroad / ambiguous ramp: not bound,,,,,
+1072370,no,ENGLISH RD,390 390 43011057,eligible carrier not securely matched,,,,,
+1072380,no,NY18 ,390 390 43011067,bound road: fitted,24.07,0.44,0.48,0.002,0
+1072391,no,390 390 43011072,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+1072392,no,NY390 - NY390,ROUND POND CREEK,bound road: fitted,13.52,1.17,1.21,0.014,0
+1072409,no,NY390 - NY390,JANES ROAD      ,bound road: fitted,17.35,0.47,0.5,0.005,0
+1072410,no,ISLAND COTTAGE RD,947A947A43021199,eligible carrier not securely matched,,,,,
+1072420,no,VINTAGE LA,390 390 43011052,eligible carrier not securely matched,,,,,
+1073830,yes,940T EB to E MAIN ST,940T940T43011014,nonroad / ambiguous ramp: not bound,,,,,
+1074060,yes,I590 to I490 WB,590I590I43012004,nonroad / ambiguous ramp: not bound,,,,,
+1074070,yes,Ramp A to NY590,590I590I43012005,nonroad / ambiguous ramp: not bound,,,,,
+1074080,yes,I590 to I490 WB,490I490I43022067,nonroad / ambiguous ramp: not bound,,,,,
+1074090,yes,I490 WB to Winton Rd N,EAST AVENUE     ,nonroad / ambiguous ramp: not bound,,,,,
+1074100,yes,NY96 - EAST AVE,590I590I43012006,bound road: coupled road/deck survey,23.97,1.2,1.9,0.009,0
+1074111,yes,I490 , 96  96 43051104,bound road: existing authored alignment,1.72,1.72,1.72,4.423,0
+1074112,yes,I490 - Eastern Expressway,590I590I43012006,bound road: existing authored alignment,1.72,1.72,1.72,4.565,0
+1074120,no,Ramp F to I590,590 590 43011001,nonroad / ambiguous ramp: not bound,,,,,
+1074130,no,Ramp B to I490 WB,590 590 432131000,nonroad / ambiguous ramp: not bound,,,,,
+1074140,no,NY590 to I490 EB,490I490I43023002,nonroad / ambiguous ramp: not bound,,,,,
+1074470,no,590 590 43011002,Grass Creek,special structural family / nonbridge: separate audit,,,,,
+1077440,no,NY18 ,LARKIN CREEK    ,bound road: fitted,4.23,2.56,2.61,,0
+1077450,no,NY18 ,ROUND POND CREEK,bound road: fitted,4.4,2.15,2.16,,0
+1077500,yes,PEDESTRIAN BRIDGE,490I490I43022038,nonroad / ambiguous ramp: not bound,,,,,
+1077580,yes,NY15 - CLINTON AVE S,490I490I43022038,bound road: coupled road/deck survey,25.62,2.75,2.77,0.006,0
+1077590,yes,NY15 - CLINTON AVE S,940T940T43011023,bound road: coupled road/deck survey,9.82,3.6,5.56,0.249,0
+1078561,yes,I490 ,Exchange Blvd,bound road: existing authored alignment,2.88,2.88,2.88,0.017,0
+1078562,yes,I490 - Rochester Inner Loop,Exchange Blvd,bound road: existing authored alignment,2.97,2.97,2.99,0.014,0
+1079080,no,NY390 ,PADDY HILL CREEK,special structural family / nonbridge: separate audit,,,,,
+1079660,no,Ramp B to NY15,Ramp DH,nonroad / ambiguous ramp: not bound,,,,,
+1079680,no,I590 - Rochester Outer Loop,Buckland Creek,special structural family / nonbridge: separate audit,,,,,
+1079900,no,NY390 to NY31 Lyell Ave,Ramp EN and Ramp B,nonroad / ambiguous ramp: not bound,,,,,
+1080210,yes,CSX TRANSPORTATION,Pedestrian Tunnel,nonroad / ambiguous ramp: not bound,,,,,
+1080390,no,I390 ,490I WB Ramp ES,eligible carrier not securely matched,,,,,
+1080400,no,I390 ,490490I,eligible carrier not securely matched,,,,,
+1080410,no,I390 ,RAMP NW TO I390 NB,eligible carrier not securely matched,,,,,
+1081400,no,NY390 ,UNKNOWN CREEK,special structural family / nonbridge: separate audit,,,,,
+1093810,yes,I490 ,RAMP FROM I490 EB,bound road: coupled road/deck survey,38.07,4.89,4.89,0.008,0
+1093820,yes,I490 WB to 940T EB,940T940T43A14A01,nonroad / ambiguous ramp: not bound,,,,,
+1093830,yes,Rochester 940T WB to I490 EB,490I490I43022027,nonroad / ambiguous ramp: not bound,,,,,
+1093841,yes,I490 ,WEST MAIN STREET,bound road: coupled road/deck survey,17.71,9.31,11.23,0.031,0
+1093842,yes,I490 - Western Gateway,WEST MAIN STREET,bound road: coupled road/deck survey,29.69,7.71,10.93,0.087,0
+1093850,yes,SPRING ST PED OVP,490I490I43022031,nonroad / ambiguous ramp: not bound,,,,,
+1093869,yes,942G - Plymouth Ave,490I490I43022032,bound road: coupled road/deck survey,47.29,3.68,4.87,0.073,0
+1093870,yes,NY31 at 940T,490I490I43022032,bound road: coupled road/deck survey,50.32,9.88,13.09,0.318,0
+1093880,yes,I490 EB to NY 31 Monroe Ave,490I490I43022037,nonroad / ambiguous ramp: not bound,,,,,
+1093890,yes,Ramp NY031014304B to NY 15,490I490I43022038,nonroad / ambiguous ramp: not bound,,,,,
+1095560,no,I490 EB to NY531,490I490I43021159,nonroad / ambiguous ramp: not bound,,,,,
+1095570,no,WEGMAN RD,490I490I43021163,eligible carrier not securely matched,,,,,
+1095580,yes,PED PATH,RAMP Y TO RTE 104,nonroad / ambiguous ramp: not bound,,,,,
+109558A,yes,PED PATH,NY-104,nonroad / ambiguous ramp: not bound,,,,,
+1095610,yes,LATTA RD,947A942F43011001,bound road: fitted,11.21,0.96,0.98,0.038,0
+1095710,no,NY441 - LINDEN AVE,ALLEN CREEK     ,special structural family / nonbridge: separate audit,,,,,
+2052300,yes,PEDESTRIAN BRIDGE,940K940K43011034,nonroad / ambiguous ramp: not bound,,,,,
+2063840,yes,STEAMLINE,940K940K43011032,nonroad / ambiguous ramp: not bound,,,,,
+2211050,no,CORWIN RD,IRONDEQUOIT CREEK TRIBUTARY,special structural family / nonbridge: separate audit,,,,,
+2211060,no,EVANS LA,ALLEN CREEK     ,eligible carrier not securely matched,,,,,
+2211070,no,FRENCH RD,ALLEN CREEK     ,eligible carrier not securely matched,,,,,
+2211090,no,MAIDEN LA,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+2211110,no,LING RD,SLATER CREEK    ,bound road: fitted,4.12,1.3,1.35,,0
+2211120,no,STRAUB RD,ROUND POND CREEK,special structural family / nonbridge: separate audit,,,,,
+2211200,no,OLD BROWNCROFT BLVD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+2211250,yes,COURT ST,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+221125A,yes,LIBRARY LOAD DOCK,OLD RACE        ,nonroad / ambiguous ramp: not bound,,,,,
+221125B,yes,PLAZA FOR LIBRARY,ABANDONED SUBWAY,nonroad / ambiguous ramp: not bound,,,,,
+2211270,yes,MAIN ST EAST,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+2211280,yes,ANDREWS ST,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+2211290,yes,PLATT ST. (CLOSED,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+2211300,yes,SMITH ST,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+2211310,yes,DRIVING PARK AV,GENESEE RIVER   ,special structural family / nonbridge: separate audit,,,,,
+2211320,yes,E RIVER RD,RED CREEK       ,bound road: fitted,11.72,0.61,0.66,0.058,0
+2211330,yes,COMMERCIAL ST,BROWNS RACEWAY  ,bound road: fitted,2.14,2.07,2.1,,0
+221133A,yes,BROWNS RACE,BROWNS RACEWAY  ,bound road: fitted,1.52,1.21,1.25,,0
+2211340,yes,DEWEY AVE,EASTMAN KODAK RAILROAD,bound road: coupled road/deck survey,32.57,0.94,1.28,0.007,0
+2211350,yes,MAIN ST EAST,CSX TRANS/AMTRAK,bound road: coupled road/deck survey,16.43,1.73,2.39,0.065,0
+2211360,yes,LAKE AVE,CSX TRANSPRTATION,bound road: coupled road/deck survey,22.67,1.43,2.07,0.042,0
+2211370,yes,LAKE AVE,CSX TRANSPORTATION,separate bespoke model,,,,,
+2211570,yes,FORD ST,BIKE PATH OLD RR,bound road: existing authored alignment,0.38,0.38,0.38,1.512,0
+2256060,yes,NY31 - MAIN ST WEST,SUBWAY- ABANDONED,outside supported span dimensions,,,,,
+2256077,yes,SUBWAY TUNNEL   ,GENESEE RIVER   ,separate bespoke model,,,,,
+2256078,yes,NY31 - BROAD ST E,GENESEE RIVER   ,separate bespoke model,,,,,
+2256080,yes,NY31 - BROAD ST E,SUBWAY TUNNEL   ,separate bespoke model,,,,,
+2257850,no,HARPINGTON DR,LITTL BLACK CREEK,eligible carrier not securely matched,,,,,
+2257860,no,WYE BRIDGE DR,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+2257870,no,POLICE HQ RD,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+2257890,yes,RG&E STEAM LINE ,MILL STREET     ,special structural family / nonbridge: separate audit,,,,,
+2257900,yes,STATE ST,STATE STREET    ,special structural family / nonbridge: separate audit,,,,,
+2257960,no,GLEN ROAD       ,ALLEN CREEK     ,eligible carrier not securely matched,,,,,
+2257990,yes,WALKWAY BLDG-BLDG,LAKE AVENUE     ,special structural family / nonbridge: separate audit,,,,,
+2268240,no,WILLOWWOOD DR,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+2268620,no,ELLISON PARK RD,IRONDEQUOIT CREEK,special structural family / nonbridge: separate audit,,,,,
+2269020,no,Hoover Dr Pedestr,104 43031171,special structural family / nonbridge: separate audit,,,,,
+3211140,no,RIDGEWAY AVE,EASTMAN KODAK RD,eligible carrier not securely matched,,,,,
+3317040,no,PIXLEY RD,LITTLE BLACK CREEK,eligible carrier not securely matched,,,,,
+3317080,no,ISLAND COTTAGE RD,ROUND POND CREEK,special structural family / nonbridge: separate audit,,,,,
+3317120,yes,943F - PATTONWOOD DRIVE,CSX Trans,special structural family / nonbridge: separate audit,,,,,
+3317240,no,OLD PENFIELD RD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+3317270,no,ALLENS CREEK RD,ALLEN CREEK     ,special structural family / nonbridge: separate audit,,,,,
+3317400,no,EDGEWOOD AVE,ALLEN CREEK     ,special structural family / nonbridge: separate audit,,,,,
+3317410,no,WESTFALL RD,ALLEN CREEK     ,eligible carrier not securely matched,,,,,
+3317420,no,CRITTENDEN RD,RED CREEK       ,eligible carrier not securely matched,,,,,
+3317450,no,BEAHAN RD,LITTLE BLACK CREEK,eligible carrier not securely matched,,,,,
+3317540,no,KIRK RD,ROUND POND CREEK,eligible carrier not securely matched,,,,,
+3317580,no,LONG POND RD,LARKIN CREEK    ,special structural family / nonbridge: separate audit,,,,,
+3317710,no,NORTON ST,DENSMORE CREEK  ,special structural family / nonbridge: separate audit,,,,,
+3317930,no,ELLISON PARK RD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+3361570,no,ELLISON PARK RD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+3361580,no,CRITTENDON RD,Red Creek Trib.,special structural family / nonbridge: separate audit,,,,,
+3361650,no,BEACH AVE,Slater Creek,eligible carrier not securely matched,,,,,
+3367000,no,VINTAGE LA,ROUND POND CREEK,special structural family / nonbridge: separate audit,,,,,
+3368050,no,WINTON RD S,ALLENS CREEK    ,special structural family / nonbridge: separate audit,,,,,
+3368060,no,LONG POND RD,Round Pond Creek,special structural family / nonbridge: separate audit,,,,,
+3368180,no,AIRPORT RD,204 X           ,eligible carrier not securely matched,,,,,
+3368450,yes,AIRPORT RD,ARRIVAL ROADWAY ,outside supported span dimensions,,,,,
+3369080,no,ELLISON PARK RD,IRONDEQUOIT CREEK,eligible carrier not securely matched,,,,,
+3370050,no,ENGLISH RD,LARKIN CREEK,eligible carrier not securely matched,,,,,
+3370060,no,MILL RD,LARKIN CREEK,eligible carrier not securely matched,,,,,
+4025890,yes,ELMWOOD AVE,GENESEE RIVER   ,bound road: coupled road/deck survey,22.24,1.47,1.51,0.162,0
+4050129,yes,I490 - Rochester Inner Loop,Genesee River,special structural family / nonbridge: separate audit,,,,,
+4062531,no,390 390 43011011,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4062532,no,NY390 - NY390,ERIE CANAL      ,bound road: fitted,33.05,2.05,2.08,0.001,0
+4070541,yes,I390 - Rochester Outer Loop,GENESEE RIVER   ,outside supported span dimensions,,,,,
+4070542,yes,I390 ,GENESEE RIVER   ,outside supported span dimensions,,,,,
+4070890,no,NY15 - MT HOPE AVE,390I390I43031147,bound road: coupled road/deck survey,21.06,3.58,5.05,0.078,0
+407089A,no,NY15 to I390 NB,OPEN AREA       ,nonroad / ambiguous ramp: not bound,,,,,
+4318000,yes,HAWTHORNE DR,RED CREEK       ,bound road: fitted,26.17,0.14,0.14,0.062,0
+4443090,no,WINTON RD S,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4443100,no,CLINTON AVE S,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4443110,yes,LEE RD S,ERIE CANAL      ,bound road: coupled road/deck survey,29.22,2.07,3.39,0.021,0
+4443120,no,LONG POND RD,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4443310,no,NY15A - HENRIETTA RD E,ERIE CANAL      ,bound road: coupled road/deck survey,39.36,6.0,8.11,0.007,0
+4443330,no,NY383 - SCOTTSVILLE RD,Erie Canal,bound road: fitted,27.31,0.04,0.07,0.023,0
+4443340,no,NY33A ,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443350,no,NY33 ,ERIE CANAL      ,bound road: fitted,43.88,0.45,0.49,0.02,0
+4443361,no,I490 ,ERIE CANAL      ,bound road: existing authored alignment,0.48,0.48,0.49,0.83,0
+4443362,no,I490 - Western Expressway,ERIE CANAL      ,bound road: existing authored alignment,0.32,0.32,0.32,1.479,0
+4443380,no,NY31 - LYELL AVE,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443410,no,NY204 - NY204,Erie Canal,bound road: coupled road/deck survey,39.45,4.1,4.69,0.002,0
+4443480,no,ABANDONED R R   ,ERIE CANAL      ,nonroad / ambiguous ramp: not bound,,,,,
+4443490,no,ABANDONED R R   ,ERIE CANAL      ,nonroad / ambiguous ramp: not bound,,,,,
+4443540,no,EX-PENNSYLVNIA RR,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443550,no,ABANDONED R R   ,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443560,no,ROCH & SOUTHERN ,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443570,no,CSX TRANSPRTATION,ERIE CANAL      ,nonroad / ambiguous ramp: not bound,,,,,
+4443580,yes,CSX TRANSPRTATION,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443611,yes,GENESEE V.PK PED,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443612,yes,Genesee Valley Park Pedestrian Foot Path,Erie Canal,special structural family / nonbridge: separate audit,,,,,
+4443660,yes,CANAL TRAILWAY  ,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443690,yes,ABAN. RL&B RWY. ,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443730,yes,36 IN WATER LINE,ERIE CANAL      ,nonroad / ambiguous ramp: not bound,,,,,
+4443740,no,GAS AND WATER LIN,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443750,no,WATER TRANS MAIN,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4443760,no,STEAM LINE      ,ERIE CANAL      ,eligible carrier not securely matched,,,,,
+4443770,no,BUCKEYE PIPE LINE,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443780,no,BUCKEYE PIPE LINE,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443790,no,NEW YORK TRANSIT,ERIE CANAL      ,special structural family / nonbridge: separate audit,,,,,
+4443800,yes,FORD ST,GENESEE RIVER   ,bound road: existing authored alignment,0.41,0.41,0.41,1.528,0
+4443810,yes,ABANDONED R R   ,WILSON BOULEVARD,nonroad / ambiguous ramp: not bound,,,,,
+4443820,yes,MOORE RD,390I390I43012001,bound road: coupled road/deck survey,22.11,2.69,3.64,0.081,0
+4443830,yes,ERIE CANALWAY TRAIL,GENESEE RIVER   ,nonroad / ambiguous ramp: not bound,,,,,
+4443840,no,KENDRICK RD,390I390I430311521,eligible carrier not securely matched,,,,,
+444384A,no,Kendrick Rd to I390,OPEN AREA,nonroad / ambiguous ramp: not bound,,,,,
+4443851,no,I390 ,ERIE CANAL ,bound road: fitted,24.36,0.52,0.54,0.038,0
+4443852,no,I390 - Genesee Expressway,ERIE CANAL      ,bound road: fitted,24.84,0.51,0.54,0.036,0
+4443861,no,I390 - Rochester Outer Loop,ERIE CANAL      ,bound road: fitted,24.63,0.16,0.2,0.057,0
+4443862,no,I390 ,ERIE CANAL      ,bound road: fitted,24.24,0.3,0.34,0.026,0
+4445320,no,NY15 to I390 NB,Erie Canal,nonroad / ambiguous ramp: not bound,,,,,
+7021600,yes,CSX TRANSPRTATION, 31 X           ,special structural family / nonbridge: separate audit,,,,,
+7021610,yes,CSX TRANSPRTATION, 31 X           ,special structural family / nonbridge: separate audit,,,,,
+7023050,yes,ROCH & SOUTHERN , 33  33 43032003,nonroad / ambiguous ramp: not bound,,,,,
+7023060,yes,CSX TRANS/AMTRAK, 33  33 43032010,nonroad / ambiguous ramp: not bound,,,,,
+7023120,yes,ROCH & SOUTHERN , 33AX           ,nonroad / ambiguous ramp: not bound,,,,,
+7025830,no,CSX TRANSPRTATION,390I390I43037014,nonroad / ambiguous ramp: not bound,,,,,
+7025900,yes,ABANDONED E L RR,ELMWOOD AVENUE  ,nonroad / ambiguous ramp: not bound,,,,,
+7025910,yes,ABANDONED L V RR,ELMWOOD AVENUE  ,nonroad / ambiguous ramp: not bound,,,,,
+7036000,no,CSX TRANSPRTATION,947A947A43021211,nonroad / ambiguous ramp: not bound,,,,,
+7040300,no,ROCHESTER & SO  ,204 204 43011026,eligible carrier not securely matched,,,,,
+7048520,no,CSX TRANSPRTATION,PENFIELD RD-CR269,nonroad / ambiguous ramp: not bound,,,,,
+7048700,yes,ROCH & SOUTHERN ,490I490I43022004,nonroad / ambiguous ramp: not bound,,,,,
+7049760,yes,ROCH.& SOUTHERN ,940K940K43011017,nonroad / ambiguous ramp: not bound,,,,,
+7052150,yes,EX-N Y CENTRAL RR,104 104 43032026,nonroad / ambiguous ramp: not bound,,,,,
+7063880,no,CSX TRANSPORTATION,I490 WB to 590 NB,nonroad / ambiguous ramp: not bound,,,,,
+7700331,yes,CSX SERVICE ROAD,490I43022027,nonroad / ambiguous ramp: not bound,,,,,
+7700332,yes,CSX TRANSPRTATION,490I43022027,nonroad / ambiguous ramp: not bound,,,,,
+7700333,yes,CSX TRANS/ AMTRAK,490I43022027,nonroad / ambiguous ramp: not bound,,,,,
+7700334,yes,CSX TRANS/ AMTRAK,490I43022027,nonroad / ambiguous ramp: not bound,,,,,
+7706600,no,CSX TRANSPRTATION,ALLEN CREEK     ,special structural family / nonbridge: separate audit,,,,,
+7706611,no,CSX TRANS/ AMTRAK,LINDEN AVE -CR 15,special structural family / nonbridge: separate audit,,,,,
+7706612,no,CSX TRANS/ AMTRAK,LINDEN AVE -CR 15,special structural family / nonbridge: separate audit,,,,,
+7706613,no,CSX TRANS SERV R,LINDEN AVE- CR 15,special structural family / nonbridge: separate audit,,,,,
+7706614,no,CSX TRANS/ AMTRAK,LINDEN AVE- CR 15,special structural family / nonbridge: separate audit,,,,,
+7706620,yes,CSX TRANSPRTATION,BLOSSOM ROAD    ,nonroad / ambiguous ramp: not bound,,,,,
+7706630,yes,CSX TRANSPRTATION,ATLANTIC AVENUE ,special structural family / nonbridge: separate audit,,,,,
+7706640,yes,CSX TRANSPRTATION,SCIO STREET     ,special structural family / nonbridge: separate audit,,,,,
+7706650,yes,CSX TRANSPRTATION,ORMOND STREET   ,special structural family / nonbridge: separate audit,,,,,
+7706660,yes,CSX TRANSPRTATION,JOSEPH STREET   ,special structural family / nonbridge: separate audit,,,,,
+7706670,yes,CSX TRANSPRTATION,PLYMOUTH AVE N  ,special structural family / nonbridge: separate audit,,,,,
+7706690,yes,CSX RR          ,KING ST         ,special structural family / nonbridge: separate audit,,,,,
+7706700,yes,CSX TRANSPRTATION,BROWN STREET    ,nonroad / ambiguous ramp: not bound,,,,,
+7706710,yes,CSX TRANSPRTATION,SAXTON STREET   ,nonroad / ambiguous ramp: not bound,,,,,
+7706720,yes,CSX TRANS/AMTRAK,CHILD STREET    ,nonroad / ambiguous ramp: not bound,,,,,
+7706730,yes,CSX TRANS/AMTRAK,AMES STREET     ,nonroad / ambiguous ramp: not bound,,,,,
+7706740,yes,ROCH & SOUTHERN ,DRIVING PARK AVE.,nonroad / ambiguous ramp: not bound,,,,,
+7706750,yes,CSX TRANSPRTATION,DRIVING PARK AVE,nonroad / ambiguous ramp: not bound,,,,,
+7706760,yes,CSX TRANSPRTATION,ORCHARD STREET  ,nonroad / ambiguous ramp: not bound,,,,,
+7706770,yes,CSX TRANSPRTATION,MOORE STREET    ,nonroad / ambiguous ramp: not bound,,,,,
+7706840,yes,CSX TRANSPRTATION,WINTON RD N CR98,nonroad / ambiguous ramp: not bound,,,,,
+7706850,yes,CSX TRANSPRTATION,CULVER ROAD     ,nonroad / ambiguous ramp: not bound,,,,,
+7706860,yes,CSX TRANSPRTATION,N CLINTON AVENUE,nonroad / ambiguous ramp: not bound,,,,,
+7706871,yes,CSX TRANSPRTATION,NORTH UNION ST. ,nonroad / ambiguous ramp: not bound,,,,,
+7706872,yes,CSX TRANSPRTATION,NORTH UNION ST. ,nonroad / ambiguous ramp: not bound,,,,,
+7706880,yes,CSX TRANSPRTATION,NORTH STREET    ,nonroad / ambiguous ramp: not bound,,,,,
+7706890,yes,CSX TRANSPRTATION,HUDSON AVENUE   ,special structural family / nonbridge: separate audit,,,,,
+7706900,yes,CSX TRANSPRTATION,ST. PAUL STREET ,special structural family / nonbridge: separate audit,,,,,
+7706910,no,EX N Y CENTRAL RR,ST PAUL BVD-CR122,special structural family / nonbridge: separate audit,,,,,
+7706930,yes,ROCH & SOUTHERN ,LEXINGTON AVE.W.,nonroad / ambiguous ramp: not bound,,,,,
+7706940,yes,CSX TRANSPRTATION,LEXINGTON AVE. E.,nonroad / ambiguous ramp: not bound,,,,,
+7706990,yes,ROCH & SOUTHERN ,KING STREET     ,nonroad / ambiguous ramp: not bound,,,,,
+7707000,yes,ROCH & SOUTHERN ,BROWN STREET    ,nonroad / ambiguous ramp: not bound,,,,,
+7707010,yes,ROCH & SOUTHERN ,SAXTON STREET   ,nonroad / ambiguous ramp: not bound,,,,,
+7707100,yes,CSX TRANSPRTATION,MILL STREET     ,special structural family / nonbridge: separate audit,,,,,
+7707110,yes,CSX TRANSPRTATION,STATE STREET    ,special structural family / nonbridge: separate audit,,,,,
+7715150,no,CSX TRANSPRTATION,590 590 43011001,nonroad / ambiguous ramp: not bound,,,,,
+7715160,no,CSX TRANSPRTATION,590 590 43011001,nonroad / ambiguous ramp: not bound,,,,,

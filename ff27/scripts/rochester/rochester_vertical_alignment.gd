@@ -32,6 +32,7 @@ const SOUTH_PROFILE := [
 	Vector2(SOUTH_JOIN.x,145.80),Vector2(5455.0,145.14),Vector2(5540.29,142.10),
 	Vector2(5605.12,139.28),Vector2(5670.0,138.83),Vector2(5729.8,138.48)
 ]
+var inventory_decks := preload("res://ff27/scripts/rochester/rochester_inventory_profiles.gd").new()
 var _north: Array = []
 var _south: Array = []
 var _winton_correction := 0.0
@@ -48,6 +49,7 @@ var network_fit := preload("res://ff27/scripts/rochester/rochester_network_align
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
 	_prepare_existing(roads,imported)
+	inventory_decks.prepare(roads)
 	ordinary.prepare(roads,imported,intersects_segment)
 	network_fit.prepare(roads)
 	monroe_cut.prepare(roads)
@@ -116,7 +118,7 @@ func pilot_manifest() -> Dictionary:
 
 
 func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:float=INF) -> bool:
-	if corridor.matches_segment(a,b,route,ga,gb) or repairs.matches_segment(a,b,route,ga,gb):
+	if inventory_decks.matches_segment(a,b,route,ga,gb) or corridor.matches_segment(a,b,route,ga,gb) or repairs.matches_segment(a,b,route,ga,gb):
 		return true
 	if route==CITY_MAIN:
 		return city_enabled and maxf(a.x,b.x)>CITY_WEST.x and minf(a.x,b.x)<CITY_EAST.x \
@@ -127,6 +129,12 @@ func intersects_segment(a: Vector2,b: Vector2,route: String,ga:float=INF,gb:floa
 
 
 func height(p: Vector2, route: String, original: float, level:float=0.0) -> float:
+	var surface:=inventory_decks.height_at(p,route,level)
+	if is_finite(surface):
+		# Heights are packed as integer mm. A pinned tie representing exactly
+		# the imported elevation must return it, not introduce a 0.5mm ledge
+		# against a neighboring row that correctly keeps the original float.
+		return original if absf(surface-original)<=0.000505 else surface
 	return monroe_cut.height(p,route,level,_base_height(p,route,original,level))
 
 
