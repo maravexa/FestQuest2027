@@ -43,3 +43,22 @@ were within 0.152 m of the USGS samples. Emitted wheel-track grade across the
 main deck peaked at 0.96%; the optional wider approach crown is steeper, up
 to 4.47% on one outside wheel track. Both direct roughly 700 m routes remain
 navigable in their legal directions.
+
+## Remaining west-bank artifact
+
+The High `irondequoit-bay-south-oblique.png` view shows one dark triangular
+bank face near image pixels (274–326, 505–539), also visible before this
+structure work. Its approximate footprint is world X=6295–6316,
+Z=−6271…−6264. Ray-reconstructing pixel (303,520) from the audit eye at
+(6765, 178, −6085) first hits the generated left shoulder bank for NYS
+Streets row `437616319` at (6308.605, 84.570, −6267.468); the actual High
+terrain triangle is 10.49 m farther down that ray. Pixel (287,514)
+also hits this generated bank first at (6299.846, 86.735, −6265.192).
+
+This is not a missing cap on the bridge framing or a raw hillside spike.
+The GIS calls that part of the existing elevated south carriageway tier
+zero, so the ordinary road shoulder-bank emitter generates an apron down to
+the terrain. The bridge and pavement work leaves that terrain/roadside
+behavior alone. A later targeted fix can classify this exact measured span
+as elevated for shoulder-bank emission, without moving the bridge deck or
+sculpting the underlying shore.
