@@ -75,3 +75,13 @@ The High comparison also checked 2,340 shared-edge height samples. All
 tiers passed cache corruption/source mismatch, displacement on a full
 queue, cancellation, and stale result checks. No Steam Deck or exported
 renderer claim follows from these CPU tests.
+
+One matched High headless title-to-Rochester pair also verified the actual
+load and all nine spawn tiles, both vehicles, progress counts, and input
+guards. It used the same Xena High video snapshot in separate scratch profiles.
+The sum of worker ground-job elapsed times fell from 2,764 to 129 ms, but
+these jobs overlap each other and unrelated initialization. Actual ground
+attach was around 0.12 s on both sides, and title-to-reveal was 24.20 s
+without the pack versus 23.91 s with it. This does not establish a large
+startup speedup. The full survey/road-network preparation and roughly 4.6 s
+of near-spawn road stages still dominate identifiable loading work.
