@@ -5,6 +5,7 @@ signal driver_released
 signal driver_ejected(rider: CharacterBody3D, impulse_velocity: Vector3)
 
 const Access = preload("res://ff27/scripts/rochester/rochester_vehicle_access.gd")
+const Recovery = preload("res://ff27/scripts/rochester/rochester_vehicle_recovery.gd")
 const BikeRider = preload("res://ff27/scripts/rochester/rochester_bike_rider.gd")
 const RideSurface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
 const HumanoidRagdoll = preload("res://ff27/scripts/rochester/rochester_humanoid_ragdoll.gd")
@@ -16,6 +17,7 @@ var parking_paint := Color.TRANSPARENT
 var driver: CharacterBody3D
 var _forward_speed: float = 0.0
 var _motion := Vector3.ZERO
+var _body_collision: CollisionShape3D
 var _chassis: Node3D
 var _camera: Camera3D
 var _camera_arm: SpringArm3D
@@ -148,6 +150,7 @@ var _player_layer: int
 var _player_mask: int
 var _suspended_input: bool = false
 var _access := Access.new()
+var _road_recovery := Recovery.new()
 var _driver_seat: Marker3D
 var _doors: Array[Node3D] = [null,null]
 var _exit_body_at := Vector3.INF
@@ -176,6 +179,7 @@ func _ready() -> void:
 	collider.rotation.x = PI / 2.0
 	collider.position.y = hull.radius - 0.18
 	add_child(collider)
+	_body_collision=collider
 	_chassis = Node3D.new()
 	add_child(_chassis)
 	_make_chassis()
@@ -338,6 +342,7 @@ func try_enter(player: CharacterBody3D, animated: bool = false) -> bool:
 		elif not _access_path_clear(player,player.global_position,stand,player.collision_mask):
 			return false
 	driver = player
+	_road_recovery.reset()
 	_settling_unoccupied = false
 	_bike_fallen_side = 0.0
 	if motorcycle:
@@ -670,6 +675,7 @@ func _release_driver_at(reseat: bool, exit_at: Vector3, preserve_motion := false
 # Safe reset for vehicle removal / explicit relocation by the map. Toggling B or
 # Space during play instead takes the controlled landing path.
 func reset_developer_motion() -> void:
+	_road_recovery.reset()
 	_impact_recovery = 0.0
 	_pending_rider_ejection = Vector3.ZERO
 	_impact_dispatch_cooldowns.clear()
@@ -1121,6 +1127,21 @@ func _physics_process(dt: float) -> void:
 		_resolve_landing_rebound(incoming,had_floor)
 	if _dev_landing and is_on_floor():
 		_dev_landing = false
+	var planar := Vector2(get_real_velocity().x,get_real_velocity().z).length()
+	var escape: Variant = _road_recovery.tick(dt,global_transform,
+		next_ready and not aerial_motion and not _dev_flying and not _dev_landing
+			and not _crest_airborne and _crest_release_remaining<=0.0 and wet<=0.0
+			and _impact_recovery<=0.0 and _pending_rider_ejection.is_zero_approx(),
+		is_on_floor(), absf(throttle)>0.35 and not opposing and not handbrake,planar,
+		_road_recovery_probe,_road_recovery_clear)
+	if escape is Transform3D:
+		global_transform = escape
+		_motion = Vector3.ZERO
+		velocity = Vector3.ZERO
+		_forward_speed = 0.0
+		_actual_speed = 0.0
+		reset_physics_interpolation()
+		apply_floor_snap()
 	driver.global_position = global_position + Vector3.UP * 1.65
 	var lean := -_steering*atan(turn*absf(_forward_speed)/ROAD_GRAVITY) if motorcycle else -_steering*speed_ratio*0.10
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
@@ -1430,6 +1451,37 @@ func _align_bike_visual(delta: float, supported: bool, air_pitch: float = 0.0,
 		_headlight.position = _chassis.transform*_bike_headlight_at
 	if is_instance_valid(_tail_light):
 		_tail_light.position = _chassis.transform*_bike_tail_light_at
+
+
+## -1: unknown/no ordinary road, 0: tire-height road, 1: tire line is deeply
+## embedded under driveable pavement. The top search is limited to the capsule
+## itself: a comfortably clear overhead deck is not an obstruction.
+func _road_recovery_probe(pose: Transform3D) -> int:
+	var tire := pose.origin - Vector3.UP*0.18
+	var roof := 0.61 if motorcycle else 1.12
+	var hit := RideSurface.below(self,tire,roof,0.19)
+	if hit.is_empty() or not RideSurface.is_ordinary_road(hit.collider as Node):
+		return -1
+	var offset: float=hit.position.y-tire.y
+	if offset >= Recovery.MIN_BURIED_DEPTH:
+		return 1
+	return 0 if absf(offset)<=0.13 else -1
+
+
+func _road_recovery_clear(pose: Transform3D) -> bool:
+	if not world_map.ready_for_motion(pose.origin) or _road_recovery_probe(pose)!=0:
+		return false
+	# Test actual occupancy, including traffic, before restoring. The tiny
+	# lift avoids treating normal supporting asphalt contact as penetration.
+	if not is_instance_valid(_body_collision):
+		return false
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape=_body_collision.shape
+	q.transform=pose*_body_collision.transform
+	q.transform.origin.y+=0.035
+	q.collision_mask=collision_mask
+	q.exclude=[get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q,1).is_empty()
 
 
 func _cross_road_join(dt: float) -> bool:
