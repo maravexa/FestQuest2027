@@ -106,3 +106,44 @@ a measurement accuracy claim. A successful metadata response neither proves
 paint is visible nor supplies a taper location. Keep requested metadata
 and large images in scratch; save separately reviewed transition endpoints
 and unresolved occlusions as evidence.
+
+### Register paint separately from lane ownership
+
+With the source downloads and ArcGIS export metadata already cached:
+
+```bash
+python3 tools/render_rochester_i490_witness_strips.py \
+  "$OUT/ledger.json.gz" "$OUT/witness-requests.json" "$OUT" "$OUT/station-strips"
+python3 tools/review_rochester_i490_paint_evidence.py \
+  "$OUT/ledger.json.gz" "$OUT/witness-requests.json" "$OUT" \
+  docs/games/festquest-overworld/rochester-i490-initial-paint-review.json \
+  "$OUT/first-paint-constraints.json"
+```
+
+The strip keeps distance along the directed ledger chain horizontal and
+metres to driver right vertical, using the returned UTM export metadata
+and oriented pixel centers. Transparent regions mean no imagery or no
+continuous mainline in the source chain, not a blank piece of road. The
+strip can show both road decks in a crossing and does not resolve which
+is the matching deck. Measurements are reprojected from the checked
+originals, not taken from the contact sheet. The brightness check catches
+gross transcription shifts; it does not distinguish paint from a glint,
+concrete joint, or another carriageway.
+
+Initial reviewed cases:
+
+- I-490 westbound at the Inner Loop connection: measured envelope of two
+  continuing lanes spans 7.19–7.50 m at three stations, within review
+  uncertainty of the 7.32 m nominal section. The divider changes from
+  solid to dashed roughly **43–55 m upstream** of the nominal 2→4
+  inventory boundary. This is paint, not the beginning of widening.
+- I-490 eastbound at the Platt Street connection: the right-side solid
+  separator changes to short dashes roughly **120–145 m downstream** of
+  the nominal 2→3 inventory boundary. The left-side gore visible upstream
+  is distinct; never use it to make right-side through lanes narrower.
+
+Both are partial constraints. The overcrossing obscures part of the
+approach. Do not place tapered geometry from these brackets alone. Use
+an unobscured survey/as-built section or corroborating imagery, separate
+crossing deck elevation, and verify lane ownership before promoting.
+No source rasters or game road geometry are committed by this pass.

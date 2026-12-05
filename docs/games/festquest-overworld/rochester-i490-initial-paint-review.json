@@ -1,0 +1,90 @@
+{
+  "schema": "fq-i490-manual-mark-review-1",
+  "default_authority": false,
+  "cases": [
+    {
+      "witness_id": "7987e6796750d641",
+      "image_sha256": "15ab6f488a9c5e303bb58749e84edd55f69b51268ccaf77350aa8efd3725b45a",
+      "registration_sha256": "91dc7f5c9913faec8491ad1b1b5593949891364747d0130f4ff72007ef219392",
+      "visible_marking_change_relative_m": [
+        -55,
+        -43
+      ],
+      "marking_description": "On I-490 westbound beside the Inner Loop connection, the solid paint separating the two continuing lanes from the paved strip at driver right ends and dashed separation is visible after it.",
+      "remaining_unknowns": [
+        "The beginning of the widening is not established through the overcrossing occlusion.",
+        "The paint change does not establish the geographic point where either entering lane becomes a through lane.",
+        "Vertical clearance, ownership of both right-side lanes and current-vintage alignment remain unverified."
+      ],
+      "cross_sections": [
+        {
+          "relative_station_m": -105,
+          "ordered_paint_offsets_right_m": [
+            -4.375,
+            -0.625,
+            2.8125
+          ],
+          "uncertainty_m": 0.75
+        },
+        {
+          "relative_station_m": -90,
+          "ordered_paint_offsets_right_m": [
+            -4.6875,
+            2.5
+          ],
+          "uncertainty_m": 0.75
+        },
+        {
+          "relative_station_m": -65,
+          "ordered_paint_offsets_right_m": [
+            -4.375,
+            3.125
+          ],
+          "uncertainty_m": 0.75
+        }
+      ]
+    },
+    {
+      "witness_id": "a59259c4b2766ff4",
+      "image_sha256": "551a1890329aac701438178d806f5e8a05c1ed145e6b4a38275f50d512737047",
+      "registration_sha256": "95e37408eac7e693701f6af447b36efc1793a14275133197c8a9074587e7a6ef",
+      "visible_marking_change_relative_m": [
+        120,
+        145
+      ],
+      "marking_description": "Eastbound at the Platt Street connection, the driver-right solid separator past the overcrossing changes to short dashes farther downstream.",
+      "remaining_unknowns": [
+        "The overcrossing obscures the beginning of the right-side opening; this bracket is not its start.",
+        "Upstream painted gore at driver left is separate and must not drive the right-side width recipe.",
+        "Grade and exact connector ownership cannot be certified from this imagery."
+      ],
+      "cross_sections": [
+        {
+          "relative_station_m": 65,
+          "ordered_paint_offsets_right_m": [
+            -5.9375,
+            1.5625
+          ],
+          "uncertainty_m": 0.75
+        },
+        {
+          "relative_station_m": 100,
+          "ordered_paint_offsets_right_m": [
+            -5.3125,
+            2.8125
+          ],
+          "uncertainty_m": 0.75
+        },
+        {
+          "relative_station_m": 120,
+          "ordered_paint_offsets_right_m": [
+            -4.375,
+            -0.625,
+            3.125
+          ],
+          "uncertainty_m": 0.75
+        }
+      ]
+    }
+  ]
+}
