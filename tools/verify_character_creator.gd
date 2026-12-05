@@ -54,6 +54,9 @@ func _run() -> void:
 		await _focus_by_tab(creator._preview_toggle)
 		await _pad(JOY_BUTTON_A)
 		_check(creator._preview_panel.visible and not creator._inspector.visible, "compact preview takes the available body")
+		var bounds := get_viewport().get_visible_rect()
+		_check(bounds.encloses(creator._anim_dropdown.get_global_rect()) and bounds.encloses(_find_button(creator, "Start Game").get_global_rect()),
+			"compact preview keeps the animation and exit controls inside the canvas")
 		await _capture("compact-preview")
 		await _pad(JOY_BUTTON_B)
 		_check(creator._inspector.visible and not creator._preview_panel.visible, "compact preview Back restores editing")
@@ -74,19 +77,19 @@ func _run() -> void:
 			await _capture("wardrobe-picker")
 			await _pad(JOY_BUTTON_B)
 			_check(creator._active_clothing_picker == null and get_viewport().gui_get_focus_owner() == slot, "grid Cancel restores slot")
+	if "--extras" in OS.get_cmdline_user_args():
+		await _exercise_dye(creator)
 	await _pad(JOY_BUTTON_LEFT_SHOULDER)
 	var swatch := creator._color_refs["hair_color"].picker as ColorPickerButton
+	var original_hex := str(creator._working.get("hair_color_hex", ""))
 	if await _focus_by_tab(swatch):
 		await _pad(JOY_BUTTON_A)
 		_check(swatch.get_popup().visible, "pad opens custom color swatch")
 		await _pad(JOY_BUTTON_B)
 		_check(not swatch.get_popup().visible and swatch.has_focus(), "color Cancel restores swatch")
-	await _focus_by_tab(creator._section_picker)
-	await _pad(JOY_BUTTON_A)
-	_check(creator._section_picker._custom_popup_open, "raw pad opens searchable category")
-	await _pad(JOY_BUTTON_DPAD_UP)
-	await _pad(JOY_BUTTON_A)
-	_check(not creator._section_picker._custom_popup_open and creator._active_section != 1, "raw D-pad and confirm select category")
+		_check(str(creator._working.get("hair_color_hex", "")) == original_hex, "dismissing the custom picker preserves exact preset identity")
+	await _exercise_palette(creator)
+	await _open_identity(creator)
 	if await _focus_by_tab(creator._actions_open):
 		await _pad(JOY_BUTTON_A)
 		_check(creator._actions_panel.visible, "raw pad opens character actions")
@@ -216,12 +219,84 @@ func _exercise_save_picker(creator: CharacterCreator) -> void:
 		"cancelled modpack save leaves the profile pack untouched")
 
 
-func _exercise_authoring(creator: CharacterCreator) -> void:
-	if not await _focus_by_tab(creator._section_picker):
+func _exercise_dye(creator: CharacterCreator) -> void:
+	var slot := EquipmentData.Slot.ARMOR
+	# Seed one dyeable garment in this private draft, then exercise the actual controls.
+	creator._on_clothing_item_picked("archmagetunic", slot)
+	var opener := creator._clothing_rows[slot].opener as Button
+	if not await _focus_by_tab(opener):
 		return
+	await _key(KEY_ENTER)
+	var palette := creator._palette
+	if not _check(palette.visible and palette._tiles[0].has_focus(), "garment opens its own named colorways"):
+		return
+	await _key(KEY_RIGHT)
+	await _key(KEY_ENTER)
+	var id := str(creator._palette_options()[1])
+	_check(not palette.visible and opener.has_focus() and creator._working_loadout_palettes.get(slot) == id,
+		"keyboard garment preset applies actual registry ID and restores opener")
+
+
+func _exercise_palette(creator: CharacterCreator) -> void:
+	var refs := creator._color_refs["hair_color"] as Dictionary
+	var opener := refs.opener as Button
+	if not await _focus_by_tab(opener):
+		return
+	var start := int(creator._working.hair_color)
+	var original_hex := str(creator._working.get("hair_color_hex", ""))
+	await _key(KEY_ENTER)
+	var palette := creator._palette
+	var initial_focus := start if original_hex.is_empty() else 0
+	if not _check(palette.visible and palette._tiles[initial_focus].has_focus(), "palette opens on equipped preset or first choice for a custom color"):
+		return
+	var key := KEY_LEFT if initial_focus % palette._grid.columns > 0 else KEY_RIGHT
+	await _key(key)
+	var target := palette._tiles.find(get_viewport().gui_get_focus_owner())
+	_check(target >= 0 and target != initial_focus, "keyboard moves focus within the palette")
+	await _key(KEY_ESCAPE)
+	_check(not palette.visible and opener.has_focus() and int(creator._working.hair_color) == start
+		and str(creator._working.get("hair_color_hex", "")) == original_hex, "palette Escape preserves exact color and restores opener")
 	await _pad(JOY_BUTTON_A)
-	await _pad(JOY_BUTTON_DPAD_UP)
+	await _pad(JOY_BUTTON_DPAD_LEFT if key == KEY_LEFT else JOY_BUTTON_DPAD_RIGHT)
 	await _pad(JOY_BUTTON_A)
+	_check(not palette.visible and opener.has_focus() and int(creator._working.hair_color) == target,
+		"D-pad confirms a named preset, applies it and restores its opener")
+	_check(refs.value.text == CosmeticsCatalog.HAIR_COLORS[target].name and str(creator._working.get("hair_color_hex", "")).is_empty(),
+		"chosen name and preset override agree")
+	await _pad(JOY_BUTTON_A)
+	_check(palette._tiles[target].has_focus() and palette._tiles[target].button_pressed, "reopened palette focuses equipped preset")
+	await _pad(JOY_BUTTON_DPAD_RIGHT if key == KEY_LEFT else JOY_BUTTON_DPAD_LEFT)
+	_check(palette._tiles[target].button_pressed and not palette._tiles[target].has_focus(), "equipped check stays visible as focus moves")
+	await _capture("hair-palette")
+	await _pad(JOY_BUTTON_B)
+	_check(not palette.visible and opener.has_focus() and int(creator._working.hair_color) == target,
+		"pad Cancel preserves chosen preset and restores opener")
+	await _capture("appearance-edit")
+	await _click(opener)
+	if _check(palette.visible, "mouse opens the preset grid after controller use"):
+		await _click(palette._tiles[initial_focus])
+		_check(not palette.visible and opener.has_focus() and int(creator._working.hair_color) == initial_focus,
+			"mouse selects a preset and restores the opener")
+
+
+func _open_identity(creator: CharacterCreator) -> void:
+	if creator._rail.is_visible_in_tree():
+		var category := creator._category_buttons[1]
+		if not await _focus_by_tab(category):
+			return
+		await _pad(JOY_BUTTON_DPAD_UP)
+		await _pad(JOY_BUTTON_A)
+		_check(creator._category_buttons[0].button_pressed and not category.button_pressed, "category rail retains exactly one selection")
+	elif await _focus_by_tab(creator._section_picker):
+		await _pad(JOY_BUTTON_A)
+		_check(creator._section_picker._custom_popup_open, "raw pad opens searchable category")
+		await _pad(JOY_BUTTON_DPAD_UP)
+		await _pad(JOY_BUTTON_A)
+	_check(creator._active_section == 0, "raw D-pad and confirm select Identity")
+
+
+func _exercise_authoring(creator: CharacterCreator) -> void:
+	await _open_identity(creator)
 	if not _check(creator._active_section == 0, "identity reachable by pad"):
 		return
 	if not await _focus_by_tab(creator._name_input):
@@ -250,6 +325,17 @@ func _type_character(code: Key, value: String) -> void:
 	await _dispatch(event)
 
 
+func _click(control: Control) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = control.get_global_rect().get_center()
+	event.global_position = event.position
+	for down in [true, false]:
+		event.pressed = down
+		get_viewport().push_input(event, true)
+		await _frames()
+
+
 func _wheel(hover: Control) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_WHEEL_UP
@@ -266,6 +352,18 @@ func _check_layout(creator: CharacterCreator) -> void:
 	_check(primary != null and bounds.encloses(primary.get_global_rect().grow(-0.1)), "primary action inside canvas")
 	_check(bounds.encloses(creator._inspector.get_global_rect().grow(-0.1)), "inspector inside canvas")
 	_check(creator._compact or bounds.encloses(creator._preview_frame.get_global_rect().grow(-0.1)), "preview inside canvas")
+	var refs := creator._color_refs["hair_color"] as Dictionary
+	var grid_button := refs.opener as Button
+	var strip := grid_button.get_parent() as HBoxContainer
+	var before := strip.get_child(0) as Button
+	var after := strip.get_child(2) as Button
+	_check(before.get_global_rect().end.x <= grid_button.global_position.x
+		and grid_button.get_global_rect().end.x <= after.global_position.x
+		and absf(before.get_global_rect().end.x - grid_button.global_position.x) <= 2,
+		"preset opener sits in a connected strip between the steppers")
+	_check((refs.value as Label).get_global_rect().end.y <= strip.global_position.y
+		and (refs.picker as ColorPickerButton).get_global_rect().end.y <= strip.global_position.y,
+		"current value and custom swatch sit above their step controls")
 	print("FQ_CREATOR layout ", DisplayServer.window_get_size(), " canvas ", bounds.size, " creator ", creator.size,
 		" inspector ", creator._inspector.size, " preview ", creator._preview_frame.size, " compact ", creator._compact)
 
@@ -367,7 +465,18 @@ func _capture(name: String) -> void:
 	await _frames(4)
 	await RenderingServer.frame_post_draw
 	var path := _evidence.path_join(name + ".png")
-	_check(get_viewport().get_texture().get_image().save_png(path) == OK, "captured " + path)
+	if "--window-capture" in OS.get_cmdline_user_args():
+		# Xwayland omits screen_get_image. Capture only the game's native X11 window,
+		# including the letterbox that is outside Godot's rendered viewport texture.
+		var xid := DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE)
+		if not _check(DisplayServer.get_name() == "X11" and xid > 0, "native X11 game window available"):
+			return
+		var result := OS.execute("import", ["-silent", "-window", "0x%x" % xid, path])
+		if _check(result == 0, "captured " + path):
+			var capture := Image.load_from_file(path)
+			_check(capture != null and capture.get_size() == DisplayServer.window_get_size(), "capture covers the native window")
+	else:
+		_check(get_viewport().get_texture().get_image().save_png(path) == OK, "captured " + path)
 
 
 func _check(result: bool, label: String) -> bool:

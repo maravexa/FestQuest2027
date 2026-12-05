@@ -3,6 +3,10 @@ class_name CharacterCreator
 extends Control
 
 const TEXT_CONTEXT := &"main_title"
+const HIERARCHY := preload("res://shared/ui/design/editor_hierarchy.gd")
+const OPTION := preload("res://ff27/scripts/creator_option.gd")
+const PALETTE := preload("res://ff27/scripts/creator_palette.gd")
+const ACCENT := OPTION.ACCENT
 const SAFE := preload("res://shared/ui/design/safe_region.gd")
 const KEYBOARD := preload("res://shared/ui/keyboard_viewport.gd")
 const OVERLAYS := preload("res://shared/ui/overlay_host.gd")
@@ -64,8 +68,8 @@ var _preview_model: Node3D = null
 var _animator: HumanoidAnimator = null
 var _ik: HumanoidIK = null
 ## Continuous zoom: current (animated) + wheel-set target (0 = full body, 1 = face close-up).
-var _zoom: float = 0.0
-var _zoom_target: float = 0.0
+var _zoom: float = 0.78
+var _zoom_target: float = 0.78
 ## Head look-at: the draggable target node the head turns toward + its current offset from LOOK_REST.
 var _look_target: Node3D = null
 var _look_offset: Vector2 = Vector2.ZERO
@@ -209,6 +213,15 @@ var _pad_preview_axes: Dictionary = {}
 var _last_nav_from_stick := false
 var _stick_repeat := ActionNavigation.new()
 var _stick_direction := Vector2i.ZERO
+var _rail := VBoxContainer.new()
+var _category_buttons: Array[Button] = []
+var _feature_pairs: Array[BoxContainer] = []
+var _appearance_body := HBoxContainer.new()
+var _palette: PALETTE
+var _portrait_sections: Array[int] = []
+var _portrait_view := true
+var _portrait_zoom := 0.78
+var _body_zoom := 0.0
 var _section_scroll: Dictionary = {}
 var _base_label: Label
 
@@ -399,6 +412,12 @@ func _set_input_mode(mode: StringName) -> void:
 func _update_hint() -> void:
 	if _hint == null:
 		return
+	if is_instance_valid(_palette) and _palette.visible:
+		match _input_mode:
+			&"pad": _hint.text = "D-pad / stick  Move    Confirm  Apply preset    Back  Close"
+			&"keyboard": _hint.text = "Arrows  Move    Enter  Apply preset    Esc  Close"
+			_: _hint.text = "Choose a preset to apply it."
+		return
 	if _preview_editing:
 		_hint.text = "Move target · Confirm to paint · Back to exit" if _paint_mode else "Move target · Back to exit"
 		return
@@ -497,7 +516,7 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "Character Creator"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"context": TEXT_CONTEXT})
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"context": TEXT_CONTEXT, "base_size": 36, "color": HIERARCHY.heading_color(ACCENT)})
 	header.add_child(title)
 	_actions_open = _action("Character actions", _open_actions)
 	header.add_child(_actions_open)
@@ -531,6 +550,10 @@ func _build_ui() -> void:
 	var primary := "Start Game" if OverworldBootParams.creator_starts_overworld else "Select"
 	footer.add_child(_action(primary, _on_select, Color("#70dfaa")))
 	_build_actions()
+	_palette = PALETTE.new()
+	_palette.inspector = _inspector
+	add_child(_palette)
+	_palette.visibility_changed.connect(_update_hint)
 
 
 func _action(label: String, callback: Callable, accent: Color = Color.TRANSPARENT) -> Button:
@@ -608,6 +631,7 @@ func _layout() -> void:
 	_inspector.visible = not _compact_preview
 	_preview_toggle.visible = _compact
 	_preview_toggle.text = "Edit" if _compact_preview else "Preview"
+	_layout_categories()
 	if previous != null and not previous.is_visible_in_tree():
 		_focus_or(_preview_toggle, _tab_appearance_btn)
 
@@ -627,7 +651,7 @@ func _bind_text_roles(parent: Node) -> void:
 	for child: Node in parent.get_children():
 		if child is Label and not child.has_node(^"UITextResponder"):
 			var role := UITextStandard.Role.CAPTION if child.get_theme_font_size("font_size") < 15 else UITextStandard.Role.BODY
-			UITextStandard.attach(child, role, {"context": TEXT_CONTEXT})
+			UITextStandard.attach(child, role, {"context": TEXT_CONTEXT, "keep_color": child.has_theme_color_override("font_color")})
 		if child is LineEdit:
 			UITextStandard.attach(child, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT})
 		if child is Control and child.focus_mode != Control.FOCUS_NONE and not child is TextureButton:
@@ -640,12 +664,21 @@ func _bind_text_roles(parent: Node) -> void:
 		_bind_text_roles(child)
 
 
+func _shell() -> PanelContainer:
+	var panel := PanelContainer.new()
+	var shell := StyleBoxFlat.new()
+	shell.bg_color = Color("#101722")
+	shell.set_corner_radius_all(8)
+	shell.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", shell)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return panel
+
+
 ## The LEFT half: the framed 3D preview (fills) with the character name + switch arrows above it and
 ## the animations dropdown below it.
 func _build_left_panel() -> Control:
-	var panel: PanelContainer = PanelContainer.new()
-	MenuStyle.apply_popup_panel(panel)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var panel := _shell()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
@@ -692,11 +725,25 @@ func _build_left_panel() -> Control:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(frame)
 
+	# A neutral studio backdrop separates dark hair and clothing from the preview frame.
+	var studio := TextureRect.new()
+	var gradient := GradientTexture2D.new()
+	gradient.gradient = Gradient.new()
+	gradient.gradient.colors = PackedColorArray([Color("#465260"), Color("#18212B")])
+	gradient.fill = GradientTexture2D.FILL_RADIAL
+	gradient.fill_from = Vector2(0.50, 0.40)
+	gradient.fill_to = Vector2(1.04, 1.0)
+	studio.texture = gradient
+	studio.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	studio.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(studio)
+
 	var svc: SubViewportContainer = SubViewportContainer.new()
 	svc.stretch = true
 	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	svc.custom_minimum_size = Vector2(260, 260)
+	# Keep preview controls and the footer reachable at the largest UI scales.
+	svc.custom_minimum_size = Vector2(260, 96)
 	# Let the scroll wheel fall through the 3D viewport to the frame, which drives the zoom.
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(svc)
@@ -719,15 +766,19 @@ func _build_left_panel() -> Control:
 	_preview_viewport.add_child(env)
 
 	var light: DirectionalLight3D = DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-40.0, 35.0, 0.0)
+	light.rotation_degrees = Vector3(-30.0, 25.0, 0.0)
 	light.light_energy = 1.2
 	_preview_viewport.add_child(light)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-12, -40, 0)
+	fill.light_energy = 0.55
+	_preview_viewport.add_child(fill)
 
 	_preview_camera = Camera3D.new()
 	_preview_camera.fov = 45.0
 	_preview_camera.current = true
 	_preview_viewport.add_child(_preview_camera)
-	_apply_zoom()  # park the camera at the current framing (full body by default)
+	_apply_zoom()
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -756,8 +807,7 @@ func _build_left_panel() -> Control:
 	toolbar.add_child(_preview_interact)
 	var anim_row := HBoxContainer.new()
 	col.add_child(anim_row)
-	var anim_label := Label.new()
-	anim_label.text = "Animation"
+	var anim_label := UITextStandard.make_label(UITextStandard.Role.BODY, "Animation", {"context": TEXT_CONTEXT, "color": HIERARCHY.FIELD_LABEL})
 	anim_row.add_child(anim_label)
 	_anim_dropdown = ThemedDropdown.make(TEXT_CONTEXT)
 	(_anim_dropdown as ThemedDropdown).arrows_open_popup = false
@@ -780,9 +830,7 @@ func _build_left_panel() -> Control:
 
 ## The RIGHT half: a two-tab panel (Appearance / Clothing).
 func _build_right_panel() -> Control:
-	var panel: PanelContainer = PanelContainer.new()
-	MenuStyle.apply_popup_panel(panel)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var panel := _shell()
 
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
@@ -804,23 +852,46 @@ func _build_right_panel() -> Control:
 	_tab_clothing_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(_tab_clothing_btn)
 
-	# Tab contents (both built once, toggled by visibility).
+	# Expose every appearance category beside its settings. On narrow inspectors
+	# the same category model switches to the existing searchable dropdown.
 	_section_picker = ThemedDropdown.make(TEXT_CONTEXT)
 	_section_picker.arrows_open_popup = false
 	_section_picker.prefer_selected_match = true
-	_section_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_section_picker.item_selected.connect(_show_section)
 	col.add_child(_section_picker)
+	_appearance_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_appearance_body.add_theme_constant_override("separation", 12)
+	col.add_child(_appearance_body)
+	_rail.custom_minimum_size.x = 144
+	_rail.add_theme_constant_override("separation", 5)
+	_rail.add_child(_subheading("Categories"))
+	_appearance_body.add_child(_rail)
 	_appearance_content = _build_appearance_content()
 	_appearance_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(_appearance_content)
-
+	_appearance_body.add_child(_appearance_content)
+	_appearance_body.resized.connect(_layout_categories)
 	_clothing_content = _build_clothing_content()
 	_clothing_content.hide()
 	_clothing_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_clothing_content)
 
 	return panel
+
+
+func _layout_categories() -> void:
+	var previous := get_viewport().gui_get_focus_owner()
+	var was_in_rail := previous != null and _rail.is_ancestor_of(previous)
+	var usable_height := size.y - _margin.get_theme_constant("margin_top") - _margin.get_theme_constant("margin_bottom")
+	var show_rail := _appearance_body.size.x >= 690 and usable_height >= 600
+	_rail.visible = show_rail
+	_section_picker.visible = _appearance_active and not show_rail
+	if _inspector != null and _inspector.is_visible_in_tree() and _appearance_active:
+		if not show_rail and was_in_rail:
+			_section_picker.grab_focus()
+		elif show_rail and previous == _section_picker:
+			_category_buttons[_active_section].grab_focus()
+	for pair in _feature_pairs:
+		pair.vertical = _appearance_body.size.x - (160 if show_rail else 0) < 470
 
 
 ## The identity strip: the working character's Name + Description fields and a Base body selector
@@ -838,7 +909,7 @@ func _build_identity_section() -> Control:
 	name_lbl.text = "Name"
 	name_lbl.custom_minimum_size = Vector2(92, 0)
 	name_lbl.add_theme_font_size_override("font_size", 16)
-	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	name_lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	name_row.add_child(name_lbl)
 	_name_input = LineEdit.new()
 	_name_input.placeholder_text = "Character name"
@@ -859,7 +930,7 @@ func _build_identity_section() -> Control:
 	desc_lbl.text = "Description"
 	desc_lbl.custom_minimum_size = Vector2(92, 0)
 	desc_lbl.add_theme_font_size_override("font_size", 16)
-	desc_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	desc_lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	desc_row.add_child(desc_lbl)
 	_desc_input = LineEdit.new()
 	_desc_input.placeholder_text = "A short description"
@@ -880,7 +951,7 @@ func _build_identity_section() -> Control:
 	base_lbl.text = "Base body"
 	base_lbl.custom_minimum_size = Vector2(92, 0)
 	base_lbl.add_theme_font_size_override("font_size", 16)
-	base_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	base_lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	base_row.add_child(base_lbl)
 	_base_label = Label.new()
 	_base_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -890,8 +961,7 @@ func _build_identity_section() -> Control:
 	return col
 
 
-## Appearance tab: hairstyle / eyebrow style cyclers, then the three colour axes (palette cycler +
-## colour picker w/ hex). Scrolls when it can't fit.
+## The active appearance category scrolls independently of its navigation and the model.
 func _build_appearance_content() -> Control:
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -902,10 +972,9 @@ func _build_appearance_content() -> Control:
 	col.add_theme_constant_override("separation", 8)
 	scroll.add_child(col)
 
-	# STYLE + COLOUR on one line per feature (style cycler first, then its colour). Eyebrow colour is its
-	# own axis, decoupled from hair. Skin has no style, so it stays a colour-only row.
-	_add_section(col, "Identity").add_child(_build_identity_section())
-	var fields := _add_section(col, "Style and color")
+	# Each feature owns its style and color. Skin has only a tone.
+	_group(_add_section(col, "Identity"), "Character details").add_child(_build_identity_section())
+	var fields := _add_section(col, "Style and color", true)
 	var hair_row: Dictionary = _add_appearance_row(fields, "Hair", &"hair", "hair_color")
 	_hair_value = hair_row["style"]
 	_color_refs["hair_color"] = hair_row["color"]
@@ -918,9 +987,9 @@ func _build_appearance_content() -> Control:
 	var lip_row: Dictionary = _add_appearance_row(fields, "Lips", &"lip_style", "lip_color")
 	_lips_value = lip_row["style"]
 	_color_refs["lip_color"] = lip_row["color"]
-	_color_refs["skin"] = _add_color_axis(fields, "Skin", "skin")
+	_color_refs["skin"] = _add_color_axis(_group(fields, "Skin"), "Tone", "skin", "Skin tone")
 
-	fields = _add_section(col, "Build")
+	fields = _group(_add_section(col, "Build"), "Body shape")
 	# Master gender macro: MorphComposer uses it to set the granular region DEFAULTS (it reshapes the body
 	# live), while the per-region sliders below offset on top. It no longer overwrites the region sliders.
 	_body_master = _add_body_slider(fields, "Feminine ⟷ Masculine", CosmeticsCatalog.BODY_MASTER_KEY)
@@ -929,6 +998,7 @@ func _build_appearance_content() -> Control:
 	for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(fields, str(axis["name"]), str(axis["key"]))
 	# Body-composition sliders (weight / muscle); independent of gender.
+	fields = _group(_sections.back(), "Composition")
 	for axis: Dictionary in CosmeticsCatalog.BODY_COMP_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(fields, str(axis["name"]), str(axis["key"]))
 
@@ -936,21 +1006,21 @@ func _build_appearance_content() -> Control:
 	build_hint.text = "Middle = neutral. Master sets the gendered default; per-region sliders fine-tune. Worn clothing follows."
 	build_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	build_hint.add_theme_font_size_override("font_size", 13)
-	build_hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	build_hint.add_theme_color_override("font_color", HIERARCHY.HELP)
 	fields.add_child(build_hint)
 
 	# Heritage / ethnicity (additive — slide from base toward each heritage; 0 = none).
-	fields = _add_section(col, "Heritage")
+	fields = _group(_add_section(col, "Heritage"), "Ancestry blend")
 	for axis: Dictionary in CosmeticsCatalog.ETHNICITY_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(fields, str(axis["name"]), str(axis["key"]))
 
 	# Face-sculpt sliders (the baked face.* morphs).
-	fields = _add_section(col, "Face")
+	fields = _group(_add_section(col, "Face", true), "Facial features")
 	for axis: Dictionary in CosmeticsCatalog.FACE_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(fields, str(axis["name"]), str(axis["key"]))
 
 	# Skeletal scale (bones/skeleton, not morphs): overall size, vertical-only height, split arm + leg length.
-	fields = _add_section(col, "Proportions")
+	fields = _group(_add_section(col, "Proportions"), "Skeletal proportions")
 	for axis: Dictionary in CosmeticsCatalog.SKELETAL_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(fields, str(axis["name"]), str(axis["key"]))
 
@@ -958,22 +1028,31 @@ func _build_appearance_content() -> Control:
 	prop_hint.text = "Overall Scale resizes the whole body; Height stretches vertically only (width is the Weight slider above)."
 	prop_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prop_hint.add_theme_font_size_override("font_size", 13)
-	prop_hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	prop_hint.add_theme_color_override("font_color", HIERARCHY.HELP)
 	fields.add_child(prop_hint)
 
-	_build_tattoo_section(_add_section(col, "Tattoo"))
+	_build_tattoo_section(_group(_add_section(col, "Tattoo"), "Tattoo brush"))
 	_section_picker.select(1)
 	_show_section(1)
 	return scroll
 
 
-## TATTOO paint-mode controls (character Phase 4): a paint-mode toggle, brush / colour / size / layer,
-## symmetry, and undo / clear. With paint mode on, dragging on the preview stamps strokes into the working
-## TattooDesign; the preview re-bakes + re-composites live. The design persists into CharacterDefinition.tattoo
-## (via CharacterDefinitionBridge) and exports as a shareable .tres.
-func _add_section(parent: VBoxContainer, title: String) -> VBoxContainer:
+## One section model backs the category rail and the compact dropdown.
+func _add_section(parent: VBoxContainer, title: String, portrait: bool = false) -> VBoxContainer:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 10)
+	var index := _sections.size()
+	if portrait:
+		_portrait_sections.append(index)
+	var button := Button.new()
+	button.text = title
+	button.toggle_mode = true
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = UITouch.button_height(48)
+	UITextStandard.attach(button, UITextStandard.Role.HEADER, {"context": TEXT_CONTEXT, "base_size": 18})
+	button.pressed.connect(_show_section.bind(index))
+	_category_buttons.append(button)
+	_rail.add_child(button)
 	_section_picker.add_item(title)
 	_sections.append(section)
 	parent.add_child(section)
@@ -986,14 +1065,43 @@ func _show_section(index: int) -> void:
 	var scroll := _sections[index].get_parent().get_parent() as ScrollContainer
 	_section_scroll[_active_section] = scroll.scroll_vertical
 	_active_section = index
+	_section_picker.select(index)
+	_frame_category()
 	if index != _sections.size() - 1 and _paint_mode:
 		_paint_toggle.button_pressed = false
 	for i: int in range(_sections.size()):
 		_sections[i].visible = i == index
+		_style_category(_category_buttons[i], i == index)
 	scroll.set_deferred("scroll_vertical", _section_scroll.get(index, 0))
 	if _section_picker.has_focus():
 		var previous: WeakRef = _section_focus.get(index)
 		_focus_or(previous.get_ref() if previous != null else null, _section_picker)
+
+
+## Selection keeps its raised fill and mint rail when the gold focus outline moves.
+func _style_category(button: Button, active: bool) -> void:
+	button.set_pressed_no_signal(active)
+	var normal := HIERARCHY.group_style(ACCENT)
+	normal.border_width_left = 5 if active else 0
+	normal.bg_color = Color("#294340") if active else Color("#18202D")
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var box := normal.duplicate() as StyleBoxFlat
+		if state.begins_with("hover"):
+			box.bg_color = box.bg_color.lightened(0.10)
+		button.add_theme_stylebox_override(state, box)
+	for state in ["font_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(state, HIERARCHY.VALUE if active else HIERARCHY.FIELD_LABEL)
+
+
+func _group(parent: VBoxContainer, title: String) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", HIERARCHY.group_style(ACCENT))
+	parent.add_child(panel)
+	var fields := VBoxContainer.new()
+	fields.add_theme_constant_override("separation", 5)
+	panel.add_child(fields)
+	fields.add_child(_subheading(title))
+	return fields
 
 
 func _build_tattoo_section(col: VBoxContainer) -> void:
@@ -1005,30 +1113,12 @@ func _build_tattoo_section(col: VBoxContainer) -> void:
 	_paint_toggle.toggled.connect(_on_paint_mode_toggled)
 	col.add_child(_paint_toggle)
 
-	# Brush cycler.
-	var brush_row: HBoxContainer = HBoxContainer.new()
-	brush_row.add_theme_constant_override("separation", 6)
-	col.add_child(brush_row)
-	var blbl: Label = Label.new()
-	blbl.text = "Brush"
-	blbl.custom_minimum_size = Vector2(70, 0)
-	blbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	brush_row.add_child(blbl)
-	var bprev: Button = Button.new()
-	bprev.text = "◀"
-	MenuStyle.style_menu_button(bprev, 14, 30, 28)
-	bprev.pressed.connect(_on_brush_cycle.bind(-1))
-	brush_row.add_child(bprev)
-	_paint_brush_value = Label.new()
-	_paint_brush_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_paint_brush_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_paint_brush_value.add_theme_color_override("font_color", Color.WHITE)
-	brush_row.add_child(_paint_brush_value)
-	var bnext: Button = Button.new()
-	bnext.text = "▶"
-	MenuStyle.style_menu_button(bnext, 14, 30, 28)
-	bnext.pressed.connect(_on_brush_cycle.bind(1))
-	brush_row.add_child(bnext)
+	var brush := OPTION.new()
+	brush.configure("Brush")
+	brush.add_step("◀", "Previous brush", _on_brush_cycle.bind(-1))
+	brush.add_step("▶", "Next brush", _on_brush_cycle.bind(1))
+	_paint_brush_value = brush.value
+	col.add_child(brush)
 
 	# Colour + size.
 	var col_row: HBoxContainer = HBoxContainer.new()
@@ -1037,13 +1127,14 @@ func _build_tattoo_section(col: VBoxContainer) -> void:
 	var clbl: Label = Label.new()
 	clbl.text = "Ink"
 	clbl.custom_minimum_size = Vector2(70, 0)
-	clbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	clbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	col_row.add_child(clbl)
 	_paint_swatch = ColorPickerButton.new()
 	_wire_color_popup(_paint_swatch)
 	_paint_swatch.color = Color.BLACK
 	_paint_swatch.color_changed.connect(_on_ink_color_changed)
 	col_row.add_child(_paint_swatch)
+	col_row.add_child(UITextStandard.make_label(UITextStandard.Role.BODY, "Size", {"context": TEXT_CONTEXT, "color": HIERARCHY.FIELD_LABEL}))
 	_paint_size = HSlider.new()
 	_paint_size.min_value = 0.005
 	_paint_size.max_value = 0.08
@@ -1053,24 +1144,12 @@ func _build_tattoo_section(col: VBoxContainer) -> void:
 	_paint_size.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col_row.add_child(_paint_size)
 
-	# Symmetry cycler.
-	var sym_row: HBoxContainer = HBoxContainer.new()
-	sym_row.add_theme_constant_override("separation", 6)
-	col.add_child(sym_row)
-	var slbl: Label = Label.new()
-	slbl.text = "Symmetry"
-	slbl.custom_minimum_size = Vector2(70, 0)
-	slbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	sym_row.add_child(slbl)
-	var sym_btn: Button = Button.new()
-	MenuStyle.style_menu_button(sym_btn, 14, 0, 28)
-	sym_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sym_btn.pressed.connect(_on_symmetry_cycle)
-	sym_row.add_child(sym_btn)
-	_paint_sym_value = Label.new()
-	_paint_sym_value.add_theme_color_override("font_color", Color.WHITE)
-	sym_btn.add_child(_paint_sym_value)
-	_paint_sym_value.set_anchors_preset(Control.PRESET_CENTER)
+	var symmetry := OPTION.new()
+	symmetry.configure("Symmetry")
+	symmetry.add_step("◀", "Previous symmetry", _on_symmetry_cycle.bind(-1))
+	symmetry.add_step("▶", "Next symmetry", _on_symmetry_cycle.bind(1))
+	_paint_sym_value = symmetry.value
+	col.add_child(symmetry)
 
 	# Undo / Clear.
 	var act_row: HBoxContainer = HBoxContainer.new()
@@ -1093,7 +1172,7 @@ func _build_tattoo_section(col: VBoxContainer) -> void:
 	tip.text = "Turn Paint Mode on, then drag on the character to ink. Tattoos ride morphs and show in portraits."
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.add_theme_font_size_override("font_size", 13)
-	tip.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	tip.add_theme_color_override("font_color", HIERARCHY.HELP)
 	col.add_child(tip)
 
 	_refresh_tattoo_ui()
@@ -1172,8 +1251,8 @@ func _on_ink_color_changed(_c: Color) -> void:
 		_painter.color = _paint_swatch.color
 
 
-func _on_symmetry_cycle() -> void:
-	_paint_symmetry = wrapi(_paint_symmetry + 1, 0, 3)  # OFF / AXIS_U / AXIS_V
+func _on_symmetry_cycle(direction: int) -> void:
+	_paint_symmetry = wrapi(_paint_symmetry + direction, 0, 3)  # OFF / AXIS_U / AXIS_V
 	if _painter != null:
 		_painter.symmetry = _paint_symmetry
 	_refresh_tattoo_ui()
@@ -1269,13 +1348,6 @@ func _build_clothing_content() -> Control:
 	col.add_theme_constant_override("separation", 6)
 	scroll.add_child(col)
 
-	var intro: Label = Label.new()
-	intro.text = "Tap a slot's preview to choose what your character wears."
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.add_theme_font_size_override("font_size", 14)
-	intro.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-	col.add_child(intro)
-
 	# One row per slot: a clickable thumbnail of the worn item + its name. The grid picker (opened on tap)
 	# carries the full per-category choices, so the tab itself stays compact and readable. Slots in display
 	# order: head → torso → hands → legs → feet, then weapons / neck / back.
@@ -1286,8 +1358,13 @@ func _build_clothing_content() -> Control:
 		EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER,
 	]
 	_clothing_rows.clear()
+	var group: VBoxContainer
 	for slot: int in slot_order:
-		col.add_child(_make_clothing_row(slot))
+		match slot:
+			EquipmentData.Slot.HELMET: group = _group(col, "Clothing and armor")
+			EquipmentData.Slot.WEAPON: group = _group(col, "Weapons")
+			EquipmentData.Slot.AMULET: group = _group(col, "Accessories")
+		group.add_child(_make_clothing_row(slot))
 
 	var fit: VBoxContainer = preload("res://shared/ui/editor_section.gd").add(col, "Adjust Fit")
 	(fit.get_parent().get_child(0) as Button).button_pressed = false
@@ -1331,7 +1408,7 @@ func _make_clothing_row(slot: int) -> Control:
 	var slot_lbl: Label = Label.new()
 	slot_lbl.text = str(EquipmentData.SLOT_NAMES.get(slot, ""))
 	slot_lbl.add_theme_font_size_override("font_size", 12)
-	slot_lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	slot_lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	txt.add_child(slot_lbl)
 	var item_lbl: Label = Label.new()
 	item_lbl.add_theme_font_size_override("font_size", 16)
@@ -1339,32 +1416,22 @@ func _make_clothing_row(slot: int) -> Control:
 	item_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	txt.add_child(item_lbl)
 
-	# Colourway scroller (◀ Default ▶): only shown for a dyeable (skinned) garment. Flips the worn item's
-	# ClothingPalette without a per-colour item — one base garment serves every element tint.
-	var pal_row: HBoxContainer = HBoxContainer.new()
-	pal_row.add_theme_constant_override("separation", 6)
-	pal_row.visible = false
-	var pal_prev: Button = Button.new()
-	pal_prev.text = "◀"
-	MenuStyle.style_menu_button(pal_prev, 18, 48, 48)
-	pal_prev.pressed.connect(_on_palette_cycle.bind(slot, -1))
-	pal_row.add_child(pal_prev)
-	var pal_lbl: Label = Label.new()
-	pal_lbl.text = "Default"
-	pal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pal_lbl.custom_minimum_size = Vector2(110, 0)
-	pal_lbl.add_theme_font_size_override("font_size", 13)
-	pal_lbl.add_theme_color_override("font_color", Color(0.7, 0.74, 0.84))
-	pal_row.add_child(pal_lbl)
-	var pal_next: Button = Button.new()
-	pal_next.text = "▶"
-	MenuStyle.style_menu_button(pal_next, 18, 48, 48)
-	pal_next.pressed.connect(_on_palette_cycle.bind(slot, 1))
-	pal_row.add_child(pal_next)
-	txt.add_child(pal_row)
+	var dye := OPTION.new()
+	dye.configure("Colorway")
+	dye.hide()
+	var swatch := ColorRect.new()
+	swatch.custom_minimum_size = Vector2(36, 24)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dye.summary.add_child(swatch)
+	dye.add_step("◀", "Previous colorway", _on_palette_cycle.bind(slot, -1))
+	var opener := dye.add_step("▦  Presets", "Colorway presets", _open_dyes.bind(slot))
+	dye.add_step("▶", "Next colorway", _on_palette_cycle.bind(slot, 1))
+	txt.add_child(dye)
 	row.add_child(txt)
 
-	_clothing_rows[slot] = {"thumb": thumb, "name": item_lbl, "pal_row": pal_row, "pal_label": pal_lbl}
+	_clothing_rows[slot] = {"thumb": thumb, "name": item_lbl, "pal_row": dye, "pal_label": dye.value,
+		"swatch": swatch, "opener": opener}
 	_refresh_clothing_row(slot)
 	return row
 
@@ -1385,7 +1452,7 @@ func _refresh_clothing_row(slot: int) -> void:
 	var refs: Dictionary = _clothing_rows[slot]
 	var item_lbl: Label = refs["name"]
 	var thumb: TextureButton = refs["thumb"]
-	var pal_row: HBoxContainer = refs.get("pal_row")
+	var pal_row: Control = refs.get("pal_row")
 	var id: String = str(_working_loadout.get(slot, ""))
 	thumb.set_meta(&"outfit_requested", id)
 	if id == "":
@@ -1415,11 +1482,12 @@ func _refresh_palette_label(slot: int) -> void:
 	if lbl == null:
 		return
 	var pid: String = str(_working_loadout_palettes.get(slot, ""))
-	if pid == "":
-		lbl.text = "Default"
-		return
-	var p: ClothingPalette = ClothingPaletteRegistry.get_palette(StringName(pid))
-	lbl.text = p.display_name if p != null else "Default"
+	var palette := ClothingPaletteRegistry.get_palette(StringName(pid)) if pid != "" else null
+	lbl.text = palette.display_name if palette != null else "Default"
+	var swatch := _clothing_rows[slot].swatch as ColorRect
+	swatch.visible = palette != null
+	if palette:
+		swatch.color = palette.main
 
 
 ## The colourway options for a dyeable slot: "" (Default) followed by every registered palette id.
@@ -1428,6 +1496,18 @@ func _palette_options() -> Array:
 	for p: ClothingPalette in ClothingPaletteRegistry.all_palettes():
 		out.append(String(p.id))
 	return out
+
+
+func _open_dyes(slot: int) -> void:
+	var options := _palette_options()
+	var choices: Array[Dictionary] = [{"name": "Default", "color": Color.TRANSPARENT}]
+	for index in range(1, options.size()):
+		var dye := ClothingPaletteRegistry.get_palette(options[index])
+		choices.append({"name": dye.display_name, "color": dye.main})
+	var selected := options.find(str(_working_loadout_palettes.get(slot, "")))
+	var title := str(EquipmentData.SLOT_NAMES.get(slot, "Garment")) + " colorway"
+	_palette.open(title, choices, selected, _clothing_rows[slot].opener,
+		func(index: int) -> void: _apply_dye(slot, options[index]))
 
 
 ## Cycles the worn colourway for `slot` and re-applies it live (no rebuild — repaints the worn garment).
@@ -1440,7 +1520,10 @@ func _on_palette_cycle(slot: int, dir: int) -> void:
 	if idx < 0:
 		idx = 0
 	idx = wrapi(idx + dir, 0, opts.size())
-	var pid: String = str(opts[idx])
+	_apply_dye(slot, str(opts[idx]))
+
+
+func _apply_dye(slot: int, pid: String) -> void:
 	if pid == "":
 		_working_loadout_palettes.erase(slot)
 	else:
@@ -1529,7 +1612,7 @@ func _build_fit_panel() -> Control:
 	hint.text = "Nudge how the selected gear sits in the hand. Core gear is pre-aligned — this is mainly for modded gear. Saved automatically."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	hint.add_theme_color_override("font_color", HIERARCHY.HELP)
 	box.add_child(hint)
 
 	_fit_target_option = ThemedDropdown.make(TEXT_CONTEXT)
@@ -1580,7 +1663,7 @@ func _fit_axis_label(text: String) -> Label:
 	lbl.text = text
 	lbl.custom_minimum_size = Vector2(56, 0)
 	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	return lbl
 
 
@@ -1698,47 +1781,17 @@ func _update_fit_status() -> void:
 
 ## A small section sub-heading label.
 func _subheading(text: String) -> Label:
-	var lbl: Label = Label.new()
-	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 16)
-	lbl.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45))
-	return lbl
+	return UITextStandard.make_label(UITextStandard.Role.SECTION, text, {
+		"context": TEXT_CONTEXT, "base_size": 18, "color": HIERARCHY.heading_color(ACCENT)})
 
 
-## Builds one "◀ value ▶" cycler for a STYLE axis (hair / eyebrows). Returns its value Label.
-func _add_style_cycler(parent: VBoxContainer, title: String, axis: StringName) -> Label:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	parent.add_child(row)
-
-	var name_lbl: Label = Label.new()
-	name_lbl.text = title
-	name_lbl.custom_minimum_size = Vector2(92, 0)
-	name_lbl.add_theme_font_size_override("font_size", 16)
-	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	row.add_child(name_lbl)
-
-	var prev: Button = Button.new()
-	prev.text = "◀"
-	MenuStyle.style_menu_button(prev, 16, 52, 48)
-	prev.pressed.connect(_on_style_cycle.bind(axis, -1))
-	row.add_child(prev)
-
-	var value: Label = Label.new()
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	value.custom_minimum_size = Vector2(120, 0)
-	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value.add_theme_font_size_override("font_size", 16)
-	value.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(value)
-
-	var next: Button = Button.new()
-	next.text = "▶"
-	MenuStyle.style_menu_button(next, 16, 52, 48)
-	next.pressed.connect(_on_style_cycle.bind(axis, 1))
-	row.add_child(next)
-
-	return value
+func _add_style_cycler(parent: Container, axis: StringName, feature: String) -> Label:
+	var card := OPTION.new()
+	card.configure("Style")
+	parent.add_child(card)
+	card.add_step("◀", "Previous " + feature + " style", _on_style_cycle.bind(axis, -1))
+	card.add_step("▶", "Next " + feature + " style", _on_style_cycle.bind(axis, 1))
+	return card.value
 
 
 ## Builds one body-shape slider row (name + HSlider over [0, 1], centred at NEUTRAL). `key` is the
@@ -1753,8 +1806,7 @@ func _add_body_slider(parent: VBoxContainer, title: String, key: String) -> HSli
 	name_lbl.text = title
 	name_lbl.custom_minimum_size = Vector2(150, 0)
 	name_lbl.add_theme_font_size_override("font_size", 15)
-	# The master slider reads a touch brighter than its dependent per-region sliders.
-	name_lbl.add_theme_color_override("font_color", Color(0.85, 0.82, 0.6) if key == "" else Color(0.72, 0.76, 0.85))
+	name_lbl.add_theme_color_override("font_color", HIERARCHY.FIELD_LABEL)
 	row.add_child(name_lbl)
 
 	var slider: HSlider = HSlider.new()
@@ -1779,75 +1831,39 @@ func _add_body_slider(parent: VBoxContainer, title: String, key: String) -> HSli
 	return slider
 
 
-## Builds one colour-axis row: a name, a palette cycler (◀ value ▶), a ColorPickerButton swatch whose
-## popup carries a hex field, and a hex mirror label. Returns its control references for refresh.
-func _add_color_axis(parent: VBoxContainer, title: String, axis: String) -> Dictionary:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	parent.add_child(row)
-
-	var name_lbl: Label = Label.new()
-	name_lbl.text = title
-	name_lbl.custom_minimum_size = Vector2(92, 0)
-	name_lbl.add_theme_font_size_override("font_size", 16)
-	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	row.add_child(name_lbl)
-
-	var prev: Button = Button.new()
-	prev.text = "◀"
-	MenuStyle.style_menu_button(prev, 16, 52, 48)
-	prev.pressed.connect(_on_color_cycle.bind(axis, -1))
-	row.add_child(prev)
-
-	var value: Label = Label.new()
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	value.custom_minimum_size = Vector2(84, 0)
-	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value.add_theme_font_size_override("font_size", 14)
-	value.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(value)
-
-	var next: Button = Button.new()
-	next.text = "▶"
-	MenuStyle.style_menu_button(next, 16, 52, 48)
-	next.pressed.connect(_on_color_cycle.bind(axis, 1))
-	row.add_child(next)
-
-	var picker: ColorPickerButton = ColorPickerButton.new()
-	picker.custom_minimum_size = Vector2(56, 28)
-	picker.edit_alpha = false
+## Color presets and a separate custom swatch share the same value line.
+func _add_color_axis(parent: Container, label: String, axis: String, title: String) -> Dictionary:
+	var card := OPTION.new()
+	card.configure(label)
+	parent.add_child(card)
+	var picker := ColorPickerButton.new()
 	_wire_color_popup(picker)
+	picker.custom_minimum_size = Vector2(UITouch.min_target(48), UITouch.button_height(34))
+	picker.edit_alpha = false
+	picker.accessibility_name = "Custom " + title.to_lower()
 	picker.color_changed.connect(_on_color_picked.bind(axis))
-	row.add_child(picker)
-
-	var hex: Label = Label.new()
-	hex.add_theme_font_size_override("font_size", 13)
-	hex.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
-	hex.custom_minimum_size = Vector2(70, 0)
-	hex.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(hex)
-
-	return {"value": value, "picker": picker, "hex": hex}
+	card.summary.add_child(picker)
+	card.track_focus(picker)
+	card.add_step("◀", "Previous " + title.to_lower(), _on_color_cycle.bind(axis, -1))
+	var opener := card.add_step("▦  Presets", title + " presets", _open_palette.bind(axis))
+	card.add_step("▶", "Next " + title.to_lower(), _on_color_cycle.bind(axis, 1))
+	return {"value": card.value, "picker": picker, "opener": opener, "title": title}
 
 
-## Builds one APPEARANCE row: a STYLE cycler (◀ value ▶) then a COLOUR control (◀ value ▶ + swatch) on the
-## SAME line, style first. `style_axis` is the style cycler's axis (hair / brows / eye_style); `color_axis`
-## the colour axis (hair_color / brow_color / eye_color). Returns { "style": <Label>, "color": <refs> } so
-## refresh can sync both. (Compact — no inline hex label; the swatch popup still carries the hex field.)
+func _open_palette(axis: String) -> void:
+	var refs := _color_refs[axis] as Dictionary
+	var selected := int(_working.get(axis, 0)) if str(_working.get(axis + "_hex", "")).is_empty() else -1
+	_palette.open(refs.title, _palette_for(axis), selected, refs.opener, _select_preset.bind(axis))
+
+
 func _add_appearance_row(parent: VBoxContainer, title: String, style_axis: StringName, color_axis: String) -> Dictionary:
-	var row := VBoxContainer.new()
-	row.add_theme_constant_override("separation", 5)
-	parent.add_child(row)
-
-	var name_lbl: Label = Label.new()
-	name_lbl.text = title
-	name_lbl.custom_minimum_size = Vector2(64, 0)
-	name_lbl.add_theme_font_size_override("font_size", 15)
-	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	row.add_child(name_lbl)
-
-	var style := _add_style_cycler(row, "Style", style_axis)
-	var color := _add_color_axis(row, "Color", color_axis)
+	var fields := _group(parent, title)
+	var pair := BoxContainer.new()
+	pair.add_theme_constant_override("separation", 8)
+	fields.add_child(pair)
+	_feature_pairs.append(pair)
+	var style := _add_style_cycler(pair, style_axis, title.to_lower())
+	var color := _add_color_axis(pair, "Color", color_axis, title + " color")
 	return {"style": style, "color": color}
 
 
@@ -2121,7 +2137,7 @@ func _refresh_body_sliders() -> void:
 	_syncing = false
 
 
-## Updates one colour axis's value label, swatch and hex mirror to the working cosmetics. The swatch
+## Updates the color name, swatch and its exact-hex tooltip. The swatch
 ## is set under the _syncing guard so it doesn't echo back as a fresh custom pick.
 func _refresh_color_axis(axis: String) -> void:
 	var palette: Array[Dictionary] = _palette_for(axis)
@@ -2132,7 +2148,6 @@ func _refresh_color_axis(axis: String) -> void:
 	var refs: Dictionary = _color_refs[axis]
 	var value: Label = refs["value"]
 	var picker: ColorPickerButton = refs["picker"]
-	var hex_lbl: Label = refs["hex"]  # null on the compact appearance rows (no inline hex label)
 
 	var eff: Color
 	if hex != "" and Color.html_is_valid(hex):
@@ -2145,8 +2160,7 @@ func _refresh_color_axis(axis: String) -> void:
 	_syncing = true
 	picker.color = eff
 	_syncing = false
-	if hex_lbl != null:
-		hex_lbl.text = "#" + eff.to_html(false)
+	picker.tooltip_text = "Custom color · #" + eff.to_html(false)
 
 
 ## Re-syncs every Clothing-tab slot row to the working loadout (worn item name + thumbnail, or None).
@@ -2165,13 +2179,14 @@ func _show_tab(appearance: bool, restore_focus: bool = false) -> void:
 	if not appearance and _paint_mode:
 		_paint_toggle.button_pressed = false
 	_appearance_active = appearance
-	_appearance_content.visible = appearance
+	_frame_category()
+	_appearance_body.visible = appearance
 	_clothing_content.visible = not appearance
-	_section_picker.visible = appearance
+	_layout_categories()
 	_tab_appearance_btn.set_pressed_no_signal(appearance)
 	_tab_clothing_btn.set_pressed_no_signal(not appearance)
-	MenuStyle.style_tab_state(_tab_appearance_btn, appearance)
-	MenuStyle.style_tab_state(_tab_clothing_btn, not appearance)
+	_style_category(_tab_appearance_btn, appearance)
+	_style_category(_tab_clothing_btn, not appearance)
 	if not appearance:
 		_refresh_clothing_ui()
 	if restore_focus:
@@ -2208,7 +2223,11 @@ func _on_color_cycle(axis: String, dir: int) -> void:
 	var palette: Array[Dictionary] = _palette_for(axis)
 	if palette.is_empty():
 		return
-	_working[axis] = wrapi(int(_working.get(axis, 0)) + dir, 0, palette.size())
+	_select_preset(wrapi(int(_working.get(axis, 0)) + dir, 0, palette.size()), axis)
+
+
+func _select_preset(index: int, axis: String) -> void:
+	_working[axis] = index
 	_working[axis + "_hex"] = ""
 	_refresh_color_axis(axis)
 	_apply_preview_tint()
@@ -2219,7 +2238,15 @@ func _on_color_cycle(axis: String, dir: int) -> void:
 func _on_color_picked(color: Color, axis: String) -> void:
 	if _syncing:
 		return
-	_working[axis + "_hex"] = "#" + color.to_html(false)
+	var hex := "#" + color.to_html(false)
+	var current := str(_working.get(axis + "_hex", ""))
+	if current.is_empty():
+		var preset: Color = _palette_for(axis)[int(_working.get(axis, 0))].color
+		current = "#" + preset.to_html(false)
+	# The native picker can echo the current RGB on dismissal. Preserve preset identity.
+	if hex.nocasecmp_to(current) == 0:
+		return
+	_working[axis + "_hex"] = hex
 	_refresh_color_axis(axis)
 	_apply_preview_tint()
 
@@ -2374,6 +2401,19 @@ func _wire_color_popup(button: ColorPickerButton) -> void:
 func _rotate_preview(amount: float) -> void:
 	if _preview_model != null:
 		_preview_model.rotation.y += amount
+
+
+## Keep the player's zoom separately for face work and whole-body changes.
+func _frame_category() -> void:
+	var portrait := _appearance_active and _active_section in _portrait_sections
+	if portrait == _portrait_view:
+		return
+	if _portrait_view:
+		_portrait_zoom = _zoom_target
+	else:
+		_body_zoom = _zoom_target
+	_portrait_view = portrait
+	_zoom_target = _portrait_zoom if portrait else _body_zoom
 
 
 func _zoom_preview(amount: float) -> void:
