@@ -1703,6 +1703,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	var bank_keepouts:=_curved_road_bank_keepouts(_tile_for(origin+Vector2.ONE))
 	var bank_emits := false
 	var edge_runs: Array = []
+	var curb_peer_frames: Dictionary = {}
 	var divider_sections: Dictionary = {}
 	var bridge_sections: Dictionary = {}
 	var parking:=_parking.begin_tile()
@@ -1777,9 +1778,11 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			bank_emits=true
 		if RoadSurfaceKit.eligible_walk(row) and not lot_pad:
 			var walk_sections:=sections if parking_edge.is_empty() else parking_edge
+			var linked_curbs:=NetworkWalks.resolve_fitted_seams(row,sections,_road_topology,_boot_data._sample_sections,curb_peer_frames) if parking_edge.is_empty() and cut.is_empty() else Vector2i.ZERO
 			var junction_cuts: Dictionary=_network_junctions.endpoints.get(row,{})
 			edge_runs.append({"row":row,"sections":walk_sections,"west_main":not cut.is_empty(),
 				"opening_a":sections[0].opening_a,"opening_b":sections[-1].opening_b,
+				"ordinary_curb_through_a":linked_curbs.x>0,"ordinary_curb_through_b":linked_curbs.y>0,
 				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,
 				"banks":ribbon_banks if parking_edge.is_empty() else [],
 				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})

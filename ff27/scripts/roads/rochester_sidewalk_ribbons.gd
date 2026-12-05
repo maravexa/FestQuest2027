@@ -55,8 +55,8 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		# which endpoint the crosswalk is measured from. Reuse each edge's
 		# compiled station instead of averaging potentially skewed paint.
 		var ramp_ranges:Dictionary={1:_ramp_ranges(crossing,length,1),-1:_ramp_ranges(crossing,length,-1)}
-		var clearance := {1:Vector2(_setback(run,sections[0],true,1),_setback(run,sections[-1],false,1)),
-			-1:Vector2(_setback(run,sections[0],true,-1),_setback(run,sections[-1],false,-1))}
+		var clearance := {1:Vector2(_setback(run,sections[0],true,1,crossing),_setback(run,sections[-1],false,1,crossing)),
+			-1:Vector2(_setback(run,sections[0],true,-1,crossing),_setback(run,sections[-1],false,-1,crossing))}
 		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
 		var bank_segments:Array=run.get("banks",[])
 		for i in range(1, sections.size()):
@@ -74,7 +74,10 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 				var inset_b := ends.y
 				var lo:=maxf(da,inset_a)
 				var hi:=minf(db,length-inset_b)
-				if length-inset_a-inset_b<0.30 or hi-lo<0.001:
+				# Native GIS puts real sidewalks on source chords shorter than
+				# 30 cm. Keep the minimum for a tapered junction remainder,
+				# not for a through strip that has no opening setback.
+				if hi-lo<0.001 or (inset_a+inset_b>0.0 and length-inset_a-inset_b<0.30):
 					if banked:
 						_bank(banks,sampler,a,b,0.0,1.0,side,offset,peers,masks)
 						bank_only=true
@@ -184,6 +187,63 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	return result
 
 
+
+## Walk-only seam exception for short digitized road chords. The source port
+## must have exactly two arms on this road and level, then both physical
+## road banks must line up in 3D after the native fit. Real curved corners,
+## branches, crossed levels, and crossing setbacks retain their ownership.
+static func resolve_fitted_seams(row: Array, sections: Array, topology: RefCounted, sample: Callable, peer_cache: Dictionary = {}) -> Vector2i:
+	if topology.ordinary_edge_fit == null or sections.size() < 2:
+		return Vector2i.ZERO
+	var flags := Vector2i.ZERO
+	for at_start: bool in [true, false]:
+		var side := 0 if at_start else 1
+		var frame: Dictionary = sections[0 if at_start else -1]
+		if not frame.get("opening_a" if at_start else "opening_b", false) or frame.get("trimmed_a" if at_start else "trimmed_b", false):
+			continue
+		var port: Dictionary = topology.port(row, at_start)
+		if port.kind != "ambiguous" or port.degree != 2 or port.legs.size() != 2:
+			continue
+		for leg: Dictionary in port.legs:
+			var other: Array = leg.row
+			if other == row or str(other[9]) != str(row[9]) or not Kit.eligible_walk(other):
+				continue
+			var partner_start: bool = leg.start
+			var self_grade := float(row[4 if at_start else 5])
+			if absf(self_grade - float(other[4 if partner_start else 5])) > .0001:
+				continue
+			if float(leg.get("length", INF)) > 3.5 and Vector2(row[0], row[1]).distance_to(Vector2(row[2], row[3])) > 3.5:
+				continue
+			if not peer_cache.has(other):
+				peer_cache[other] = sample.call(other, {}, false)
+			var peer: Array = peer_cache[other]
+			if peer.size() < 2:
+				continue
+			var end: Dictionary = peer[0 if partner_start else -1]
+			if end.get("trimmed_a" if partner_start else "trimmed_b", false):
+				continue
+			var toward: Vector2 = _horizontal(frame.mid).direction_to(_horizontal(sections[1 if at_start else -2].mid))
+			var away: Vector2 = _horizontal(end.mid).direction_to(_horizontal(peer[1 if partner_start else -2].mid))
+			if toward.dot(away) >= -.22:
+				continue
+			var rim: Array = [frame.left, frame.right]
+			var mate: Array = [end.right, end.left] if at_start == partner_start else [end.left, end.right]
+			if _fitted_weld(rim, mate):
+				flags[side] = 1
+	return flags
+
+
+static func _horizontal(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z)
+
+
+static func _fitted_weld(a: Array, b: Array) -> bool:
+	for i in 2:
+		if _horizontal(a[i]).distance_to(_horizontal(b[i])) > .004 or absf(float(a[i].y) - float(b[i].y)) > .03:
+			return false
+	return true
+
+
 static func _xz_length(v:Vector3)->float:
 	return Vector2(v.x,v.z).length()
 
@@ -209,8 +269,11 @@ static func _ramp_ranges(crossing:Dictionary,length:float,side:int)->Array[Vecto
 	return ranges
 
 
-static func _setback(run: Dictionary, section: Dictionary, start: bool, side: int) -> float:
+static func _setback(run: Dictionary, section: Dictionary, start: bool, side: int, crossing: Dictionary = {}) -> float:
 	if run.get("corner_a" if start else "corner_b", {}).get(side,false) or not run.get("opening_a" if start else "opening_b", false):
+		return 0.0
+	var at := "a" if start else "b"
+	if run.get("ordinary_curb_through_" + at, false) and not crossing.has(start):
 		return 0.0
 	var row: Array = run.row
 	var ix := 0 if start else 2
