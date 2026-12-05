@@ -5,6 +5,7 @@
 extends RefCounted
 const PATH := "res://ff27/data/rochester/rochester-inventory-profiles.json.gz"
 const SPECIAL_PATH := "res://ff27/data/rochester/rochester-special-crossings.json.gz"
+const FOLLOWUP_PATH := "res://ff27/data/rochester/rochester-followup-crossings.json.gz"
 const CELL := 64.0
 const MATCH := 1.05
 var _cells:Dictionary={}
@@ -25,12 +26,14 @@ func prepare(roads:Dictionary,include_special:bool=true)->void:
 	# generic structure's inferred approach on the *same* exact carried road.
 	var priority_ids:Dictionary={}
 	var priority_edges:Dictionary={}
-	if include_special and FileAccess.file_exists(SPECIAL_PATH):
-		var special:Variant=JSON.parse_string(FileAccess.get_file_as_bytes(SPECIAL_PATH).decompress_dynamic(256*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
-		if special is Dictionary and special.get("schema",0)==1:
-			for group:Array in special.profiles:priority_ids[group[0]]=true
-			doc.profiles=special.profiles+doc.profiles
-			doc.inventory.merge(special.inventory)
+	if include_special:
+		for path:String in [SPECIAL_PATH,FOLLOWUP_PATH]:
+			if not FileAccess.file_exists(path):continue
+			var special:Variant=JSON.parse_string(FileAccess.get_file_as_bytes(path).decompress_dynamic(256*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
+			if special is Dictionary and special.get("schema",0)==1:
+				for group:Array in special.profiles:priority_ids[group[0]]=true
+				doc.profiles=special.profiles+doc.profiles
+				doc.inventory.merge(special.inventory)
 	var exact:Dictionary={};var wanted:Dictionary={}
 	for profile:Array in doc.profiles:
 		for edge:Array in profile[2]:wanted[str(edge[0][7])]=true
