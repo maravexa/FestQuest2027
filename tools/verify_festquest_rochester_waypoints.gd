@@ -152,6 +152,9 @@ func _exercise() -> void:
 		and get_tree().paused and nav.is_map_open() and not nav._travel_busy
 		and player.global_position.distance_to(held_position)<0.05)
 	await _capture_waypoint("map-fast-travel-prompt")
+	if OS.get_environment("FQ_WAYPOINT_ICON_PROOF_ONLY")=="1" and OS.get_environment("FQ_ROCHESTER_CAPTURE")=="1":
+		tree.quit(0 if _fail == 0 else 1)
+		return
 	await _key(KEY_M)
 	_check("map shortcut does not dismiss the confirmation or unpause",nav._fast_travel_dialog.visible and tree.paused)
 	_push_map_wheel(MOUSE_BUTTON_WHEEL_UP,pin_view_point,1.0)
