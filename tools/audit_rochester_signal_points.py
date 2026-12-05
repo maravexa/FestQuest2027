@@ -100,8 +100,8 @@ def build_report(roster, payload, world):
             category = "duplicate_source_points" if locations else "no_source_point"
             nodes = []
         coverage[category] += 1
-        records[str(id_)] = {"name": name, "county_points": sorted(locations), "triage": category, "base_graph_nodes": nodes}
-    return {"note": "Locations and base graph triage only; no verified runtime geometry or real-world phase plan implied.",
+        records[str(id_)] = {"name": name, "county_points": sorted(locations), "triage": category, "graph_nodes": nodes}
+    return {"note": "Locations and road graph triage only; no verified runtime geometry or real-world phase plan implied.",
             "point_source": POINT_SOURCE,
             "city_three_color": len(official),
             "coverage": dict(coverage), "records": records}
@@ -114,7 +114,10 @@ def main():
     ap.add_argument("--pack", type=Path, default=ROOT / "ff27/data/rochester/rochester.gis.gz")
     ap.add_argument("--output", type=Path, required=True)
     args = ap.parse_args()
-    report = build_report(args.roster.read_text(), json.loads(args.points.read_text()), json.loads(gzip.decompress(args.pack.read_bytes())))
+    packed = args.pack.read_bytes()
+    if packed.startswith(b"\x1f\x8b"):
+        packed = gzip.decompress(packed)
+    report = build_report(args.roster.read_text(), json.loads(args.points.read_text()), json.loads(packed))
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"city_three_color": report["city_three_color"], "coverage": report["coverage"]}, sort_keys=True))
 
