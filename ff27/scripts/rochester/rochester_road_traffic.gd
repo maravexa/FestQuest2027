@@ -27,6 +27,7 @@ const RESEED_M := 1020.0
 const MIN_GAP_M := 6.5
 const CAR_HALF_M := 2.15
 const STOP_BUFFER_M := 3.0
+const STOP_SIGN_HOLD_S := 0.85
 const BRAKING := 3.7
 const PALETTES := [Color("#b84130"),Color("#375d85"),Color("#aaaeb1"),Color("#282e35"),
 	Color("#b3a485"),Color("#50715f"),Color("#c5c8c5"),Color("#73537e")]
@@ -67,6 +68,8 @@ var _serial := 0
 var _first_tick_usec:=-1
 var _positions: Dictionary = {}
 var _reservations: Dictionary = {}
+var _player_regulatory_stop: Dictionary = {}
+var _last_player_control_frame := -100
 
 
 func configure(router: RefCounted, signals: Node, limits: RefCounted, loaded: Callable,
@@ -102,6 +105,7 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 	if teleport:
 		_actors.clear()
 		_reservations.clear()
+		_player_regulatory_stop.clear()
 		_positions.clear()
 		_near_ids.clear()
 		_spawn_budget=0.0
@@ -134,18 +138,26 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 ## vehicle center; unknown signal direction never grants a verified turn.
 func constraints(position:Vector3,heading:Vector3,speed_mps:float,turn:StringName=&"through",
 		source_approach_id:StringName=&"")->Dictionary:
-	return _constraints(position,heading,speed_mps,turn,source_approach_id,-1)
+	var frame:=Engine.get_physics_frames()
+	if frame-_last_player_control_frame>3:
+		_player_regulatory_stop.clear()
+	var elapsed:=maxi(0,frame-_last_player_control_frame)*get_physics_process_delta_time()
+	_last_player_control_frame=frame
+	return _constraints(position,heading,speed_mps,turn,source_approach_id,-1,
+		_player_regulatory_stop,elapsed)
 
 
 func _constraints(position:Vector3,heading:Vector3,speed:float,turn:StringName,
-		source:StringName,ignore:int)->Dictionary:
+		source:StringName,ignore:int,stop_state:Dictionary={},dt:float=0.0)->Dictionary:
 	var flat:=Vector3(heading.x,0.0,heading.z).normalized()
 	if flat.is_zero_approx():
 		return {"speed_mps":0.0,"signal_distance_m":INF,"lead_distance_m":INF,"signal":{}}
 	var lead:=_lead(position,flat,ignore)
 	var sig:Dictionary={}
+	var sign:Dictionary={}
 	if is_instance_valid(_signals):
 		sig=_signals.stop_ahead(position,flat,source,turn)
+		sign=_signals.stop_sign_ahead(position,flat,source) if _signals.has_method("stop_sign_ahead") else {}
 	if is_instance_valid(_west):
 		var ids:Array=[str(source)] if not source.is_empty() else _west.approaches.keys()
 		for id:String in ids:
@@ -178,7 +190,61 @@ func _constraints(position:Vector3,heading:Vector3,speed:float,turn:StringName,
 		if must_stop and d>CAR_HALF_M-0.28:
 			barrier=maxf(0.0,d-STOP_BUFFER_M)
 			desired=minf(desired,sqrt(2.0*BRAKING*barrier))
+	# Signals claim their intersection. A stop on an earlier street can
+	# still hold a vehicle before the next, separate signal.
+	var regulatory_d:=float(sign.get("distance_m",INF))
+	if regulatory_d>=float(sig.get("distance_m",INF)) or regulatory_d<0.0:
+		stop_state.clear()
+	else:
+		var waiting:=_stop_dwell(stop_state,sign,speed,dt)
+		var crossing:=Vector2(sign.junction)
+		if waiting or _moving_cross_traffic(position,flat,crossing,ignore):
+			var clearance:=regulatory_d-STOP_BUFFER_M
+			barrier=minf(barrier,clearance if clearance>0.005 else 0.0)
+			desired=minf(desired,sqrt(2.0*BRAKING*barrier))
+			sig=sign.duplicate()
+			sig["permission"]="stop"
+			sig["kind"]="stop_sign"
 	return {"speed_mps":desired,"signal_distance_m":barrier,"lead_distance_m":lead_d,"signal":sig}
+
+
+## The same complete-stop gate is used for both the player route and NPCs.
+## Hold state belongs to the driver, not the sign or streamed tile.
+static func _stop_dwell(state:Dictionary,sign:Dictionary,speed:float,dt:float)->bool:
+	if state.get("key","")!=sign.key:
+		state["key"]=sign.key
+		state["elapsed"]=0.0
+		state["released"]=false
+	if bool(state.released):
+		return false
+	var distance:=float(sign.distance_m)
+	if distance<=STOP_BUFFER_M+0.95 and distance>=STOP_BUFFER_M-1.55 and speed<=0.35:
+		state.elapsed=float(state.elapsed)+clampf(dt,0.0,0.2)
+	else:
+		state.elapsed=0.0
+	if float(state.elapsed)>=STOP_SIGN_HOLD_S:
+		state.released=true
+	return not bool(state.released)
+
+
+func _moving_cross_traffic(position:Vector3,heading:Vector3,site:Vector2,ignore:int)->bool:
+	var center:=Vector3(site.x,position.y,site.y)
+	var cell:=_cell(center)
+	for x in range(-2,3):
+		for z in range(-2,3):
+			for actor:Dictionary in _positions.get(cell+Vector2i(x,z),[]):
+				if int(actor.id)==ignore:
+					continue
+				var gap:=center-Vector3(actor.pose)
+				if absf(gap.y)>2.0:
+					continue
+				var other:Vector3=actor.heading
+				var speed:=float(actor.speed)
+				var axial:=other.dot(gap)
+				if absf(heading.dot(other))<0.72 and speed>1.0 and axial>-5.0 and axial/speed<2.65 \
+						and absf(gap.dot(Vector3(-other.z,0.0,other.x)))<6.0:
+					return true
+	return false
 
 
 func _cell(p:Vector3)->Vector2i:
@@ -262,7 +328,9 @@ func _step(dt:float)->void:
 			cap=minf(cap,sqrt(pow(float(actor.next_cruise),2)+2.0*BRAKING*remaining))
 		else:
 			cap=minf(cap,sqrt(2.0*BRAKING*maxf(0.0,remaining-3.0)))
-		var safe:=_constraints(position,heading,float(actor.speed),turn,StringName(signal_arc.source_id),int(actor.id))
+		var sign_state:Dictionary=actor.get_or_add("regulatory_stop",{})
+		var safe:=_constraints(position,heading,float(actor.speed),turn,
+			StringName(signal_arc.source_id),int(actor.id),sign_state,dt)
 		cap=minf(cap,float(safe.speed_mps))
 		var hold:=minf(float(safe.signal_distance_m), maxf(0.0,float(safe.lead_distance_m)-MIN_GAP_M))
 		if not next.is_empty() and (actor.branches>1 or turn!=&"through") and j_dist<9.0:

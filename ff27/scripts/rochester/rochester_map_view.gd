@@ -786,6 +786,13 @@ func _draw() -> void:
 		draw_rect(Rect2(5,size.y-28,width,22),Color(0.047,0.081,0.10,0.96))
 		draw_string(font,Vector2(11,size.y-11),label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,
 			Color(0.79,0.93,0.94) if _waypoint == Vector2.INF else WAYPOINT_COLOR)
+	else:
+		var credit:="Stop locations: © OpenStreetMap contributors"
+		var width:=font.get_string_size(credit,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+12.0
+		draw_rect(Rect2(size.x-width-6.0,size.y-23.0,width,18.0),BG)
+		draw_string(font,Vector2(size.x-width,size.y-10.0),credit,
+			HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color(0.79,0.88,0.88))
+
 
 
 func _paint_airfield(bounds: Rect2) -> void:

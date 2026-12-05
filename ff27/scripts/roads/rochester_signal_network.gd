@@ -9,6 +9,7 @@ const Pedestrian := preload("res://ff27/scripts/roads/rochester_pedestrian_signa
 const Sidewalks := preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const SignalController := preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
 const Catalog := preload("res://ff27/scripts/roads/rochester_signal_catalog.gd")
+const Stops := preload("res://ff27/scripts/roads/rochester_stop_signs.gd")
 const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const Layout := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const GIS := "res://ff27/data/rochester/rochester.gis.gz"
@@ -29,11 +30,13 @@ var _refresh_time := STEP_S
 var _paint: ShaderMaterial
 var valid_catalog := false
 var bicycle:=Bicycle.new()
+var stop_signs:=Stops.new()
 
 
 func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 		yield_for_boot: Callable = Callable(), roads_by_tile:Dictionary={},custom_patch:Dictionary={},
 		prepared_bicycle: RefCounted = null, prepared_layouts: Variant = null) -> void:
+	stop_signs.configure(deck_at)
 	sites_by_tile.clear()
 	curb_crossings.clear()
 	sites.clear()
@@ -210,6 +213,7 @@ static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,samp
 
 
 func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void:
+	stop_signs.mount_tile(root,tile,origin,sampler)
 	var key:="%d,%d"%[tile.x,tile.y]
 	var in_tile: Array=sites_by_tile.get(key,[])
 	if _paint==null:
@@ -337,9 +341,12 @@ func _routing_control(county_id:String)->Node:
 	return ctl
 
 
-## Gameplay query for autopilot/NPCs; no dependence on loaded lamp meshes.
-## Uses the physical stop bar and a height/heading guard, so an overpass,
-## a parallel street or traffic travelling away cannot claim this indication.
+## A separate directed stop-sign query; registration does not require a loaded mesh.
+func stop_sign_ahead(position:Vector3,heading:Vector3,source:StringName)->Dictionary:
+	return stop_signs.approach(position,heading,source)
+
+
+## Signal stop-bar query uses height and heading against the real approach.
 func stop_ahead(position:Vector3,heading:Vector3,source:StringName,turn:StringName)->Dictionary:
 	var ids:Array=_signals_by_source.get(str(source),[]) if not source.is_empty() else sites.keys()
 	var best:Dictionary={}

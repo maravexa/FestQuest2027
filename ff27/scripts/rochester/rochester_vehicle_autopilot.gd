@@ -144,7 +144,7 @@ func command(pos: Vector3, facing: Vector3, velocity_mps: float, limit_mph: int,
 	var signal_distance:=float(road_control.get("signal_distance_m",INF))
 	var lead_distance:=float(road_control.get("lead_distance_m",INF))
 	if signal_distance<INF:
-		status="Autopilot: signal"
+		status="Autopilot: stop sign" if road_control.get("signal",{}).get("kind","")=="stop_sign" else "Autopilot: signal"
 	elif lead_distance<16.0:
 		status="Autopilot: following traffic"
 	elif limit_mph<=0:

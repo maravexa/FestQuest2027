@@ -1,0 +1,12 @@
+Rochester stop-control database
+© OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+Available under the Open Data Commons Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+This notice covers rochester_stop_records.gd and the source extract
+tools/data/rochester-osm-stop-snapshot.json.gz only. The OSM extract reports
+its base timestamp and original data copyright in the osm3s properties.
+The game database is a selected and directional road-geometry adaptation;
+fetch provenance and rebuild procedure are in the FestQuest Overworld
+Rochester stop-signs documentation. This notice does not change the license
+of game code, sign geometry, or other asset databases.
