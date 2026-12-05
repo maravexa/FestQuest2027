@@ -85,3 +85,12 @@ attach was around 0.12 s on both sides, and title-to-reveal was 24.20 s
 without the pack versus 23.91 s with it. This does not establish a large
 startup speedup. The full survey/road-network preparation and roughly 4.6 s
 of near-spawn road stages still dominate identifiable loading work.
+
+`tools/verify_rochester_cooked_bench_pins.tscn` exercises the real map
+markers and travel confirmation. From a cold destination, it reached nine
+baked tiles at Park/Oxford (5.96 s from opening the map to stable controls)
+and the I-490 Light Pilot (4.66 s). The latter verified the upper road
+collider separately from the lower S-590 surface. The timed fixture isolates
+the unrelated full-city DOT scan; a run with it left enabled passed both
+landings but took substantially longer to close because the scan was still
+running. The current shutdown lifetime diagnostics are not certified clean.
