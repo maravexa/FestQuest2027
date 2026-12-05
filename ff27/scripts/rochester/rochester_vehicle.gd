@@ -90,6 +90,8 @@ const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.14
 const PEDESTRIAN_CONTACT_LAYER := 1 << 10
 const VEHICLE_CONTACT_LAYER := 1 << 11
+# Kept in sync with RochesterBreakawayProps: deck queries remain world-only.
+const DEBRIS_CONTACT_LAYER := 1 << 12
 const BOUNCE_MIN_CLOSING_SPEED := 1.35
 const RIDER_EJECT_CLOSING_SPEED := 11.0
 const HARD_LANDING_MIN_SPEED := 7.6
@@ -155,7 +157,7 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(46.0)
 	floor_constant_speed = true
 	collision_layer = 1 | VEHICLE_CONTACT_LAYER
-	collision_mask = 1 | VEHICLE_CONTACT_LAYER | PEDESTRIAN_CONTACT_LAYER
+	collision_mask = 1 | VEHICLE_CONTACT_LAYER | PEDESTRIAN_CONTACT_LAYER | DEBRIS_CONTACT_LAYER
 	var collider := CollisionShape3D.new()
 	var hull := CapsuleShape3D.new()
 	hull.radius = 0.31 if motorcycle else 0.56
@@ -1169,6 +1171,11 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 		elif other.has_method(&"rochester_fixture_inertia"):
 			var inertia: float = other.call(&"rochester_fixture_inertia",contact.get_collider_shape_index())
 			transfer = inertia/maxf(0.01,inertia+rochester_chassis_inertia())
+		elif other is RigidBody3D and (other.collision_layer & DEBRIS_CONTACT_LAYER) != 0:
+			# Native debris mass is tuned for debris simulation; use a bounded
+			# share here to keep fallen hardware lighter than either chassis.
+			var inertia := clampf(other.mass*0.10,0.045,0.21)
+			transfer = inertia/(inertia+rochester_chassis_inertia())
 		elif pedestrian:
 			transfer = 0.28 if motorcycle else 0.10
 		var transferred := closing*transfer
@@ -1280,14 +1287,16 @@ func _eject_rider(impulse_velocity: Vector3) -> void:
 	# recontact with this one body until PhysicsServer has published the
 	# side separation, without disabling collisions with terrain or others.
 	add_collision_exception_with(passenger)
-	get_tree().create_timer(0.55,false,true).timeout.connect(_clear_rider_clearance.bind(passenger),CONNECT_ONE_SHOT)
+	get_tree().create_timer(0.55,false,true).timeout.connect(_clear_rider_clearance.bind(weakref(passenger)),CONNECT_ONE_SHOT)
 	if not _release_driver_at(true,best,true):
 		return
 	driver_ejected.emit(passenger,impulse_velocity)
 	HumanoidRagdoll.start_rider(passenger,impulse_velocity)
 
 
-func _clear_rider_clearance(passenger: CharacterBody3D) -> void:
+func _clear_rider_clearance(passenger_ref: WeakRef) -> void:
+	# Map changes may retire a rider before this short-lived exception expires.
+	var passenger := passenger_ref.get_ref() as CharacterBody3D
 	if is_instance_valid(passenger):
 		remove_collision_exception_with(passenger)
 

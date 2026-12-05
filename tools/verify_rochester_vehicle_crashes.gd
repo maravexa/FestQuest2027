@@ -42,6 +42,7 @@ func _run() -> void:
 	await get_tree().physics_frame
 	await _pedestrian_probe(car)
 	await _two_vehicle_probe(car,bike)
+	await _debris_probe(car)
 	await _hard_landing_probe(car,7.0,false)
 	await _hard_landing_probe(bike,3.5,false)
 	await _hard_landing_probe(bike,8.0,true)
@@ -123,6 +124,35 @@ func _two_vehicle_probe(car: CharacterBody3D,bike: CharacterBody3D) -> void:
 	bike.reset_developer_motion()
 	bike.global_position = Vector3(51.0,0.19,10.0)
 	_retire_driver(car,actor)
+	await _hold(2)
+
+
+func _debris_probe(car: CharacterBody3D) -> void:
+	# Freeze a rigid fixture only in this test so it cannot get pushed out
+	# of the way and hide a missing collision layer.
+	var debris := RigidBody3D.new()
+	debris.freeze = true
+	debris.collision_layer = Vehicle.DEBRIS_CONTACT_LAYER
+	debris.collision_mask = 1
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size=Vector3(4.0,0.65,0.23)
+	collider.shape=box
+	debris.add_child(collider)
+	add_child(debris)
+	debris.global_position=Vector3(-21.0,0.33,-9.0)
+	var actor := _seat(car,Vector3(-21.0,0.19,-3.0))
+	await _hold(12)
+	_seed(car,11.0)
+	var contacted := false
+	for i in 80:
+		await get_tree().physics_frame
+		for j in car.get_slide_collision_count():
+			contacted = contacted or car.get_slide_collision(j).get_collider()==debris
+	_check("moving chassis physically contacts solid fixture debris on its own layer",
+		contacted and car.global_position.z>debris.global_position.z+0.50)
+	_retire_driver(car,actor)
+	debris.queue_free()
 	await _hold(2)
 
 
