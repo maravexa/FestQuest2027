@@ -1,8 +1,8 @@
-"""Adapt the original CC0 Innerscene sedan for occupied Rochester traffic.
+"""Bake the CC0 Graphite four-door sedan into two occupied traffic LODs.
 
 blender -b --factory-startup --python tools/bake_rochester_civilian_lods.py -- \
-    INNERSCENE.glb SPECTRAL.glb OUTPUT.json
-Then use the same Godot packer as the Spectral traffic asset.
+    GRAPHITE_FOUR_DOOR_SEDAN.glb OUTPUT.json
+Then run tools/pack_rochester_traffic_lods.gd to build the compressed Godot scene.
 """
 from collections import defaultdict
 import hashlib
@@ -15,249 +15,164 @@ import bmesh
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-SOURCE, INTERIOR, OUTPUT = map(Path, sys.argv[sys.argv.index("--") + 1:])
-SOURCE_SHA = "187c9935c40f952837fe2d98200b390415e695196d7b1280c9ec3ebb1bf4961b"
-INTERIOR_SHA = "8cbadfa633778381ac4d7c689636865ce110e1db1c41e2a2e4811624b4463d42"
+SOURCE, OUTPUT = map(Path, sys.argv[sys.argv.index("--") + 1:])
+SOURCE_SHA = "736f2fb92e8606db76714344d0c732ce1d033b74d9822b95da89c41e1c006308"
 assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == SOURCE_SHA
-assert hashlib.sha256(INTERIOR.read_bytes()).hexdigest() == INTERIOR_SHA
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(SOURCE.resolve()))
-outer_objects = list(bpy.context.scene.objects)
-shell_obj = next(item for item in outer_objects if item.name == "Cab and roof")
-slots = ("Paint", "Trim", "Glazing", "Lamps")
-buckets = {slot: {"verts": [], "faces": [], "colors": []} for slot in slots}
-SCALE = (0.955, 0.995, 0.886)
-BUDGET = {"Near": (2600, 3550, 180, 360), "Far": (800, 900, 180, 125)}
-COLORS = {"white": (0.64,0.67,0.72), "black": (0.075,0.085,0.096),
-          "blue": (0.12,0.14,0.18), "chrome": (0.54,0.60,0.67),
-          "steel": (0.32,0.35,0.41), "rubber": (0.056,0.059,0.063),
-          "glass": (0.32,0.49,0.57), "lamp": (0.75,0.87,1.0), "tail": (1.0,0.071,0.035)}
+OBJECTS = [x for x in bpy.context.scene.objects if x.type == "MESH"]
+SLOTS = ("Paint", "Trim", "Glazing", "Lamps")
+SCALE = (.96, 1.0, .884)
+# Palette is the author's tiny constant-color textures interpreted as linear
+# colors. The paint is white here for per-ID in-game paint selection.
+SRGB = {"chrome": (205,215,222), "steel": (123,136,143),
+        "rubber": (29,33,37), "interior": (54,60,65), "black": (23,28,33),
+        "white": (225,229,230), "glass": (150,174,183)}
+DROP = ("107 reused Valve", "107 reused Lug", "Rotor drill", "Brake caliper",
+        "Brake rotor hat", "Ventilated brake rotor", "Siped tread",
+        "Rear parking sensor", "Wiper arm")
+FAR_KEEP = ("Watertight", "Crowned roof", "Surface integrated", "Flush pressed",
+            "Flush roof", "Flat black B pillar", "Painted door glazing",
+            "Painted rear glazing", "Formed painted rear bumper", "Aerodynamic mirror",
+            "Rolled fender", "107 reused Sculpted", "107 reused Alloy", "Satin grille",
+            "Grille shadow", "Flush swept", "Flush corner", "Raked laminated windshield",
+            "Sloping rear glass", "Front side door glass", "Rear side door glass")
+# These are per source part. In particular a full cabin shell or one wheel
+# must not consume another wheel's or a pane's budget.
+NEAR_CAP = {"Watertight": 5350, "Crowned roof": 1030, "Surface integrated": 270,
+            "107 reused Sculpted": 400, "107 reused Alloy": 425, "Painted door": 100,
+            "Formed painted rear bumper": 170, "Rolled fender": 220, "Grille inner": 92,
+            "Door panel shut line": 100, "Recessed projector": 65, "Hood shut": 160,
+            "Contoured seat": 84, "Steering rim": 200, "Wheelhouse inner": 115,
+            "Front side door glass": 240, "Rear side door glass": 240,
+            "Raked laminated windshield": 275, "Sloping rear glass": 250}
+FAR_CAP = {"Watertight": 1160, "Crowned roof": 180, "Surface integrated": 54,
+           "107 reused Sculpted": 98, "107 reused Alloy": 92, "Aerodynamic mirror": 25,
+           "Formed painted rear bumper": 66, "Rolled fender": 38, "Painted rear": 66,
+           "Raked laminated windshield": 58, "Sloping rear glass": 54,
+           "Front side door glass": 55, "Rear side door glass": 55}
+DRIVER_SEAT = Vector((-0.392,0.702,-0.410))
 
 
-def build_bvh(objects):
-    verts, polys = [], []
-    for obj in objects:
-        insertion = len(verts)
-        verts.extend(obj.matrix_world @ v.co for v in obj.data.vertices)
-        polys.extend([insertion + i for i in poly.vertices] for poly in obj.data.polygons)
-    return BVHTree.FromPolygons(verts, polys)
+def linear(channel):
+    c = channel/255.0
+    return c/12.92 if c < .04045 else ((c+.055)/1.055)**2.4
 
 
-# The catalog glazing is an overlay, not an opening. Open its exact footprint
-# in the paint loft; keep the roof, edges and real glass objects.
-glass_objects = [item for item in outer_objects
-                 if item.type == "MESH" and "glass" in [s.material.name for s in item.material_slots]]
-# Preserve the authored closed upper roof band. The source roof loft has
-# imported seams; an exact cut on the whole part can discard its cap.
-roof = shell_obj.copy()
-roof.data = shell_obj.data.copy()
-roof.name = "Cab and roof retained cap"
-bpy.context.collection.objects.link(roof)
-outer_objects.append(roof)
-bmroof = bmesh.new()
-bmroof.from_mesh(roof.data)
-zcut = roof.matrix_world.inverted() @ Vector((0,0,1.401))
-up = (roof.matrix_world.to_3x3().transposed() @ Vector((0,0,1))).normalized()
-bmesh.ops.bisect_plane(bmroof, geom=list(bmroof.verts)+list(bmroof.edges)+list(bmroof.faces),
-                     dist=0.000001, plane_co=zcut, plane_no=up, clear_inner=True)
-assert len(bmroof.faces)>40
-bmroof.to_mesh(roof.data)
-roof.data.update()
-bmroof.free()
-
-# Weld export seams so each Exact operation sees one closed car shell.
-shell = bmesh.new()
-shell.from_mesh(shell_obj.data)
-bmesh.ops.remove_doubles(shell, verts=list(shell.verts), dist=0.000028)
-bmesh.ops.recalc_face_normals(shell, faces=list(shell.faces))
-shell.to_mesh(shell_obj.data)
-shell_obj.data.update()
-shell.free()
-
-opened_panes = 0
-for glass in glass_objects:
-    if len(glass.data.vertices)<3:
-        continue
-    coords = [glass.matrix_world @ v.co for v in glass.data.vertices]
-    largest = max(glass.data.polygons,key=lambda face:face.area)
-    axis = (glass.matrix_world.to_3x3() @ largest.normal).normalized()
-    if axis.length<0.5:
-        continue
-    # Convex hull of the actual pane footprint extruded on both sides.
-    # Each original pane (including tapered front quarter panes) remains its own cut.
-    bm = bmesh.new()
-    for p in coords:
-        bm.verts.new(p+axis*0.093)
-        bm.verts.new(p-axis*0.093)
-    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.000034)
-    if len(bm.verts)<4:
-        bm.free()
-        continue
-    hull=bmesh.ops.convex_hull(bm,input=list(bm.verts),use_existing_faces=False)
-    unused=[v for v in hull["geom_unused"] if isinstance(v,bmesh.types.BMVert)]
-    if unused:
-        bmesh.ops.delete(bm,geom=unused,context="VERTS")
-    bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
-    cutter_mesh=bpy.data.meshes.new("GlassCut")
-    bm.to_mesh(cutter_mesh)
-    bm.free()
-    cutter=bpy.data.objects.new("GlassCut",cutter_mesh)
-    bpy.context.collection.objects.link(cutter)
-    modifier=shell_obj.modifiers.new("Exact original glazing aperture","BOOLEAN")
-    modifier.operation="DIFFERENCE"
-    modifier.solver="EXACT"
-    modifier.object=cutter
-    modifier.use_hole_tolerant=True
-    bpy.context.view_layer.objects.active=shell_obj
-    bpy.ops.object.modifier_apply(modifier=modifier.name)
-    bpy.data.objects.remove(cutter,do_unlink=True)
-    opened_panes+=1
-assert opened_panes>=10,"At least the source's six side and four windscreen pieces must be retained"
-# The source is an opaque full loft, not a true frame. Rebuild the slender
-# pillar blanks on the measured seams between the original glazing pieces.
-# In source glTF coordinates +Z is forward; Blender's +Z is up.
-def install_pillar(material, name, lower, upper, depth, width):
-    def source_coord(p):
-        return Vector((p[0],-p[2],p[1]))
-    a,b = map(source_coord,(lower,upper))
-    tangent=(b-a).normalized()
-    outward=Vector((1 if a.x>0 else -1,0,0))
-    outward=(outward-tangent*tangent.dot(outward)).normalized()
-    along=tangent.cross(outward)
-    ring=[(-.6,-1),(.6,-1),(1,-.55),(1,.55),(.6,1),(-.6,1),(-1,.55),(-1,-.55)]
-    ring_positions=[p+outward*(u*depth)+along*(v*width) for p in (a,b) for u,v in ring]
-    faces=[list(reversed(range(8))),list(range(8,16))]
-    faces.extend((i,(i+1)%8,8+(i+1)%8,8+i) for i in range(8))
-    part=bpy.data.meshes.new(name)
-    part.from_pydata(ring_positions,[],faces)
-    part.materials.append(material)
-    normals=bmesh.new()
-    normals.from_mesh(part)
-    bmesh.ops.recalc_face_normals(normals,faces=list(normals.faces))
-    normals.to_mesh(part)
-    normals.free()
-    obj=bpy.data.objects.new(name,part)
-    bpy.context.collection.objects.link(obj)
-    outer_objects.append(obj)
+def material(name):
+    if name == "paint":
+        return "Paint", (1.0,1.0,1.0)
+    if name == "glass":
+        return "Glazing", tuple(map(linear,SRGB[name]))
+    if name == "redlens":
+        return "Lamps", (.81,.015,.024)
+    if name == "clearlens":
+        return "Lamps", (.83,.91,1.0)
+    return "Trim", tuple(map(linear,SRGB[name]))
 
 
-for side in (-1,1):
-    for tag,start,end,depth,width in [
-        ("A",(.758,.986,1.015),(.650,1.445,.707),.031,.061),
-        ("B",(.716,.994,.101),(.652,1.437,.101),.034,.056),
-        ("C",(.775,.986,-1.029),(.650,1.443,-.663),.040,.083),
-    ]:
-        a=(side*start[0],start[1],start[2])
-        b=(side*end[0],end[1],end[2])
-        install_pillar(roof.data.materials[0],f"Cab and roof {tag} pillar {side}",a,b,depth,width)
-
-glass_index = build_bvh(glass_objects)
-
-# Authoritative aperture check against the baked opaque cab in Blender space.
-# Window centers must hit the actual glass, and no nearer opaque surface.
-opaque = build_bvh([obj for obj in outer_objects if obj.name.startswith("Cab and roof")])
-rays = [((.34, -0.35, 1.28), (0,-1,0)),
-        ((.34, -0.35, 1.21), (1,0,0)),
-        ((-.34,-0.35, 1.30),(-1,0,0)),
-        ((0,0,1.25),(0,-1,0)),
-        ((0,0,1.25),(0,1,0))]
-for start, direction in rays:
-    _point, _normal, _i, glass_d = glass_index.ray_cast(start, direction, 5.0)
-    _point, _normal, _i, paint_d = opaque.ray_cast(start, direction, 5.0)
-    assert glass_d is not None and (paint_d is None or paint_d > glass_d + .015), (start, direction, glass_d, paint_d)
-print("Civilian apertures pass",len(rays),"front, side and rear glazing rays;",opened_panes,"exact cut pane volumes")
+def game(p, is_normal=False):
+    if is_normal:
+        return Vector((p.y/SCALE[0],p.z/SCALE[1],p.x/SCALE[2])).normalized()
+    return Vector((p.y*SCALE[0],p.z*SCALE[1],p.x*SCALE[2]))
 
 
-def collect(obj, is_interior=False):
-    indexes = defaultdict(dict)
-    for face in obj.data.polygons:
-        mat = obj.material_slots[face.material_index].material.name
-        if is_interior:
-            if not mat.startswith(("Carbon Leather","Burgundy","Brushed Aluminum","Soft Touch")):
-                continue
-            slot = "Trim"
-            color = ((0.21,0.15,0.13) if mat.startswith("Burgundy") else (0.095,0.105,0.115))
-        elif mat == "glass":
-            slot, color = "Glazing", COLORS[mat]
-        elif mat in ("lamp","tail"):
-            slot, color = "Lamps", COLORS[mat]
-        elif obj.name.startswith(("Cab and roof","Coachwork lower body","Mirror shell")) and mat in ("white","blue"):
-            slot, color = "Paint", (1.0,1.0,1.0)
-        else:
-            slot, color = "Trim", COLORS.get(mat,(0.18,0.20,0.22))
-        b = buckets[slot]
-        values = []
-        for vertex in face.vertices:
-            if vertex not in indexes[slot]:
-                p = obj.matrix_world @ obj.data.vertices[vertex].co
-                if is_interior:
-                    # Insert the existing source seats/dash; no opaque black-box cabin.
-                    p = Vector((-p.x * 1.16,-p.y*1.08,p.z + 0.35))
-                indexes[slot][vertex] = len(b["verts"])
-                b["verts"].append(p)
-            values.append(indexes[slot][vertex])
-        b["faces"].append(values)
-        b["colors"].append(color)
+def reduced_geometry(obj, cap):
+    # The input is already triangulated glTF with generator-provided curved
+    # normals. Weld split export duplicates at tiny tolerance before local
+    # decimation; keep all other components, material IDs and actual wheels.
+    q = obj.copy()
+    q.data = obj.data.copy()
+    bpy.context.collection.objects.link(q)
+    bmesh_model = bmesh.new()
+    bmesh_model.from_mesh(q.data)
+    bmesh.ops.remove_doubles(bmesh_model, verts=list(bmesh_model.verts), dist=.000012)
+    bmesh_model.to_mesh(q.data)
+    bmesh_model.free()
+    for face in q.data.polygons:
+        face.use_smooth = True
+    if len(q.data.polygons) > cap:
+        m = q.modifiers.new("Per part silhouette preserving LOD","DECIMATE")
+        m.ratio = cap/len(q.data.polygons)
+        m.use_collapse_triangulate=True
+    return q
 
 
-for obj in outer_objects:
-    if obj.type == "MESH":
-        collect(obj)
-bpy.ops.import_scene.gltf(filepath=str(INTERIOR.resolve()))
-for obj in bpy.context.scene.objects:
-    if obj not in outer_objects and obj.type=="MESH" and obj.name.startswith("Cabin"):
-        collect(obj,True)
+def bake(tier):
+    out = {tier+s: {"vertices":[],"normals":[],"colors":[],"indices":[]} for s in SLOTS}
+    seen = defaultdict(dict)
+    for obj in OBJECTS:
+        if obj.name.startswith(DROP):
+            continue
+        if tier=="Far" and not obj.name.startswith(FAR_KEEP):
+            continue
+        limits = NEAR_CAP if tier=="Near" else FAR_CAP
+        # Put glazing core names before their seals: every independent pane
+        # is authored, and no opaque displacement exists behind those panes.
+        cap = next((limit for label,limit in limits.items() if obj.name.startswith(label)),
+                   65 if tier=="Near" else 42)
+        q = reduced_geometry(obj,cap)
+        evaluated = q.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        mesh.calc_loop_triangles()
+        world = q.matrix_world
+        normal_matrix = world.to_3x3().inverted().transposed()
+        for face in mesh.loop_triangles:
+            mat = q.material_slots[mesh.polygons[face.polygon_index].material_index].material.name.split(".")[0]
+            name, color = material(mat)
+            target, index = out[tier+name], seen[name]
+            row = []
+            for loop in face.loops:
+                point = game(world@mesh.vertices[mesh.loops[loop].vertex_index].co)
+                normal = game(normal_matrix@mesh.corner_normals[loop].vector,True)
+                p,n = tuple(round(v,5) for v in point),tuple(round(v,5) for v in normal)
+                key = p,n,color
+                if key not in index:
+                    index[key]=len(target["vertices"])//3
+                    target["vertices"].extend(p)
+                    target["normals"].extend(n)
+                    target["colors"].extend(color)
+                row.append(index[key])
+            target["indices"].extend(reversed(row))
+        evaluated.to_mesh_clear()
+        orphan = q.data
+        bpy.data.objects.remove(q,do_unlink=True)
+        bpy.data.meshes.remove(orphan)
+    return out
 
 
-def bake(slot, name, limit):
-    source = buckets[slot]
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(source["verts"], [], source["faces"])
-    mesh.update()
-    mats = {}
-    colors = []
-    for face, color in zip(mesh.polygons, source["colors"]):
-        if color not in mats:
-            mats[color] = len(colors)
-            colors.append(color)
-            mesh.materials.append(bpy.data.materials.new(name+"-palette-"+str(len(colors))))
-        face.material_index = mats[color]
-        face.use_smooth = slot in ("Paint","Trim")
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.000025)
-    bmesh.ops.triangulate(bm, faces=list(bm.faces))
-    bm.to_mesh(mesh)
-    bm.free()
-    obj = bpy.data.objects.new(name,mesh)
-    bpy.context.collection.objects.link(obj)
-    if len(mesh.polygons)>limit:
-        decimate = obj.modifiers.new("Traffic geometry decimation","DECIMATE")
-        decimate.ratio = limit / len(mesh.polygons)
-        decimate.use_collapse_triangulate = True
-    exported = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    exported.calc_loop_triangles()
-    points, normals, rgb, indices, seen = [],[],[],[],{}
-    for tri in exported.loop_triangles:
-        row = []
-        color = colors[exported.polygons[tri.polygon_index].material_index]
-        for loop in tri.loops:
-            p = exported.vertices[exported.loops[loop].vertex_index].co
-            n = exported.corner_normals[loop].vector
-            xyz = tuple(round(x,5) for x in (-p.x*SCALE[0],p.z*SCALE[1],p.y*SCALE[2]))
-            normal = tuple(round(x,5) for x in Vector((-n.x/SCALE[0],n.z/SCALE[1],n.y/SCALE[2])).normalized())
-            key = xyz,normal,color
-            if key not in seen:
-                seen[key] = len(points)//3
-                points.extend(xyz)
-                normals.extend(normal)
-                rgb.extend(color)
-            row.append(seen[key])
-        indices.extend(reversed(row))
-    print(name,len(indices)//3,"triangles",len(points)//3,"vertices")
-    return {"vertices":points,"normals":normals,"colors":rgb,"indices":indices}
+def test_glazing(data, tier):
+    def make_bvh(names):
+        vertices, polys = [],[]
+        for name in names:
+            part=data[tier+name]
+            p,q=part["vertices"],part["indices"]
+            index=len(vertices)
+            vertices.extend(Vector(p[i:i+3]) for i in range(0,len(p),3))
+            polys.extend([index+j for j in q[i:i+3]] for i in range(0,len(q),3))
+        return BVHTree.FromPolygons(vertices,polys)
+    glass = make_bvh(["Glazing"])
+    opaque = make_bvh(["Paint","Trim"])
+    # Assert the *baked* driver left/front visibility, both sides and
+    # windscreen/rear lobes; merely assigning alpha to windows is not enough.
+    rays = [((-.39,1.25,-.46),(0,0,-1)),((-.39,1.25,-.46),(-1,0,0)),
+            ((.39,1.25,-.46),(1,0,0)),((0,1.25,0),(0,0,-1)),
+            ((0,1.29,.10),(0,0,1))]
+    for start,direction in rays:
+        _p,_n,_i,g = glass.ray_cast(start,direction,5.0)
+        _p,_n,_i,o = opaque.ray_cast(start,direction,5.0)
+        assert g is not None and (o is None or o > g+.006), (tier,start,direction,g,o)
+    _p,_n,_i,roof=opaque.ray_cast(DRIVER_SEAT+Vector((0,.18,0)),Vector((0,1,0)),3.0)
+    # A real roof should clear the 0.630 m seated driver envelope.
+    assert roof is not None and roof>.475, (tier,roof)
+    print(tier,"baked glass sightlines:",len(rays),"head clearance:",round(roof+.18-.630,3))
 
 
-result = {tier + slot: bake(slot,tier+slot,limit) for tier, limits in BUDGET.items()
-          for slot, limit in zip(slots,limits)}
+result = {}
+for tier in ("Near","Far"):
+    lod = bake(tier)
+    for label,part in lod.items():
+        print(label,len(part["indices"])//3,"triangles")
+    test_glazing(lod,tier)
+    result.update(lod)
 OUTPUT.write_text(json.dumps(result,separators=(",",":")))

@@ -7,10 +7,11 @@ Rochester traffic takes legal directed arcs from the same grade-aware graph as G
 - Vehicles have a stable ID, position, lane, color and a procedural driver's skin and clothing seed. Motion is capped at 68 kinematic actors with eight updates per second. At typical streaming speeds an actor continues into the near ring instead of being replaced by a different car. A long teleport deliberately reseeds; no vehicles are simulated permanently across the whole map or carried between saves.
 - Each car model has eight pooled mesh batches across two real-car tiers:
   paint/bodywork, trim/wheels, clear glass, and head/tail lamps. The fleet uses
-  the CC0 Spectral GT RS and an ordinary Innerscene sedan. The civilian model is
+  the CC0 Spectral GT RS and the curved, cabin-furnished Innerscene four-door sedan. The civilian model is
   assigned to 70% of stable traffic IDs. Near detail is capped at 16 cars across
   both models, with one shared seated MakeHuman driver batch and bounded near
-  shadows. Both tiers are baked offline and maintain the real model shape.
+  shadows. Both tiers are baked offline and maintain the real model shape. The new sedan
+  uses 23,754 near or 3,750 distant triangles and no uploaded textures.
   Lamp faces brighten on braking without allocating dynamic lights per car.
   A collision pool of at most 18 contacts is separate from both visual tiers.
 - Segment changes blend adjacent lane samples. Grade-separated roads keep separate route connections and signal checks reject wrong headings or decks. Existing collision/detail readiness controls drawing; it never rerolls a vehicle's itinerary. The first ambient population is built only after the world can be entered.
@@ -38,17 +39,26 @@ metres from the pin.
 The two current traffic models additionally vary in paint color. There are no opportunistic lane changes, network-wide OD journeys,
 blocked-route replanning, parking lifecycle, or real-time agency counts. Keep the visual and collision budgets when adding any higher-detail traffic models; don't instance the full player avatar and vehicle scenes at every spawn. Keep road graph legality authoritative when refining junction conflict behavior and mapped stop control.
 
-On native Compatibility (RX 6700 XT), the real-car pack installed its shared
-batches in 1.03 ms of CPU after the city was playable. All 30 observed cars
-retained their IDs and moved in the 4.1-second trial; all 19 sampled visible
-lanes hit actual road colliders. The matched close reference showed the retained
-vehicle shell, real wheels and glazing with the fitted seated MakeHuman driver
-under the roof. The street view submitted 62,129 triangles for two near cars,
-17 distant cars and two drivers. Present intervals for this frozen street
-camera were 16.75 ms median / 17.73 ms p95 with traffic in the warmed pass,
-compared to 16.63 / 17.95 ms with the traffic visuals hidden. The first on
-sample had a 31.43 ms p95; this short capture does not establish a GPU frame
-cost or sustained high-speed frame rate. The runtime shape pool deliberately
-delays recycling a retired contact and does not add a new collider within eight
-metres of the player. Geometry-only fixtures can disable contacts without
-changing normal-campaign defaults.
+The current sedan passed all 103 focused checks. On Xena (Godot 4.7.2,
+Vulkan Forward+, RX 6700 XT, 1920×1080), its shared batches installed in 0.55 ms
+of CPU after launch. All 30 observed cars kept their IDs and moved in the
+4.1-second trial. All 19 sampled visible vehicle lanes hit real road colliders.
+The matched close view showed true glazing with a seated MakeHuman driver below
+the stock interior roof. The street view submitted 97,641 triangles for two
+near cars, 17 distant cars and two drivers.
+
+With `FQ_NATIVE_TRAFFIC_CAPTURE=1 FQ_TRAFFIC_MOVING_CAP=1`, the live fixture
+also sweeps a 36 m/s camera through the same loaded downtown streets while
+traffic continues; it feeds the traffic renderer the moving viewpoint. In
+three 240-frame measured passes (traffic visible/hidden/visible), p95 present
+intervals were 17.79 / 17.33 / 17.50 ms and medians 16.64 / 16.79 / 16.75 ms.
+The passes each exercised three stable-ID LOD switches with unchanged model
+and paint. The two visible samples saw 21 and 23 cars at peak, and 0 and 1
+frames over 33.33 ms (the last sample also contains one screenshot write).
+The hidden pass had no frame over 33.33 ms. This exercises changing LOD;
+it does not measure sustained high-speed tile streaming, isolated GPU cost, or
+the marginal price of the new sedan compared with the old one.
+
+The runtime shape pool deliberately delays recycling a retired contact and
+does not add a new collider within eight metres of the player. Geometry-only
+fixtures can disable contacts without changing normal-campaign defaults.

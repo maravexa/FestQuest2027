@@ -109,13 +109,20 @@ func _ready()->void:
 		var ci:=control._civilian_base
 		var c_near:=int(triangles[ci])+int(triangles[ci+1])+int(triangles[ci+2])+int(triangles[ci+3])
 		var c_far:=int(triangles[ci+4])+int(triangles[ci+5])+int(triangles[ci+6])+int(triangles[ci+7])
-		_expect(c_near<=7000 and c_near>=5500 and c_far<=2100 and c_far>1300,"civilian variant fits the shared traffic budget")
+		_expect(c_near<=24500 and c_near>=19500 and c_far<=3850 and c_far>=3100,"civilian bodywork detail remains within both authored LOD budgets")
 		var c_shell:=control._layout[ci].mesh.get_aabb()
 		var c_far_shell:=control._layout[ci+4].mesh.get_aabb()
 		_expect(c_shell.end.y>body.end.y+0.13 and absf(c_shell.size.z-c_far_shell.size.z)<0.12,
 			"distinct sedan silhouette remains consistent across its LODs")
 		_expect(control._layout[ci+1].mesh.get_aabb().position.y>-0.015 and control._layout[ci+1].mesh.get_aabb().position.y<0.04,
 			"civilian tire geometry rests at road height")
+		var c_glass:=control._layout[ci+2].mesh.surface_get_material(0) as StandardMaterial3D
+		_expect(c_glass!=null and c_glass.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA and
+			c_glass.albedo_color.a<0.40 and control._layout[ci+2].mesh.get_aabb().size.y>0.3,
+			"true civilian glazing retains an aperture across the cabin instead of a painted roof")
+		var c_trim:=control._layout[ci+1].mesh.get_aabb()
+		_expect(c_trim.size.x>1.65 and c_trim.size.z>3.8 and absf(c_shell.size.z-4.23)<0.14,
+			"civilian wheel, body, and trim remain within metre-scale traffic dimensions")
 		var civilians:=0
 		for id in range(1,31):
 			civilians+=int(control._is_civilian(id))

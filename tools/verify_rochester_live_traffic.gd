@@ -140,7 +140,80 @@ func _capture_live(map:Node3D,traffic:Node3D)->void:
 	shot=get_viewport().get_texture().get_image()
 	if shot.save_png(where+"/traffic-cabin-side.png")==OK:
 		print("FQ_ROC traffic cabin side: ",where+"/traffic-cabin-side.png")
+	if OS.get_environment("FQ_TRAFFIC_MOVING_CAP")=="1":
+		await _moving_capture(map,traffic,camera,at,turn,right,where)
 	tree_paused(false)
+
+
+func _moving_capture(_map:Node3D,traffic:Node3D,camera:Camera3D,at:Vector3,
+		turn:Vector3,right:Vector3,where:String)->void:
+	# Follow an arm-length camera at highway speeds through the live downtown
+	# batches. The frame clock is measured, not the scripted 1/60 s step.
+	# The same spatial sweep is replayed with the visuals hidden; even there the
+	# simulation and instance transforms continue. This is not an all-region
+	# streaming benchmark (the existing downtown tiles stay loaded).
+	var repetitions:Array[Dictionary]=[]
+	var identity_paints:Dictionary={}
+	var consistent:=true
+	for phase in 3:
+		traffic.visible=phase!=1
+		var intervals:=PackedFloat32Array()
+		var initial_ids:Dictionary={}
+		var previous_near:Dictionary={}
+		var switched:Dictionary={}
+		var shown := 0
+		var previous_stamp:=Time.get_ticks_usec()
+		for i in 282:
+			var step:=float(i)/60.0
+			var eye:=at+turn*(124.0-36.0*step)+right*8.0+Vector3.UP*2.0
+			camera.global_position=eye
+			camera.look_at(eye-turn*20.0+Vector3.UP*0.7)
+			traffic.tick(1.0/60.0,eye)
+			var active_ids:Dictionary={}
+			for actor:Dictionary in traffic._actors:
+				var id:=int(actor.id)
+				active_ids[id]=true
+				var paint_id:=int(actor.paint)*2+int(traffic._is_civilian(id))
+				if identity_paints.has(id):
+					consistent=consistent and (identity_paints[id]==paint_id)
+				identity_paints[id]=paint_id
+			if i==0:
+				initial_ids=active_ids
+			else:
+				for id:int in traffic._near_ids:
+					if initial_ids.has(id) and not previous_near.has(id):
+						switched[id]=true
+				for id:int in previous_near:
+					if active_ids.has(id) and not traffic._near_ids.has(id):
+						switched[id]=true
+			previous_near=traffic._near_ids.duplicate()
+			shown=maxi(shown,traffic._layout[0].visible_instance_count+
+				traffic._layout[4].visible_instance_count+
+				traffic._layout[traffic._civilian_base].visible_instance_count+
+				traffic._layout[traffic._civilian_base+4].visible_instance_count)
+			await RenderingServer.frame_post_draw
+			var stamp:=Time.get_ticks_usec()
+			if i>=42:
+				intervals.append(float(stamp-previous_stamp)/1000.0)
+			previous_stamp=stamp
+			if i==206 and phase==2:
+				get_viewport().get_texture().get_image().save_png(where+"/traffic-moving.png")
+		intervals.sort()
+		repetitions.append({"visible":phase!=1,"max_drawn":shown,"stable_lod_switch_ids":switched.size(),
+			"median":intervals[intervals.size()/2],"p95":intervals[floori(0.95*(intervals.size()-1))],
+			"over_33ms":_above_limit(intervals,33.33)})
+	traffic.show()
+	print("Native traffic 36 m/s camera sweep present intervals ms, on/off/on: ",repetitions)
+	_check("moving camera verified consistent model/paint across stable traffic identities",consistent)
+	_check("moving camera exercises real LOD switching on stable actors",
+		int(repetitions[0].stable_lod_switch_ids)>0 and int(repetitions[2].stable_lod_switch_ids)>0)
+
+
+func _above_limit(intervals:PackedFloat32Array,limit:float)->int:
+	var count:=0
+	for interval:float in intervals:
+		count+=int(interval>limit)
+	return count
 
 
 func _frame_sample()->Dictionary:
