@@ -2,6 +2,7 @@
 ## Each static hull and its render batches have the same streamed tile owner.
 extends RefCounted
 
+const Enterable = preload("res://ff27/scripts/rochester/rochester_enterable_buildings.gd")
 const Frontage = preload("res://ff27/scripts/rochester/rochester_frontage_kit.gd")
 const Masonry = preload("res://ff27/scripts/rochester/rochester_masonry.gdshader")
 const WindowLights = preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
@@ -344,7 +345,23 @@ func _street_facing_side(p: Vector2, yaw: float, roads: Dictionary) -> int:
 	return facing
 
 
-func mount_tile(root: Node3D, tile: Vector2i) -> void:
+func blocks_building_access(poly:PackedVector2Array,own:Vector2)->bool:
+	var bounds:=_bounds(poly)
+	var start:=_tile(bounds.position-Vector2.ONE*16.0)
+	var finish:=_tile(bounds.end+Vector2.ONE*16.0)
+	for x in range(start.x,finish.x+1):
+		for z in range(start.y,finish.y+1):
+			for lot:Array in lots_in(Vector2i(x,z)):
+				if lot[1]==own:
+					continue
+				var size:Vector3=lot[2]
+				var footprint:=corners(lot[1],Vector2(size.x,size.z)+Vector2.ONE*0.28,lot[3])
+				if bounds.intersects(_bounds(footprint),true) and not Geometry2D.intersect_polygons(poly,footprint).is_empty():
+					return true
+	return false
+
+
+func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary={}, ground: Callable=Callable(), blocked: Callable=Callable(),slice: Callable=Callable()) -> void:
 	var items := lots_in(tile)
 	if items.is_empty():
 		return
@@ -358,9 +375,18 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 	root.add_child(bodies)
 	var origin := Vector2(tile) * TILE
 	for lot: Array in items:
+		if slice.is_valid():
+			await slice.call()
+			if not is_instance_valid(root):
+				return
 		var center: Vector2 = lot[1]
 		var size: Vector3 = lot[2]
 		var yaw: float = lot[3]
+		if ground.is_valid():
+			var real_site:=Enterable.plan(lot[0],center,size,yaw,lot[4],roads,ground,blocked)
+			if not real_site.is_empty():
+				Enterable.enqueue(root,real_site)
+				continue
 		var palette: Dictionary = STYLE[lot[4]]
 		var samples := corners(center, Vector2(size.x, size.z), yaw)
 		var grade := float(_ground.call(center))
@@ -385,6 +411,8 @@ func mount_tile(root: Node3D, tile: Vector2i) -> void:
 		var family_code: int = Frontage.FINISHES[lot[4]]
 		shells.append([Transform3D(yaw_basis.scaled_local(hull),hull_center),shell_tint,Color(float(family_code)*0.25,0,0,1)])
 		Frontage.build(kit,pos,yaw_basis,size,palette,lot[4],lot[0],int(_entrance_sides[lot[0]]))
+	if shells.is_empty():
+		bodies.free()
 	_make_batch(root,"RochesterBuildingShells",_box,shells,true,_shell_material)
 	_make_batch(root,"RochesterBuildingFacades",_box,kit.panes,false)
 	_make_batch(root,"RochesterBuildingReveals",_frontage.surround_mesh(),kit.reveals,false,null,Frontage.DETAILS_VISIBLE_M)

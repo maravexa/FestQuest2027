@@ -103,7 +103,7 @@ func _exercise() -> void:
 				and tile.get_child_count()==0)))
 	cycle.skip_to_phase(&"midnight")
 	var remount := Node3D.new()
-	map._building_pilot.mount_tile(remount, Vector2i(-1,-2))
+	await map._building_pilot.mount_tile(remount, Vector2i(-1,-2))
 	map.add_child(remount)
 	var second := remount.get_node_or_null(WindowLights.NAME) as MultiMeshInstance3D
 	_check("recreated West Main tile gives identical tint counts and starts in the current phase",
@@ -112,7 +112,7 @@ func _exercise() -> void:
 	remount.queue_free()
 	var park := Node3D.new()
 	for tile in [Vector2i(8,1), Vector2i(8,2)]:
-		map._building_pilot.mount_tile(park,tile)
+		await map._building_pilot.mount_tile(park,tile)
 	map.add_child(park)
 	var park_batch := park.get_node_or_null(WindowLights.NAME) as MultiMeshInstance3D
 	_check("the same bounded window component applies to the Park Avenue kit",

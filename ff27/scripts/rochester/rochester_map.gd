@@ -26,6 +26,7 @@ const NetRoadBanks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.
 const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
+const EnterableBuildings = preload("res://ff27/scripts/rochester/rochester_enterable_buildings.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.gd")
 const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
@@ -153,6 +154,7 @@ var _ground_cover_dirty := false
 var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
 var _valid_landmarks: Array = []
+var _enterable_buildings := EnterableBuildings.new()
 var _building_pilot := BuildingPilot.new()
 var _building_coverage := BuildingCoverage.new()
 var _pilot_river := PilotRiver.new()
@@ -862,6 +864,11 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 			var cell: Node3D = _loaded.get(tile+Vector2i(x,z))
 			if not is_instance_valid(cell):
 				continue
+			for site:Dictionary in cell.get_meta(&"rochester_building_plans",[]):
+				var size:Vector3=site.size
+				var offset:Vector2=(point-Vector2(site.center)).rotated(float(site.yaw))
+				if absf(offset.x)<=size.x*0.5+radius and absf(offset.y)<=size.z*0.5+radius:
+					return false
 			var child := cell.get_node_or_null("RochesterLegacyCityBlocks") as GeometryInstance3D
 			if child == null:
 				continue
@@ -950,6 +957,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_driving() and not _navigation.is_map_open() and _airport.interact(ctx.player):
 		get_viewport().set_input_as_handled()
 		return
+	if not is_driving() and not GameplayInputGuard.blocked(self):
+		var feet:=ctx.player.global_position
+		feet.y=ctx.player.world_feet_y()
+		var door:=EnterableBuildings.nearest(_loaded,feet)
+		if not door.is_empty():
+			EnterableBuildings.toggle(door,feet)
+			get_viewport().set_input_as_handled()
+			return
 	if is_instance_valid(_occupied):
 		_occupied.try_exit(true)
 		get_viewport().set_input_as_handled()
@@ -1052,6 +1067,10 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 			_drive_prompt.text="E  ·  Drive Sedan"
 		else:
 			_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
+		var door:=EnterableBuildings.nearest(_loaded,feet) if map_closed and player.is_on_foot_speed_available() else {}
+		if not door.is_empty():
+			var action:="Close" if door.open else "Open"
+			_drive_prompt.text="E  ·  %s %s" % [action,EnterableBuildings.TITLES[door.type]]
 		if _airport.observing():
 			_drive_prompt.text = "E  ·  Leave observatory"
 		elif _airport.at_door(player.global_position):
@@ -1205,10 +1224,19 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	_high_falls.mount_tile(root,tile,ground_sampler.sample)
 	if not _genesee.ready:
 		_pilot_river.mount_tile(root,tile)
-	if not _building_coverage.mount_tile(root,tile,ground_sampler.sample,_building_pilot.reserved_for_generated,
-			_reserve_rochester_landmark,_rochester_building_water):
+	var building_slice:=_yield_if_budget if paced else Callable()
+	var covered:bool=await _building_coverage.mount_tile(root,tile,ground_sampler.sample,_building_pilot.reserved_for_generated,
+		_reserve_rochester_landmark,_rochester_building_water,_block_building_entry_access,building_slice)
+	if not is_instance_valid(root):
+		return
+	if not covered:
 		_make_city_blocks(root,tile,origin)
-	_building_pilot.mount_tile(root, tile)
+	await _building_pilot.mount_tile(root,tile,_roads,ground_sampler.sample,_block_building_entry_access,building_slice)
+	if not is_instance_valid(root):
+		return
+	await _enterable_buildings.mount_tile(root,tile,building_slice)
+	if not is_instance_valid(root):
+		return
 	var t3 := Time.get_ticks_usec() if sample_perf else 0
 	if paced:
 		await _yield_if_budget()
@@ -1732,6 +1760,13 @@ func _parking_site_blocked(p:Vector2,extent:Vector2)->bool:
 
 func _bridge_wet(p:Vector2)->bool:
 	return _genesee.wet(p) or _waterfront.open_lake(p) or (not _genesee.ready and _pilot_river.contains(p))
+
+
+func _block_building_entry_access(strip:PackedVector2Array,own:Vector2,road:Array)->bool:
+	var bounds:=BuildingPilot._bounds(strip)
+	return _rochester_building_water(strip) or _airport.reserves(bounds.get_center(),bounds.size*0.5) \
+		or BuildingPilot.reserved_for_landmark(bounds.get_center(),bounds.size*0.5,_valid_landmarks) \
+		or _building_pilot.blocks_building_access(strip,own) or _building_coverage.blocks_building_access(strip,own,road)
 
 
 func _rochester_building_water(footprint:PackedVector2Array)->bool:

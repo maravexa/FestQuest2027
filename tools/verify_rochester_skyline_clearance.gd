@@ -131,7 +131,8 @@ func _exercise() -> void:
 				for h:float in [0.8,2.4,4.2]:
 					probe.transform=Transform3D(Basis.IDENTITY,surface+Vector3.UP*h)
 					for item:Dictionary in space.intersect_shape(probe):
-						if item.collider.is_in_group("rochester_building_surface") or item.collider.is_in_group("rochester_legacy_building_surface"):
+						if item.collider.is_in_group("rochester_building_surface") or item.collider.is_in_group("rochester_legacy_building_surface") \
+						or item.collider.is_in_group("rochester_enterable_building_surface"):
 							bad+=1
 					samples+=1
 	_check("%d vehicle-envelope probes, %d building intrusions; %d/102 pavement rays" % [samples,bad,road_hits],

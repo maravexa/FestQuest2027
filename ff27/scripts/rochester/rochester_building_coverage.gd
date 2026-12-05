@@ -3,6 +3,7 @@
 ## Authored landmark and frontage placement remains authoritative.
 extends RefCounted
 
+const Enterable := preload("res://ff27/scripts/rochester/rochester_enterable_buildings.gd")
 const Pilot := preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const Massing := preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const PACK := "res://ff27/data/rochester/rochester-building-coverage.json.gz"
@@ -22,12 +23,14 @@ const INDUSTRIAL_PALETTE := [
 
 var _data: Dictionary = {}
 var _road_index: Dictionary = {}
+var _roads: Dictionary = {}
 var _meshes: Array[ArrayMesh] = []
 
 
 func prepare(active_roads: Dictionary, warm_templates: bool = true) -> bool:
 	_data.clear()
 	_road_index.clear()
+	_roads=active_roads
 	if not FileAccess.file_exists(PACK):
 		return false
 	var packed := FileAccess.get_file_as_bytes(PACK)
@@ -49,7 +52,7 @@ func prepare(active_roads: Dictionary, warm_templates: bool = true) -> bool:
 			var rect := Rect2(a.min(b),(b-a).abs()).grow(r)
 			var from := _tile(rect.position)
 			var through := _tile(rect.end)
-			var entry := [a,b,r,rect]
+			var entry := [a,b,r,rect,row]
 			for x in range(from.x,through.x+1):
 				for z in range(from.y,through.y+1):
 					var key := Vector2i(x,z)
@@ -81,7 +84,7 @@ func rows_in(tile: Vector2i) -> Array:
 
 
 func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callable,
-		landmarks_and_staging: Callable, water: Callable) -> bool:
+		landmarks_and_staging: Callable, water: Callable, access_blocker:Callable=Callable(),slice:Callable=Callable()) -> bool:
 	if not owns(tile):
 		return false
 	var rows := rows_in(tile)
@@ -99,6 +102,10 @@ func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callab
 	body.add_to_group("rochester_legacy_building_surface")
 	root.add_child(body)
 	for i in mini(rows.size(),MAX_PER_TILE):
+		if slice.is_valid() and i%2==0:
+			await slice.call()
+			if not is_instance_valid(root):
+				return false
 		var row: Array = rows[i]
 		if row.size()!=8:
 			continue
@@ -133,6 +140,13 @@ func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callab
 			high=maxf(high,y)
 		if not is_finite(low) or not is_finite(high) or high-low>MAX_GRADE_SPREAD:
 			continue
+		if access_blocker.is_valid() and style in [0,1,3]:
+			var category: StringName = [&"house",&"storefront",&"", &"industrial"][style]
+			var id:=StringName("footprint_%d_%d_%d"%[tile.x,tile.y,seed_])
+			var enterable:=Enterable.plan(id,center,Vector3(size.x,height,size.y),yaw,category,_roads,ground,access_blocker)
+			if not enterable.is_empty():
+				Enterable.enqueue(root,enterable)
+				continue
 		low-=0.30
 		var dims := Vector3(size.x,height+high-low,size.y)
 		var basis := Basis(Vector3.UP,yaw)
@@ -164,6 +178,31 @@ func mount_tile(root: Node3D, tile: Vector2i, ground: Callable, frontage: Callab
 			model.set_meta("evidence","Microsoft Global ML Building Footprints 2026-11-12")
 			first=false
 	return true
+
+
+func blocks_building_access(poly:PackedVector2Array,own:Vector2,connection:Array)->bool:
+	var b:=Pilot._bounds(poly)
+	var nearby:=b.grow(45.0)
+	var start:=_tile(nearby.position)
+	var end:=_tile(nearby.end)
+	for x in range(start.x,end.x+1):
+		for z in range(start.y,end.y+1):
+			var tile:=Vector2i(x,z)
+			for row:Array in rows_in(tile):
+				var center:=Vector2(row[0],row[1])
+				if center.is_equal_approx(own):
+					continue
+				if nearby.has_point(center):
+					var footprint:=Pilot.corners(center,Vector2(row[2]+0.20,row[3]+0.20),row[4])
+					if b.intersects(Pilot._bounds(footprint),true) and not Geometry2D.intersect_polygons(poly,footprint).is_empty():
+						return true
+			for road:Array in _road_index.get(tile,[]):
+				# Terminate on the permitted sidewalk, stay out of all pavements.
+				# Every non-connecting road retains a wider verge bubble.
+				var extra:=0.06 if road[4]==connection else 0.36
+				if b.intersects(road[3],true) and Pilot.overlaps_capsule(poly,road[0],road[1],float(road[4][6])+extra):
+					return true
+	return false
 
 
 func _blocked_by_live_road(poly: PackedVector2Array,b: Rect2) -> bool:

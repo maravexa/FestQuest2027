@@ -43,7 +43,7 @@ func _run() -> void:
 		mount.position=Vector3(tile.x*256.0,0,tile.y*256.0)
 		fake_scene.add_child(mount)
 		var t0:=Time.get_ticks_usec()
-		var local := broad.mount_tile(mount,tile,nominal,clear,clear,clear)
+		var local := await broad.mount_tile(mount,tile,nominal,clear,clear,clear)
 		var build_ms := (Time.get_ticks_usec()-t0)*0.001
 		var rows := broad.rows_in(tile)
 		var model := mount.get_node_or_null("RochesterLegacyCityBlocks") as MultiMeshInstance3D
@@ -92,7 +92,7 @@ func _run() -> void:
 		var n := Node3D.new()
 		fake_scene.add_child(n)
 		var t0:=Time.get_ticks_usec()
-		broad.mount_tile(n,hot,nominal,clear,clear,clear)
+		await broad.mount_tile(n,hot,nominal,clear,clear,clear)
 		elapsed.append((Time.get_ticks_usec()-t0)*0.001)
 		n.free()
 	elapsed.sort()
@@ -100,7 +100,7 @@ func _run() -> void:
 	var tile: Vector2i = samples[0]
 	var no_water := Node3D.new()
 	fake_scene.add_child(no_water)
-	broad.mount_tile(no_water,tile,nominal,clear,clear,func(_poly:PackedVector2Array)->bool:return true)
+	await broad.mount_tile(no_water,tile,nominal,clear,clear,func(_poly:PackedVector2Array)->bool:return true)
 	_check("active water veto blocks all occupants without legacy leakage",no_water.get_child_count()==0)
 	var style: ShaderMaterial=Pace.coverage_material()
 	Pace.set_emission_strength(0.92)

@@ -189,3 +189,44 @@ invalid prior edit blocks Save to Core with a reason, without rewriting
 the existing save. Other maps without this guard and mobile actors keep
 their normal placement behavior. The live S-31 regression also exercises
 these paths and verifies that a clear plot remains buildable.
+
+### Physical storefronts and historic homes
+
+Seven reusable building families are selected from stable footprint IDs and
+the existing game land-use overlay: Gothic Revival, Victorian, Tudor,
+rowhouse, porched duplex, strip-center storefront and big-box warehouse.
+They are not replicas or classifications of individual real buildings.
+Park Avenue uses the historic palette; commercial and industrial families
+need compatible footprint dimensions. Real footprints remain road- and
+landmark-clear; the Park authored lots feed the same production builder.
+
+Eligible lots can be entered and exited with the normal Overworld interact
+binding; no dev mode or interior loading screen is required. A solid
+ground floor, four walls with real openings and a ceiling define an empty
+room. The opening, door animation and its collision have a single owner.
+The same day/night window policy is used, without individual window lights.
+Buildings with no valid connection retain background massing instead of
+growing an exit over a street, neighboring site or unsafe grade. A
+seeded secondary side/rear door must have its own safe sidewalk connection
+to a different street. Duplex or strip-center fronts can have several
+pedestrian doors when each approach fits. Larger loading bays are façade
+details, not drive-in garages.
+
+The address selector reserves the full width of a short, graded access
+strip between the façade and a nearby, eligible sidewalk. It rejects wet
+ground, active road reservations and both authored and imported neighboring
+footprints. The ramp/strip geometry is built from the accepted height
+samples. This is a game navigation rule, not a civic accessibility claim.
+All regular tile publication and teardown still apply. Structural pieces,
+door visuals and weathered facade layers are batched; only a used hinge
+creates a tween. Dense parcel checks and mesh assembly run in slices
+using the existing stream budget rather than building the entire block
+on one frame. Doors reset closed after unload. Fast travel intentionally
+rejects the inside of a building even though walking in is allowed.
+
+Run the focused fixture with `FQ_BUILDING_FIXTURE_ONLY=1`. The full
+`tools/verify_rochester_enterable_buildings.tscn` goes through the real
+Overworld menu, streams three representative districts and tests open,
+physical traversal, return and shut against unpinned footprint lots.
+Use `tools/capture_rochester_road_audit.sh --building-units` in a private
+compositor to reproduce the exterior and interior reference captures.

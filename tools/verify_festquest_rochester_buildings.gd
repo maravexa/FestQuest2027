@@ -108,14 +108,14 @@ func _exercise() -> void:
 	if not is_instance_valid(east_cell):
 		tree.quit(1)
 		return
-	var east_roof := east_cell.get_node_or_null("RochesterBuildingRooflines") as MultiMeshInstance3D
-	var east_shell := east_cell.get_node_or_null("RochesterBuildingShells") as MultiMeshInstance3D
+	var east_roof := east_cell.get_node_or_null("RochesterEnterableGables") as MultiMeshInstance3D
+	var east_shell := east_cell.get_node_or_null("RochesterEnterableShells") as MultiMeshInstance3D
 	_check("residential gables and new streamed shells inherit selected Object Shadows",
 		east_roof != null and east_roof.multimesh.instance_count >= 4
 		and east_roof.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		and east_shell != null and east_shell.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
-	_check("Park/Oxford has individually toned houses, chimney fittings, grouped panes and gables",
-		_kit_coverage(east_cell, false))
+	_check("Park/Oxford has distinctive house families, physical lit casings, and layered gables",
+		_enterable_coverage(east_cell))
 	_check("Park/Oxford visual shells have matching layer-1 collision and Open Mall street remains clear",
 		_check_tile_hulls(map, east_cell) and not _building_ray(map, PARK_CORNER))
 	VideoSettings.set_value(&"object_shadows", false)
@@ -134,8 +134,12 @@ func _exercise() -> void:
 
 func _collider_ids(cell:Node3D)->Array:
 	var result:=[]
-	for shape in cell.get_node("RochesterBuildingCollider").get_children():
-		result.append(str(shape.name))
+	var named_colliders:=cell.get_node_or_null("RochesterBuildingCollider")
+	if named_colliders:
+		for shape in named_colliders.get_children():
+			result.append(str(shape.name))
+	for site:Dictionary in cell.get_meta(&"rochester_building_plans",[]):
+		result.append(str(site.id))
 	result.sort()
 	return result
 
@@ -145,15 +149,18 @@ func _unique_loaded_owners(map:Node3D,tree:SceneTree)->bool:
 	# owners/IDs rather than assuming at most three building tiles are resident.
 	var owners:={}
 	var ids:={}
-	for node:Node in tree.get_nodes_in_group("rochester_building_surface"):
+	var nodes:=tree.get_nodes_in_group("rochester_building_surface")+tree.get_nodes_in_group("rochester_enterable_building_surface")
+	for node:Node in nodes:
 		if node.is_in_group("rochester_skyline_surface"):
 			continue
 		var tile:=node.get_parent() as Node3D
 		var key:Vector2i=map._tile_for(Vector2(tile.position.x,tile.position.z))
-		if owners.has(key) or map._loaded.get(key)!=tile:
+		if map._loaded.get(key)!=tile or (owners.has(key) and owners[key]!=tile):
 			print("FQ_BUILDINGS duplicate or unpublished tile owner: ",node.get_path())
 			return false
-		owners[key]=true
+		if owners.has(key):
+			continue
+		owners[key]=tile
 		for id:String in _collider_ids(tile):
 			if ids.has(id):
 				print("FQ_BUILDINGS duplicate lot id: ",id)
@@ -226,17 +233,37 @@ func _capsule_edges() -> bool:
 		and not Buildings.overlaps_capsule(poly, Vector2(11, -20), Vector2(11, 20), 5.0)
 
 
+func _enterable_coverage(cell:Node3D)->bool:
+	var plans:Array=cell.get_meta(&"rochester_building_plans",[])
+	var styles:={}
+	for site:Dictionary in plans:
+		styles[site.family]=true
+	return plans.size()>=4 and styles.size()>=3 and cell.has_node("RochesterEnterableWindows") and \
+		cell.has_node("RochesterEnterableCasings") and cell.has_node("RochesterEnterableWindowLights") and \
+		cell.has_node("RochesterEnterableGables") and cell.has_node("RochesterEntryPaths")
+
+
 func _check_tile_hulls(map: Node3D, cell: Node3D) -> bool:
 	if cell == null:
 		return false
 	var bodies := cell.get_node_or_null("RochesterBuildingCollider") as StaticBody3D
 	var shells := cell.get_node_or_null("RochesterBuildingShells") as MultiMeshInstance3D
-	if bodies == null or shells == null or bodies.get_child_count() != shells.multimesh.instance_count:
+	var plans:Array=cell.get_meta(&"rochester_building_plans",[])
+	var tiled:=cell.get_node_or_null("RochesterEnterableBuildingCollider")
+	if bodies==null or shells==null:
+		if plans.is_empty() or not tiled:
+			return false
+	elif bodies.get_child_count()!=shells.multimesh.instance_count:
 		return false
-	for i in bodies.get_child_count():
+	var nearby: Array = map._building_pilot.lots_in(map._tile_for(Vector2(cell.position.x,cell.position.z)))
+	var by_id: Dictionary = {}
+	for row:Array in nearby:
+		by_id[row[0]]=row
+	for i in (bodies.get_child_count() if bodies else 0):
 		var shape := bodies.get_child(i) as CollisionShape3D
-		var lots: Array = map._building_pilot.lots_in(map._tile_for(Vector2(cell.position.x, cell.position.z)))
-		var lot: Array = lots[i]
+		var lot: Array = by_id.get(StringName(shape.name),[])
+		if lot.is_empty():
+			return false
 		var local_xz := Vector2(shape.position.x + cell.position.x, shape.position.z + cell.position.z)
 		if not shape.shape is BoxShape3D or str(shape.name) != str(lot[0]) or not local_xz.is_equal_approx(lot[1]):
 			return false
@@ -249,6 +276,12 @@ func _check_tile_hulls(map: Node3D, cell: Node3D) -> bool:
 		var query := PhysicsRayQueryParameters3D.create(from, to, 1)
 		var hit := map.get_world_3d().direct_space_state.intersect_ray(query)
 		if hit.is_empty() or hit.collider != bodies:
+			return false
+	for site:Dictionary in plans:
+		var center:=Vector3(site.center.x,site.floor,site.center.y)
+		var roof:=PhysicsRayQueryParameters3D.create(center+Vector3.UP*(site.size.y+2.0),center+Vector3.UP,1)
+		var hit:=map.get_world_3d().direct_space_state.intersect_ray(roof)
+		if hit.is_empty() or hit.collider!=tiled or map.dev_landing_visual_clear(site.center,0.25):
 			return false
 	return true
 
@@ -266,7 +299,7 @@ func _building_ray(map: Node3D, p: Vector2) -> bool:
 	var from := Vector3(p.x, high, p.y)
 	var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * 43.0, 1)
 	var hit := map.get_world_3d().direct_space_state.intersect_ray(query)
-	return not hit.is_empty() and hit.collider.is_in_group("rochester_building_surface")
+	return not hit.is_empty() and (hit.collider.is_in_group("rochester_building_surface") or hit.collider.is_in_group("rochester_enterable_building_surface"))
 
 
 func _check_junction_clear(map: Node3D, cell: Node3D) -> bool:

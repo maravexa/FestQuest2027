@@ -66,7 +66,7 @@ static func place(panes: Array, face: Basis, center: Vector3, width: float, heig
 	panes.append([transform_, tint])
 
 
-static func mount(host: Node3D, panes: Array) -> void:
+static func mount(host: Node3D, panes: Array, node_name: StringName = NAME) -> void:
 	if panes.is_empty():
 		return
 	if _mesh == null:
@@ -83,7 +83,7 @@ static func mount(host: Node3D, panes: Array) -> void:
 		batch.set_instance_color(i, COLORS[tint])
 		counts[tint] += 1
 	var instance := MultiMeshInstance3D.new()
-	instance.name = NAME
+	instance.name = node_name
 	instance.multimesh = batch
 	instance.material_override = material()
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

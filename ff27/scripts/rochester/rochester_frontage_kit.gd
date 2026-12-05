@@ -65,7 +65,7 @@ static func wall_color(style: Dictionary, family: StringName, id: StringName) ->
 
 
 static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
-		style: Dictionary, family: StringName, id: StringName, entrance: int) -> void:
+		style: Dictionary, family: StringName, id: StringName, entrance: int, real_entries: Array = []) -> void:
 	var house := family == &"house"
 	var industry := family == &"industrial"
 	var shop := family in [&"brick_office",&"storefront",&"glass_office"]
@@ -79,18 +79,20 @@ static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
 	var upper_step := (size.y-bottom_story-0.48)/maxi(1,floors-1)
 	var painted: Color = SHOP_TINTS[posmod(seed,SHOP_TINTS.size())]
 	var trim: Color = style.band
-	if house:
-		_house_roof(set, center, yaw, size, trim, seed, entrance)
-	else:
-		_flat_roof(set, center, yaw, size, trim, family, seed)
+	if real_entries.is_empty():
+		if house:
+			_house_roof(set, center, yaw, size, trim, seed, entrance)
+		else:
+			_flat_roof(set, center, yaw, size, trim, family, seed)
 	for side in 4:
 		var face := yaw * Basis(Vector3.UP,side*PI*0.5)
 		var w := size.x if side%2 == 0 else size.z
 		var d := size.z if side%2 == 0 else size.x
 		var front := side == entrance
 		var civic := family == &"stone_civic"
-		_box_at(set.trim, center, face, Vector3(0.0,0.23,-d*0.5-0.027), Vector3(w,0.46,0.06),
-			style.wall.darkened(0.30))
+		if real_entries.is_empty():
+			_box_at(set.trim, center, face, Vector3(0.0,0.23,-d*0.5-0.027), Vector3(w,0.46,0.06),
+				style.wall.darkened(0.30))
 		if not house:
 			var belt := bottom_story + 0.10
 			_box_at(set.trim, center, face, Vector3(0.0,belt,-d*0.5-0.068),Vector3(w+0.1,0.23,0.14),trim)
@@ -121,11 +123,11 @@ static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
 			var show_display := ground and front and shop
 			if ground and industry and not front:
 				continue
-			if ground and front:
+			if ground and front and real_entries.is_empty():
 				_entrance(set,center,face,d,w,bottom_story,trim,painted,family,id)
 			for bay in bays:
 				var x := (bay+0.5)*step-w*0.5
-				if ground and front and bay == floori(float(bays)*0.5):
+				if ground and front and real_entries.is_empty() and bay == floori(float(bays)*0.5):
 					continue
 				var y := bottom_story*0.52 if ground else bottom_story+(floor_number-0.47)*upper_step
 				var pane_w := step*(0.82 if show_display else (0.79 if family==&"glass_office" else 0.62))
@@ -137,6 +139,10 @@ static func build(set: Dictionary, center: Vector3, yaw: Basis, size: Vector3,
 					pane_w = minf(pane_w,1.13)
 				if not ground and family in [&"brick_office",&"stone_civic"]:
 					pane_w = minf(pane_w,pane_h*0.87)
+				# Do not paste glass or casing over physical door openings.
+				if ground and real_entries.any(func(entry:Dictionary)->bool:
+					return entry.side==side and absf(float(entry.offset)-x)<pane_w*0.5+0.96):
+					continue
 				var frame := Color("#364c51") if family == &"glass_office" else trim
 				if show_display and family != &"glass_office":
 					frame = painted.lightened(0.18)
