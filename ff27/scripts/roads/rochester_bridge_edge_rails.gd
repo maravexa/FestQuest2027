@@ -15,6 +15,7 @@ const STEEL_GAMEPLAY_BINS := {
 	"1023021":true, "1023022":true, # I-490 over NY-33
 	"1023101":true, "1023102":true, # I-390 over NY-33A
 	"1025841":true, "1025842":true, # I-390 over Rochester & Southern RR
+	"1052080":true, # Dewitt Road over NY-104: narrow steel rails in state aerial
 	"1052221":true, "1052222":true, # NY-104 over Culver Road
 	"1070881":true, "1070882":true, # I-590 over South Winton Road
 }

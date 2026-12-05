@@ -3,6 +3,7 @@ extends RefCounted
 
 const DeckRepairs = preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const Catalog = preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
+const Dewitt = preload("res://ff27/data/rochester/rochester_dewitt_frame.gd")
 const Bay = preload("res://ff27/scripts/roads/rochester_bay_bridge.gd")
 const Special = preload("res://ff27/scripts/roads/rochester_special_bridge_framing.gd")
 const Rails = preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
@@ -25,7 +26,7 @@ var _material:StandardMaterial3D
 static func needs_sections(row:Array)->bool:
 	if row.size()<10 or str(row[7]).is_empty() or str(row[7]) in ["Walkway","El Camino Trail","Parking Lot"]:
 		return false
-	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9])) or Special.source_needed(row) or Bay.source_needed(row)
+	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9])) or Dewitt.ROWS.has(str(row[9])) or Special.source_needed(row) or Bay.source_needed(row)
 
 
 func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
@@ -77,7 +78,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 				continue
 			var span:=_source_at(profile,t)
 			var bin_:=str(span[4]) if not span.is_empty() else ""
-			var datum:Array=Catalog.STRUCTURES.get(bin_,[])
+			var datum:Array=_structure(bin_)
 			var explicit:=not datum.is_empty()
 			var surveyed:=DeckRepairs.on_surveyed_deck(measured,t)
 			if not surveyed and not explicit and float(live.level)<0.60:
@@ -152,7 +153,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			var candidates:=_catalog(row)
 			if candidates.is_empty() or not sampler.is_valid() or (sampler.call(row,{}) as Array).size()>=2: continue
 			for band:Array in candidates:
-				var datum:Array=Catalog.STRUCTURES.get(str(band[4]),[])
+				var datum:Array=_structure(str(band[4]))
 				if datum.is_empty() or not _road_obstruction(str(datum[1])): continue
 				# Only terminal bands. The crossing itself remains open.
 				var extent:=minf(2.4,float(datum[4])*.11)
@@ -293,7 +294,7 @@ static func _tile_key(at:Vector2)->String:
 
 
 static func _catalog(row:Array)->Array:
-	for bound:Array in Catalog.ROWS.get(str(row[9]),[]):
+	for bound:Array in Catalog.ROWS.get(str(row[9]),Dewitt.ROWS.get(str(row[9]),[])):
 		if row[7]!=bound[6] or row[8]!=bound[7]:
 			continue
 		var match_:=true
@@ -304,6 +305,10 @@ static func _catalog(row:Array)->Array:
 		if match_:
 			return bound[8]
 	return []
+
+
+static func _structure(bin_:String)->Array:
+	return Catalog.STRUCTURES.get(bin_,Dewitt.STRUCTURES.get(bin_,[]))
 
 
 static func _source_at(rows:Array,t:float)->Array:

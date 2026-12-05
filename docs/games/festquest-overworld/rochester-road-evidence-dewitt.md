@@ -30,3 +30,13 @@ highway lanes independent. Use the existing source-bound alignment and
 bridge-framing pipeline. Verify both road colliders, clearance under the
 modeled deck, and that routing does not turn between road levels. Do not use the
 upper lidar returns as height anchors for NY-104 itself.
+
+## Implemented route and structure
+
+The inventory record is **BIN 1052080**, one 169 ft (51.51 m) steel stringer/girder span. The approximate footprint uses the state aerial's concrete deck seams and that published span length, not just the short distance between the two NY‑104 centerlines. The standard Rochester steel bridge kit mounts the deck trim and visual girder body, approach bearings where supported by the terrain, and solid steel edge rails. It does not treat the highway below as an abutment. This is game geometry, not an engineering replica or a posted clearance.
+
+The five local Dewitt features were not enough to make a reachable road. Two omitted Inspiration Point Road features reach an exact existing southwest port. The other approach uses publicly mapped Dewitt → Volk → Bay Road links into the existing westbound Bay Road interchange arrival and departure ramps. The supplement adds 57 exact split rows across 16 public source IDs, retains the state directions and Z-level tags, and leaves both source parent packs unchanged. The two NY‑104 carriageways still use their original independent vertical profiles. No ramp or legal turn is added at the crossing itself.
+
+`tools/bake_rochester_dewitt.py --check` reproduces the topology, fitted survey profile and framing inputs from the bounded public-source cache. It uses the full northward tile bounds, not a downtown-only clip. The upper road is fitted to 27 local class-17 deck stations and the independent class-2 approaches, with the fitted bands blending to the existing road raster at the two same-grade source endpoints. Exact peak game grades, route proof and physical collision use separate native tools, `tools/verify_rochester_dewitt.tscn` and `tools/verify_rochester_dewitt_physics.tscn`.
+
+Native source/network checks measured a 2.68% maximum grade on the nine fitted Dewitt rows, zero same-level endpoint step, and 6.61 / 6.98 m upper-to-lower roadway separation over the westbound/eastbound centerlines. The measured upper samples are 123.50 / 123.58 m. The lower game surfaces are unchanged at 116.89 / 116.60 m. The framing planner builds 14 beam sections, 28 rail spans and two approach bearings. Native route checks traversed the mapped Bay Road ramps, both approaches and the deck in both directions; a through route on lower NY‑104 remained entirely on its own carriageway.

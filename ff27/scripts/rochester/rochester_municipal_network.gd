@@ -5,6 +5,7 @@ extends RefCounted
 
 const PATH := "res://ff27/data/rochester/rochester-municipal-roads.json.gz"
 const AIRPORT := "res://ff27/data/rochester/rochester-airport-public-roads.json.gz"
+const DEWITT := "res://ff27/data/rochester/rochester-dewitt-public-roads.json.gz"
 const NORTH := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const MAX_BYTES := 4*1024*1024
 
@@ -12,7 +13,7 @@ static func merge(roads: Dictionary, base_hash: String) -> bool:
 	if not _merge_layer(roads,base_hash,PATH):
 		return false
 	# These official source links are outside the original city pilot's extent.
-	return _merge_layer(roads,base_hash,AIRPORT)
+	return _merge_layer(roads,base_hash,AIRPORT) and _merge_layer(roads,base_hash,DEWITT)
 
 static func _merge_layer(roads:Dictionary,base_hash:String,layer_path:String)->bool:
 	var packed:=FileAccess.get_file_as_bytes(layer_path)
