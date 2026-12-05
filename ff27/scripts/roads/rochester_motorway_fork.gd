@@ -162,7 +162,16 @@ static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, dec
 	var far_stop := absf(x-float(site.stations[far_idx][0]))<EDGE_EPS
 	if (main and extent<.00001 and not far_stop) or (not main and branch_mix<.00001):
 		return
-	if main and not narrow and absf(x-mouth)<EDGE_EPS:
+	# A regular sample may fall millimetres from a mandatory mouth knot.
+	# Do not give *both* width profiles to a second station; doing so pinches
+	# an entire lane back out of the road and recreates it on the next strip.
+	# Sorted samples drop the *later* sample when t differs by <5e-6.
+	# Reproduce the knot's exact source projection (not lerp-rounded world XY).
+	var first_x:=_start(row).dot(axis)
+	var delta_x:=_end(row).dot(axis)-first_x
+	var mouth_t:float=(mouth-first_x)/delta_x if absf(delta_x)>.06 else INF
+	var at_mouth:bool=t<=mouth_t+1e-10 and t>mouth_t-0.000005
+	if main and not narrow and at_mouth:
 		var alternate := sec.duplicate()
 		section(row,rule,t,alternate,deck,true)
 		sec["fork_before_mouth"]=alternate
@@ -199,7 +208,7 @@ static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, dec
 		# the complete fork on fixed transverse planes so neither road can
 		# own the same pavement where their boundaries are touching.
 		var outer := outlined
-		if dist< -EDGE_EPS or narrow:
+		if (dist<0.0 and not at_mouth) or narrow:
 			# At the bifurcation the auxiliary strip begins at this very
 			# cross-section. Both roads own complementary portions until
 			# their exterior shoulders peel away.
@@ -228,7 +237,7 @@ static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, dec
 		sec.mid=center.lerp(mid,extent)
 		var width_pos := lerpf(old_pos,outer if sign_uv>0.0 else inner,extent)
 		var width_neg := lerpf(old_neg,inner if sign_uv>0.0 else outer,extent)
-		var merged := dist>= -EDGE_EPS and not narrow
+		var merged := (dist>=0.0 or at_mouth) and not narrow
 		var paint_half := lerpf(old_variable_span,span,extent)
 		var paint_shift := lerpf(old_variable_shift,shift,extent)
 		var lanes := int(site.through) if extent>=.48 or base_lanes==3 or merged else base_lanes

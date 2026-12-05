@@ -91,6 +91,7 @@ func _check_lane_frames(data: RefCounted) -> void:
 	var marks := {}
 	var separation := {}
 	var profiles := {}
+	var mouth_sections:=0
 	for rows: Array in data.roads.values():
 		for row: Array in rows:
 			var rule: Dictionary = Fork.get_spec(row)
@@ -106,13 +107,15 @@ func _check_lane_frames(data: RefCounted) -> void:
 						var error := absf(station-float(target))
 						if error < float(marks.get(target,{}).get("error",INF)):
 							marks[target] = {"error":error,"lane":m}
-					if absf(station+302.0)<.05:
+					if sec.has("fork_before_mouth"):
+						mouth_sections+=1
 						separation["combined"] = sec
 						separation["main"] = sec.get("fork_before_mouth",{})
 				elif absf(station+302.0)<.05:
 					separation["exit"] = sec
 				if absf(float(row[4])) > .001 or absf(float(row[5])) > .001:
 					profiles[str(row[9])] = true
+	_check("Clinton has one canonical mouth, not two changes of shoulder 2.4 mm apart",mouth_sections==1)
 	_check("No upper street became a fork surface",profiles.is_empty())
 	for target: int in [150,0,-190]:
 		var record: Dictionary = marks.get(target,{})
