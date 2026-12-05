@@ -8,6 +8,8 @@ const PostedLimits := preload("res://ff27/scripts/rochester/rochester_posted_lim
 const SpeedPolicy := preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const RoadDocumentStore := preload("res://ff27/scripts/roads/road_graph_document_store.gd")
 const JunctionPatch := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const Horizontal = preload("res://ff27/scripts/roads/road_horizontal_reference.gd")
+const HORIZONTAL_PACK := "res://ff27/data/rochester/rochester-i490-horizontal-pilot.json.gz"
 const Topology := preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const Junctions := preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
@@ -19,6 +21,7 @@ const ParkingParcel := preload("res://ff27/scripts/rochester/rochester_parking_p
 const RoadSurfaceKit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const HighwayLanes := preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const MotorwayFork := preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
+const Crossovers := preload("res://ff27/scripts/roads/rochester_restricted_crossovers.gd")
 const MotorwayForkSeat := preload("res://ff27/scripts/roads/rochester_motorway_fork_seat.gd")
 const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
 const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
@@ -95,6 +98,10 @@ func _set_worker_phase(phase: PrepPhase) -> void:
 	_prep_phase_lock.unlock()
 
 
+var horizontal_reference := Horizontal.new()
+var restricted_crossovers:Array[Dictionary]=[]
+
+
 func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: int,
 		landmarks: Array, record_bicycle_bake := false, reference_bicycle := false, reference_signals := false, force_serial := false) -> RefCounted:
 	var boot_started_us:=Time.get_ticks_usec()
@@ -124,8 +131,10 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	for tile_key: String in roads:
 		var road_rows: Array=roads[tile_key]
 		roads[tile_key]=road_rows.filter(func(row: Array)->bool: return not high_falls.replaces_road(row))
+	restricted_crossovers=Crossovers.extract(roads,base_sha256)
 	HighwayLanes.apply(roads)
 	MotorwayFork.apply(roads)
+	_load_horizontal_reference()
 	genesee.load_pack(high_falls.crest_z_at)
 	_trace_step("unpack_and_sources")
 
@@ -166,7 +175,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 		grade.terrace_trail=terrace_trail
 	_trace_step("terrain_grade")
 	_set_worker_phase(PrepPhase.ROUTES)
-	var route_ok:bool=road_router.build(roads,_deck_height,20.0)
+	var route_ok:bool=road_router.build(roads,_deck_height,20.0,horizontal_reference)
 	_trace_step("route")
 	_set_worker_phase(PrepPhase.CITY_INDEX)
 	if route_ok:
@@ -256,7 +265,8 @@ func _compile_network(reference_bicycle:bool,reference_signals:bool,record_bicyc
 	var station_index:=RoadSurfaceKit.stations_for(roads)
 	timing.topology_and_stations=float(Time.get_ticks_usec()-t)*0.001
 	var sections := func(row:Array,cut:Dictionary={},shading:bool=true)->Array:
-		return RoadSections.sample(row,topo,cuts,_deck_height,RoadSurfaceKit.row_stations(station_index,row),cut,shading)
+		return RoadSections.sample(row,topo,cuts,_deck_height,RoadSurfaceKit.row_stations(station_index,row),cut,shading,horizontal_reference.row_spec(row))
+	Crossovers.compile(restricted_crossovers,cuts.by_tile,sections)
 	t=Time.get_ticks_usec()
 	var seat:=MotorwayForkSeat.new()
 	seat.build(roads,sections)
@@ -337,8 +347,24 @@ func authored_placement_blocker(poly:PackedVector2Array,low:float,high:float)->S
 	return ""
 
 
+
+func _load_horizontal_reference() -> void:
+	horizontal_reference=Horizontal.new()
+	if not FileAccess.file_exists(HORIZONTAL_PACK):
+		return
+	var packed:=FileAccess.get_file_as_bytes(HORIZONTAL_PACK)
+	if packed.is_empty() or packed.size()>4*1024*1024:
+		return
+	var bytes:=packed.decompress_dynamic(24*1024*1024,FileAccess.COMPRESSION_GZIP)
+	var doc:Variant=JSON.parse_string(bytes.get_string_from_utf8())
+	if not doc is Dictionary or doc.get("source_pack_sha256")!={"rochester.gis.gz":base_sha256}:
+		return
+	if horizontal_reference.replace(doc,roads):
+		print("FQ_HORIZONTAL_PILOT bound=",horizontal_reference.count)
+
+
 func _sample_sections(row: Array, cut: Dictionary={}, with_shading: bool=true) -> Array:
-	return RoadSections.sample(row,topology,junctions,_deck_height,RoadSurfaceKit.row_stations(stations,row),cut,with_shading)
+	return RoadSections.sample(row,topology,junctions,_deck_height,RoadSurfaceKit.row_stations(stations,row),cut,with_shading,horizontal_reference.row_spec(row))
 
 
 func _elevation(x: float, z: float) -> float:

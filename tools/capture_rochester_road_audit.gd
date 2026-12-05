@@ -256,6 +256,20 @@ func _run() -> void:
 			["exit18-monroe-wall-aerial",Vector2(2188,1253),Vector2(2188,1253),"",-1.,255.,-255.,"noon",325.0],
 			["exit19-culver-aerial",Vector2(3394,1138),Vector2(3394,1138),"",-1.,245.,-245.,"noon",280.0],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_EXIT21")=="1":
+		aerial=true
+		var inspection_clouds:=tree.current_scene.get_node_or_null("Environment/SkyClouds") as Node3D
+		if inspection_clouds:
+			inspection_clouds.hide()
+		var exit21:=Vector2(5658,1220)
+		var gates:=Vector2(-4771,-677)
+		shots=[
+			["exit21-northbound-alignment",exit21,exit21,"",-1.,290.,-290.,"noon",410.],
+			["exit21-northbound-oblique",Vector2(5745,1268),Vector2(5650,1172),"",-1.,76.,-76.,"noon",0.],
+			["exit21-northbound-driver",Vector2(5615.93,1214.60),Vector2(5624.43,1189.06),"Exit 21 Interstate 490 Westbound to State Route 590 Northbound",0.,1.72,1.3,"noon",0.],
+			["exit21-ny590-merged-deck",Vector2(5698,1099),Vector2(5698,1099),"",-1.,180.,-180.,"noon",148.],
+			["gates-restricted-connection",gates,gates,"",-1.,210.,-210.,"noon",200.],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -269,6 +283,8 @@ func _run() -> void:
 		var aim_y:float=map.elevation_at(at.x,at.y) if aerial else h+float(shot[5])+float(shot[6])
 		if str(shot[0]).ends_with("-gore"):
 			aim_y=map._deck_height(at,0.0,"I-490")
+		elif str(shot[0]).begins_with("exit21") and str(shot[0]).ends_with("-driver"):
+			aim_y=map._deck_height(at,0.0,str(shot[3]))+1.3
 		elif str(shot[0]).begins_with("exit16") and str(shot[0]).ends_with("-driver"):
 			aim_y=map._deck_height(at,0.0,"I-490")+1.3
 		player.global_position = Vector3(center.x,(aim_y if aerial else h)+0.9,center.y)

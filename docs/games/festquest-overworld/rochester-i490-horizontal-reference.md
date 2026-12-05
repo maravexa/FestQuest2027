@@ -124,3 +124,36 @@ cmp "$scratch/exit21.json.gz" "$scratch/rebake.json.gz"
 
 The SVG is an offline geometry drawing (source and fitted curves), not
 an orthophoto, a screenshot, or acceptance of in-engine pavement.
+
+## Xena integration and review
+
+The pilot is the **Exit 21 westbound I-490 → northbound NY-590** single
+connector, not the whole interchange. The directional graph is unchanged. Away from the merge, the prior vertical
+profile is preserved. The registered [NYS 2023 spring orthophoto](https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer/export?bbox=293050%2C4779690%2C293390%2C4780065&bboxSR=26918&imageSR=26918&size=1360%2C1500&format=png32&f=image)
+puts the fitted center and nominal seven-metre edges within the visible
+paved route. Some paved gore and bridge/tie-in surfaces are wider; this
+overlay is not a survey of those surfaces. Raster SHA-256: `a0bf6a846cc490deed254c3062fbba5bbfef15317f9aae7ed501501ba908bfe9`.
+At zero-based pixel centers: X=5500+(u+.5)/4, Z=1035+(v+.5)/4.
+
+The same frame generates pavement, physical collision and paint stations,
+GPS and traffic heading. Lead-in forks and authored junctions continue to
+win over the fitted course. The NY-590 receiving geometry reuses the
+shared motorway fork: the ramp stops emitting its independent deck at the
+visible merge, rather than at the later graph join. The northbound
+receiving road then owns both the pavement and its painted auxiliary lane.
+The lane envelope and paint phase use the corridor inputs; the merger
+uses the same height on both sides, with no new vehicle recovery override.
+The ramp and mainline mouth controls are taken from the actual intersecting
+source spans: extrapolating an adjacent span introduced a visible 0.91 m
+shoulder notch. Both shoulder welds now have zero measured position gap. Grade seams are cut against the actual
+compiled asphalt before publishing the single roadside grade mesh and
+collider; the native fixture caught a 34 cm overlapping bank that GPU
+screenshots alone could miss. This is not a terrain-wide depth override.
+
+`tools/verify_rochester_i490_horizontal_pilot.tscn` checks 18 source rows.
+The final build verifies 16 ordinary lane-edge welds, actual streamed deck
+collision before and after the join, and the named GPS route.
+Add `-- --drive` for a real sedan run. High visual capture:
+`FQ_ROAD_AUDIT_EXIT21=1 tools/capture_rochester_road_audit.sh --corridor`.
+The Dev Playtest menu has a pin midway onto the connector, away from the
+branch mouth. Gates is a separate service-crossover repair.

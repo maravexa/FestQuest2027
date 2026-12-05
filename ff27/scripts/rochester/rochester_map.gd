@@ -4,6 +4,7 @@ extends OverworldMap
 signal initial_content_ready
 signal initial_spawn_known
 
+const CurvedRoadBankClip := preload("res://ff27/scripts/roads/rochester_footway_bank_clip.gd")
 const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
 const RoadAudit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
 const BootData := preload("res://ff27/scripts/rochester/rochester_load_data.gd")
@@ -1613,7 +1614,31 @@ func _sync_ground_cover() -> void:
 
 func _sample_production_sections(row: Array, cut: Dictionary = {}) -> Array:
 	return NetRoadSections.sample(row,_road_topology,_network_junctions,_deck_height,
-		RoadSurfaceKit.row_stations(_road_stations,row),cut)
+		RoadSurfaceKit.row_stations(_road_stations,row),cut,true,_boot_data.horizontal_reference.row_spec(row))
+
+
+# Shoulder earthworks are generated independently for neighbouring roads.
+# Their XZ overlaps must not bury a fitted freeway or ramp's physical deck.
+func _curved_road_bank_keepouts(tile:Vector2i)->Array[Dictionary]:
+	var masks:Array[Dictionary]=[]
+	var reference:RefCounted=_boot_data.horizontal_reference
+	if reference.tiles.is_empty():
+		return masks
+	for z:int in range(tile.y-1,tile.y+2):
+		for x:int in range(tile.x-1,tile.x+2):
+			var key:=_key(Vector2i(x,z))
+			if not reference.tiles.has(key):
+				continue
+			for row:Array in _roads.get(key,[]):
+				if reference.row_spec(row).is_empty():
+					continue
+				var frames:Array=_boot_data._sample_sections(row,{},false)
+				for i:int in range(1,frames.size()):
+					var first:=NetRoadSections.for_strip(frames[i-1],frames[i])
+					var last:=NetRoadSections.for_strip(frames[i],frames[i-1])
+					if maxf(first.level,last.level)<=0.10:
+						masks.append(CurvedRoadBankClip.pavement_strip(first,last))
+	return masks
 
 
 func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, bank_sampler: RefCounted, paced: bool) -> void:
@@ -1663,6 +1688,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		count+=1
 	var banks := SurfaceTool.new()
 	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bank_keepouts:=_curved_road_bank_keepouts(_tile_for(origin+Vector2.ONE))
 	var bank_emits := false
 	var edge_runs: Array = []
 	var divider_sections: Dictionary = {}
@@ -1786,7 +1812,10 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		if not is_instance_valid(root):
 			return
 		banks.index()
-		_add_mesh(root,banks.commit(),_ground_material,true,false,true).name="RochesterGradeJoin"
+		var grade_join:=CurvedRoadBankClip.clear_compiled_pavement(banks.commit(),shift,bank_keepouts)
+		if grade_join==null or grade_join.get_surface_count()==0:
+			return
+		_add_mesh(root,grade_join,_ground_material,true,false,true).name="RochesterGradeJoin"
 		var bank_body := root.get_child(-1) as StaticBody3D
 		bank_body.name="RochesterGradeTransition"
 

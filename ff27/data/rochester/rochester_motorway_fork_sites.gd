@@ -1,6 +1,7 @@
 ## Rochester motorway fork recipes. All coordinates are world metres (EPSG:26918).
 extends RefCounted
 
+const Exit21 := preload("res://ff27/data/rochester/rochester_i490_exit21_merge.gd")
 const Clinton := preload("res://ff27/data/rochester/rochester_i490_clinton_fork.gd")
 
 ## A site's axis points toward increasing station, regardless of traffic.
@@ -94,4 +95,4 @@ const SITES := [
 		"paint_shift":[[2560.0,0.0],[2925.0,0.0]],
 		"far_lanes":3,
 	},
-] + Clinton.SITES
+] + Clinton.SITES + [Exit21.SITE]

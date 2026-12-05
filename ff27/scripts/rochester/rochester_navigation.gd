@@ -218,6 +218,8 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_base_travel_sites=[
 		{"id":&"i490_crossing","point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true,
 			"button":"I-490 Light Pilot","hint":"Mark the upper deck at the I-590 / S-590 interchange."},
+		{"id":&"i490_exit21_northbound","point":Vector2(5632.0,1333.39),"label":"I-490 Exit 21 to NY-590 North","upper":false,
+			"button":"I-490 Exit 21 to NY-590 North","hint":"Inspect the continuous northbound connector."},
 		{"id":&"i490_exit16_westbound","point":Vector2(1067.42,949.50),"label":"I-490 Exit 16 Westbound","upper":false,
 			"button":"I-490 Exit 16 Westbound","hint":"Start before the signed Clinton Avenue exit and pedestrian bridge."},
 		{"id":&"downtown_parking","point":DOWNTOWN_LOT_PILOT,"label":DOWNTOWN_LOT_NAME,"upper":false,
@@ -299,6 +301,7 @@ func set_high_falls_view(point: Vector2) -> void:
 
 func _refresh_travel_sites() -> void:
 	var sites:=_base_travel_sites.duplicate()
+	sites.append({"point":Vector2(-4773.0,-676.5),"label":"I-490 Gates Service Crossover","upper":false})
 	if _waterfront_spot.is_finite():
 		sites.append({"point":_waterfront_spot,"label":"Port & Waterfront","upper":false})
 	if _high_falls_spot.is_finite():

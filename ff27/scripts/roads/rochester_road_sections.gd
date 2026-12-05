@@ -2,6 +2,7 @@
 ## Crown heights are representative, not design/survey data for an individual street.
 extends RefCounted
 
+const Horizontal = preload("res://ff27/scripts/roads/road_horizontal_reference.gd")
 const TurnMarkings = preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
@@ -13,7 +14,7 @@ const MAX_BEND_SHIFT := 0.64
 const PILOT_CROSSING_FLAT_M := 5.5
 
 static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Callable, sta: Vector2,
-		pilot: Dictionary, with_shading: bool=true) -> Array:
+		pilot: Dictionary, with_shading: bool=true, horizontal:Dictionary={}) -> Array:
 	var a := Vector2(row[0],row[1])
 	var b := Vector2(row[2],row[3])
 	var length := a.distance_to(b)
@@ -33,6 +34,7 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		else:
 			last=t
 	var fork := MotorwayFork.get_spec(row)
+	var reference:=horizontal if pilot.is_empty() and (fork.is_empty() or bool(fork.get("site",{}).get("preserve_reference",false))) else {}
 	if not fork.is_empty():
 		var trimmed := MotorwayFork.trim(row,fork,first,last)
 		first=trimmed.x
@@ -64,7 +66,9 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		sample_stations.append_array(HighwayLanes.seams_in(row,first,last))
 	if not fork.is_empty():
 		sample_stations.append_array(MotorwayFork.stations(row,fork,first,last))
-	if inventory or not fork.is_empty():
+	if not reference.is_empty():
+		sample_stations.append_array(Horizontal.native_stations(reference,first,last))
+	if inventory or not fork.is_empty() or not reference.is_empty():
 		sample_stations.sort()
 	var span := (last-first)*length
 	var city := FinishKit.city_marking_clearance(row)
@@ -87,6 +91,8 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		var at_a := t<=first+0.000005
 		var at_b := t>=last-0.000005
 		var p := a.lerp(b,t)
+		var source_p:=p
+		var frame:=Horizontal.at_native(reference,t)
 		var from_a := span*u
 		var from_b := span*(1.0-u)
 		# Give long straights actual endpoint stations for width and crown transitions.
@@ -103,6 +109,9 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			bend=Vector2(.90*offset,deriv*(1.0-offset*offset))
 		p+=normal*bend.x
 		var sloped_dir := (dir+normal*bend.y).normalized()
+		if not frame.is_empty():
+			p=frame.position
+			sloped_dir=frame.tangent
 		var lateral := Vector2(-sloped_dir.y,sloped_dir.x)
 		var section_width := Junction.half_width_at(row,t)
 		var blend_a := 1.0-smoothstep(0.0,minf(span*0.5,7.5),from_a)
@@ -113,8 +122,12 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			side=lat0
 		elif at_b:
 			side=lat1
+		if not frame.is_empty():
+			# The certified tangent sets both paved edges at the same point.
+			# Explicit authored junction mouths still win below.
+			side=lateral
 		var level := lerpf(row[4],row[5],t)
-		var h := float(deck.call(p,level,row[7]))
+		var h := float(deck.call(source_p if not frame.is_empty() else p,level,row[7]))
 		h+=correction_a*blend_a+correction_b*blend_b
 		var lane_data:=HighwayLanes.sample(row,t,first,last) if inventory else {}
 		var pos_width:=float(lane_data.get("pos_m",section_width))
@@ -174,9 +187,10 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			while next_i+1<sample_stations.size() and absf(sample_stations[next_i]-t)<0.000005:
 				next_i+=1
 			lane_data["strip_code"]=HighwayLanes.paint_code_at(row,(t+sample_stations[next_i])*0.5,t,sample_stations[next_i],first,last)
+		var paint_station:float=float(frame.station_m) if not frame.is_empty() else lerpf(sta.x,sta.y,t)
 		var station := {"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
 			"lane_meta":lane_data,"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
-			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
+			"width":section_width,"station":paint_station,"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
 			"opening_a":net_cuts.has(true) or ends[0].degree>=3 or ends[0].kind=="ambiguous",
 			"opening_b":net_cuts.has(false) or ends[1].degree>=3 or ends[1].kind=="ambiguous"}

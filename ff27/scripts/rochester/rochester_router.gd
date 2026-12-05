@@ -4,6 +4,7 @@ extends RefCounted
 
 const Topology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const Horizontal = preload("res://ff27/scripts/roads/road_horizontal_reference.gd")
 const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const BUCKET_M := 128.0
 const START_SNAP_M := 45.0
@@ -21,19 +22,21 @@ var _segments: Array[Dictionary] = []
 var _spatial: Dictionary = {}
 var _arcs: Dictionary = {}
 var _height: Callable
+var _horizontal: RefCounted
 var _deck_spacing_m := 0.0
 var _ready := false
 
 
 ## Build once after map/editor overrides. Rebuild only when that network changes.
 ## When provided, height(point, grade_tag, route) resolves the actual deck for snaps.
-func build(tile_rows: Dictionary, height: Callable = Callable(), deck_spacing_m: float = 0.0) -> bool:
+func build(tile_rows: Dictionary, height: Callable = Callable(), deck_spacing_m: float = 0.0, horizontal: RefCounted = null) -> bool:
 	_graph.clear()
 	_ports.clear()
 	_segments.clear()
 	_spatial.clear()
 	_arcs.clear()
 	_height = height
+	_horizontal=horizontal
 	_deck_spacing_m = maxf(deck_spacing_m,8.0) if deck_spacing_m>0.0 else 0.0
 	_ready = false
 	for tile: Variant in tile_rows:
@@ -98,7 +101,7 @@ func route(start: Vector3, waypoint: Vector2, waypoint_y: float = INF) -> Dictio
 func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 		source: int, target: int) -> Dictionary:
 	var points := PackedVector2Array([from.point])
-	var heights := PackedFloat32Array([_segment_height(_segments[int(from.segment)],from.point)])
+	var heights := PackedFloat32Array([_segment_height(_segments[int(from.segment)],from.point,float(from.t))])
 	var names := PackedStringArray()
 	var source_ids := PackedStringArray()
 	var lane_offsets := PackedFloat32Array()
@@ -120,6 +123,24 @@ func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 		else:
 			segment_id=int(_arcs[Vector2i(u,v)])
 		var segment := _segments[segment_id]
+		var reference:Dictionary=segment.get("horizontal",{})
+		if not reference.is_empty():
+			var t0:float=from.t if u==source else (0.0 if u==segment.u else 1.0)
+			var t1:float=to.t if v==target else (0.0 if v==segment.u else 1.0)
+			var knots:=Horizontal.native_stations(reference,minf(t0,t1),maxf(t0,t1))
+			if t0>t1:
+				knots.reverse()
+			knots.append(t1)
+			for at:float in knots:
+				var f:=Horizontal.at_native(reference,at)
+				points.append(f.position)
+				heights.append(_segment_height(segment,f.position,at))
+				names.append(str(segment.name))
+				source_ids.append(str(segment.row[9]))
+				route_segments.append(segment_id)
+				lane_offsets.append(_lane_offset(segment.row,t1>=t0,at,0))
+			length+=absf(float(Horizontal.at_native(reference,t1).station_m)-float(Horizontal.at_native(reference,t0).station_m))
+			continue
 		# For live progress, retain measurements inside long sloping spans.
 		# This changes neither the legal graph nor the route's distance.
 		var samples:=maxi(1,ceili(metres/_deck_spacing_m)) if _deck_spacing_m>0.0 else 1
@@ -138,12 +159,13 @@ func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 		"length_m":length,"start_snap":from.point,"end_snap":to.point}
 
 
-func _segment_height(seg: Dictionary, point: Vector2) -> float:
+func _segment_height(seg: Dictionary, point: Vector2, exact_t := INF) -> float:
 	if not _height.is_valid():
 		return INF
 	var ab := Vector2(seg.b)-Vector2(seg.a)
-	var t := clampf((point-Vector2(seg.a)).dot(ab)/ab.length_squared(),0.0,1.0)
-	var y := float(_height.call(point,lerpf(float(seg.za),float(seg.zb),t),seg.name))
+	var t := exact_t if is_finite(exact_t) else clampf((point-Vector2(seg.a)).dot(ab)/ab.length_squared(),0.0,1.0)
+	var height_point := Vector2(seg.a)+ab*t if not seg.get("horizontal",{}).is_empty() else point
+	var y := float(_height.call(height_point,lerpf(float(seg.za),float(seg.zb),t),seg.name))
 	return y if is_finite(y) else INF
 
 
@@ -175,8 +197,9 @@ func _add_segment(row: Array) -> void:
 		_link(u,v,segment_id)
 	if reverse:
 		_link(v,u,segment_id)
+	var spec:Dictionary=_horizontal.row_spec(row) if _horizontal!=null else {}
 	_segments.append({"a":a,"b":b,"za":za,"zb":zb,"length":length,"u":u,"v":v,
-		"forward":forward,"reverse":reverse,"name":str(row[7]),"row":row})
+		"forward":forward,"reverse":reverse,"name":str(row[7]),"row":row,"horizontal":spec})
 	var lo := _bucket(a.min(b))
 	var hi := _bucket(a.max(b))
 	for x in range(lo.x,hi.x+1):
@@ -224,13 +247,18 @@ func _nearest(point: Vector2, deck_y: float, max_distance: float) -> Dictionary:
 				var ab := Vector2(seg.b)-a
 				var t := clampf((point-a).dot(ab)/ab.length_squared(),0.0,1.0)
 				var projected := a+ab*t
+				if not seg.horizontal.is_empty():
+					var hit:=Horizontal.nearest_native(seg.horizontal,point)
+					if not hit.is_empty():
+						projected=hit.position
+						t=hit.t
 				var distance := point.distance_squared_to(projected)
 				if distance>max_distance*max_distance:
 					continue
 				var grade := lerpf(float(seg.za),float(seg.zb),t)
 				var candidate := distance
 				if is_finite(deck_y) and _height.is_valid():
-					var surface := float(_height.call(projected,grade,seg.name))
+					var surface := _segment_height(seg,projected,t)
 					if is_finite(surface):
 						var gap := surface-deck_y
 						candidate += gap*gap*GRADE_WEIGHT
@@ -303,7 +331,11 @@ func traffic_arc(id: int) -> Dictionary:
 		return {}
 	var a: Vector2=seg.a if forward else seg.b
 	var b: Vector2=seg.b if forward else seg.a
-	return {"id":id,"a":a,"b":b,"heading":a.direction_to(b),"length":seg.length,
+	var spec:Dictionary=seg.horizontal
+	var t:=0.0 if forward else 1.0
+	var h:=Vector2(Horizontal.at_native(spec,t).tangent)*(1.0 if forward else -1.0) if not spec.is_empty() else a.direction_to(b)
+	var length:float=float(spec.hi)-float(spec.lo) if not spec.is_empty() else float(seg.length)
+	return {"id":id,"a":a,"b":b,"heading":h,"length":length,"horizontal":spec,
 		"grade_from":seg.za if forward else seg.zb,"grade_to":seg.zb if forward else seg.za,
 		"port":seg.v if forward else seg.u,"row":seg.row,"source_id":str(seg.row[9]),"name":seg.name}
 
@@ -333,9 +365,24 @@ func traffic_pose(arc: Dictionary, station_m: float, lane: int = 0) -> Vector3:
 	var src_forward: bool=(int(arc.id)&1)==0
 	var u:=t if src_forward else 1.0-t
 	var center:=a.lerp(b,t)
+	var ref:Dictionary=arc.get("horizontal",{})
+	if not ref.is_empty():
+		u=Horizontal.native_t_at_distance(ref,station_m if src_forward else float(arc.length)-station_m)
+		var frame:=Horizontal.at_native(ref,u)
+		center=frame.position
+		heading=Vector2(frame.tangent)*(1.0 if src_forward else -1.0)
 	var lateral:=Vector2(-heading.y,heading.x)*_lane_offset(arc.row,src_forward,u,lane)
-	var h:=_segment_height(_segments[int(arc.id)>>1],center)
+	var h:=_segment_height(_segments[int(arc.id)>>1],center,u)
 	return Vector3(center.x+lateral.x,h if is_finite(h) else 0.0,center.y+lateral.y)
+
+
+func traffic_heading(arc:Dictionary,station_m:float)->Vector2:
+	var ref:Dictionary=arc.get("horizontal",{})
+	if ref.is_empty():
+		return arc.heading
+	var forward:bool=(int(arc.id)&1)==0
+	var u:=Horizontal.native_t_at_distance(ref,station_m if forward else float(arc.length)-station_m)
+	return Vector2(Horizontal.at_native(ref,u).tangent)*(1.0 if forward else -1.0)
 
 
 ## Positive is right of travel; the first through lane (nearest the road

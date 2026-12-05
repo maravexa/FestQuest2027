@@ -588,7 +588,7 @@ func _seed(eye:Vector3,min_m:float,max_m:float,count:int,observed:=false)->void:
 			continue
 		var pace:=_rng.randf_range(0.80,0.99)
 		var speed:=_cruise(arc,pace)
-		var h:Vector2=arc.heading
+		var h:Vector2=_router.traffic_heading(arc,station)
 		var p:=Vector3(h.x,0.0,h.y)
 		_serial+=1
 		var actor:Dictionary={"id":_serial,"arc":arc,"station":station,"lane":0,"prior":{},
@@ -617,7 +617,7 @@ func _place(actor:Dictionary)->void:
 	var b:Dictionary=actor.next
 	var station:=float(actor.station)
 	var point:Vector3=_router.traffic_pose(a,station,int(actor.lane))
-	var raw:Vector2=a.heading
+	var raw:Vector2=_router.traffic_heading(a,station)
 	var direction:=Vector3(raw.x,0.0,raw.y)
 	var prior:Dictionary=actor.prior
 	var remaining:=float(a.length)-station
@@ -628,7 +628,7 @@ func _place(actor:Dictionary)->void:
 		var own:Vector3=_router.traffic_pose(a,0.0,int(actor.lane))
 		var t:=0.5*(1.0-smoothstep(0.0,4.3,station))
 		point+=(old-own)*t
-		var prior_h:Vector2=prior.heading
+		var prior_h:Vector2=_router.traffic_heading(prior,float(prior.length))
 		direction=direction.lerp(Vector3(prior_h.x,0,prior_h.y),t).normalized()
 	elif remaining<4.3 and not b.is_empty():
 		var end:Vector3=_router.traffic_pose(a,float(a.length),int(actor.lane))

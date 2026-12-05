@@ -62,7 +62,7 @@ static func apply(roads: Dictionary) -> int:
 				if absf(float(row[4]))>.001 or absf(float(row[5]))>.001 or absf(travel.dot(axis))<.9 or row[8] not in ["FT","TF"]:
 					bad=true # Never claim a grade-separated or misaligned span.
 					break
-				if role==MAIN and (row[7]!="I-490" or travel.dot(axis)*float(site.direction)<.9):
+				if role==MAIN and (row[7]!=site.get("main_route","I-490") or travel.dot(axis)*float(site.direction)<.9):
 					bad=true
 					break
 				if a_here or b_here:
@@ -167,7 +167,8 @@ static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, dec
 		section(row,rule,t,alternate,deck,true)
 		sec["fork_before_mouth"]=alternate
 		sec["fork_axis"]=axis*shared
-	var exact_y := float(deck.call(p,0.0,"I-490"))
+	var main_route:=str(site.get("main_route","I-490"))
+	var exact_y := float(deck.call(p,0.0,main_route))
 	var width := float(site.lane_m)
 	var span := width*float(site.through)*.5
 	var shift := _value(site.paint_shift,x,1)
@@ -253,7 +254,7 @@ static func section(row: Array, rule: Dictionary, t: float, sec: Dictionary, dec
 	# away from this junction; no unrelated highway deck is lifted.
 	var ramp_side := 1.0 if (_end(row)-_start(row)).dot(axis)>0.0 else -1.0
 	var ref_p := axis*x+cross*_line_z(site.main_control,x,axis,cross)
-	var ref_y := float(deck.call(ref_p,0.0,"I-490"))
+	var ref_y := float(deck.call(ref_p,0.0,main_route))
 	var center_offset := (p-ref_p).dot(cross)*to_right
 	var ramp_plus := _master_point(ref_p,ref_y,center_offset+ramp_side*to_right*ramp_half,cross*to_right)
 	var ramp_minus := _master_point(ref_p,ref_y,center_offset-ramp_side*to_right*ramp_half,cross*to_right)
