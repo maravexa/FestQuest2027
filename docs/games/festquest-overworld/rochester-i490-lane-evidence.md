@@ -206,3 +206,53 @@ through-lane squeeze, known paint moved onto plain pavement, overlap,
 and same-XY/different-tier connections. Equivalent knot input ordering
 produces the same station sections. Neither the candidate schema nor
 the aerial overlay is an active game asset.
+
+### NY-204: one physical approach proof, not a repaired interchange
+
+The shared Godot section sampler exported 129 current pavement strips from 18 exact
+directed-row bindings on the entrance and I-490 approaches. The registered photo
+window and the GIS connector are different things: the matching native source
+port is at **−6.10 m** relative to the inventory anchor, while the right-side
+paint rails meet near **−60 m**. At that earlier contact, the original alignment
+places the left pavement about **0.66 m higher** than the right. Neither an equal
+source tier nor coincident XY is evidence of a weld. The current downstream
+mainline also reaches **7.49%** on a native strip near world XZ
+(−8598.6, 1562.0); that is a measured in-game grade, not a surveyed grade or a DOT
+compliance finding.
+
+The registered 2023 strip shows a separate dashed marking emerging on the
+left between roughly −20 and 0 m, while the right-side short-dot separator
+continues past +100 m and meets the right edge farther downstream (around
++120 to +135 m). Cars, shadow and the seam at the crossing make precise marking
+origins uncertain. These are independent observations, **not** a verified lane
+permission map. The right merge alone cannot explain the native 2→3 lane-count
+change. Track both paint boundaries separately and look for an independent
+vintage or design source before parameterizing the downstream lane sections.
+
+The isolated experiment feathered the whole ramp cross-section toward the
+through-deck edge beginning 33 m before contact, preserving ramp crossfall.
+It moved the ramp by at most 0.663 m; the steepest ramp inner-edge grade in the
+64 m prototype was 4.33%. Both versions use the production strip emitter and
+trimesh collider, not a placeholder plane. Each passed **1,665** inside-lane
+ray checks, used 896 pavement triangles, and sampled 54 joined-section edge
+pairs. The simulated lip went from **658.6 mm** to **1.1 mm**. Width error was
+below 1 mm and maximum mesh/collider vertical deviation was under 0.06 mm.
+These figures do not validate the adjacent terrain, outer shoulders, road paint,
+grade beyond the window, or a live drive. Up to 1.74 m of the candidate paint
+envelope currently lies beyond existing pavement support. The native source
+alignment still fails the weld gate and the prototype stays off by default.
+
+Reproduce from the registered case, ledger and horizontal candidate:
+
+1. Run `tools/review_rochester_i490_merge_deck.py prepare LEDGER REQUESTS CASE QA_DIR`
+   to derive the exact review arm IDs and row subset.
+2. Run `tools/audit_rochester_i490_lane_truth.tscn` headless with
+   `-- QA_DIR/baseline.json --branch-ids QA_DIR/rows.json --xyz`.
+3. Run `tools/review_rochester_i490_merge_deck.py CANDIDATE QA_DIR/baseline.json
+   QA_DIR/arcs.json OUTPUT.json` twice, once without and once with
+   `--candidate-weld`. Run Godot headless using
+   `--script tools/verify_rochester_i490_merge_deck.gd -- OUTPUT.json` for each.
+4. Keep the native baseline red. Only move toward integration once both physical
+   marking transitions, the downstream grade, and cut/fill at both ends are
+   bounded and validated against the approved source evidence. Do not overwrite
+   the runtime road from this prototype.

@@ -13,6 +13,12 @@ const SURFACE_WIDTH_REVIEW_M:=0.20
 static func _flat(v:Vector3)->Vector2:
 	return Vector2(v.x,v.z)
 
+static func _xyz(v:Vector3)->Array:
+	return [v.x,v.y,v.z]
+
+static func _xyz_frame(frame:Dictionary)->Dictionary:
+	return {"left":_xyz(frame.left),"mid":_xyz(frame.mid),"right":_xyz(frame.right)}
+
 static func _add(target:Dictionary,key:String,value:float)->void:
 	target[key]=float(target.get(key,0.0))+value
 
@@ -39,6 +45,7 @@ func _ready()->void:
 		if not subset is Array or subset.is_empty():get_tree().quit(2);return
 		for id:String in subset:
 			branch_ids[id]=true
+	var xyz:=args.has("--xyz")
 	var graph:FileAccess
 	var graph_i:=args.find("--network")
 	if graph_i>=0:
@@ -151,6 +158,10 @@ func _ready()->void:
 					"native_clearance_a":float(a.get("paint_clearance",1.)),"native_clearance_b":float(b.get("paint_clearance",1.)),
 					"flags":issues,
 					"offset_from_source_chord_m":cross_offset,"fork":which,"status":group})
+				if xyz:
+					var record:Dictionary=encoded.all_records.back()
+					record["frame_start_xyz"]=_xyz_frame(a)
+					record["frame_end_xyz"]=_xyz_frame(b)
 	# This is a lane-evidence gate, not an attestation of aerial agreement.
 	var collected:bool=encoded.source_rows>0 and encoded.strips>0 and (encoded.ris_m>0. or subset_i>=0)
 	encoded["lane_evidence_clear"]=collected and encoded.flag_strips.is_empty()
