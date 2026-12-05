@@ -227,6 +227,16 @@ func _run() -> void:
 			["irondequoit-bay-south-oblique",Vector2(6765.0,-6085.0),Vector2(6610.0,-6340.0),"",-1.,103.,-78.0,"noon",0.0],
 			["irondequoit-bay-truss-and-piers",Vector2(6594.,-6180.),Vector2(6610.0,-6340.0),"",-1.,8.,10.,"noon",0.0],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_OXFORD")=="1":
+		aerial = true
+		var oxford := Vector2(2150.62,392.96)
+		var five_corners := Vector2(-799.99,-1338.75)
+		shots = [
+			["oxford-sidewalk-and-signals",Vector2(2119.0,382.5),oxford,"",-1,2.15,0.0,"noon",0.0],
+			["oxford-magnolia-row",Vector2(2159.0,386.0),Vector2(2122.1,463.0),"",-1,13.0,0.0,"noon",0.0],
+			["oxford-junction-plan",oxford,oxford,"",-1,145.0,-145.0,"noon",92.0],
+			["five-corners-audit-plan",five_corners,five_corners,"",-1,155.0,-155.0,"noon",130.0],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
