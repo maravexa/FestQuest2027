@@ -7,6 +7,8 @@ signal initial_spawn_known
 const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
 const RoadAudit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
 const BootData := preload("res://ff27/scripts/rochester/rochester_load_data.gd")
+const CookedGround := preload("res://ff27/scripts/rochester/rochester_cooked_ground.gd")
+const GroundStream := preload("res://ff27/scripts/rochester/rochester_ground_stream.gd")
 
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const RoadRouter = preload("res://ff27/scripts/rochester/rochester_router.gd")
@@ -32,6 +34,7 @@ const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_p
 const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.gd")
 const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const WindowLightBus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
+const ParkVisualGround := preload("res://ff27/scripts/rochester/rochester_park_visual_ground.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const DistantRoadSkin = preload("res://ff27/scripts/rochester/rochester_distant_road_skin.gd")
 const NearTerrain = preload("res://ff27/scripts/rochester/rochester_ground.gdshader")
@@ -124,6 +127,10 @@ const STREAM_SLICE_US := 7000
 var _stream_stage: Node3D
 var _stream_tile := Vector2i(10000,10000)
 var _stream_slice_start := 0
+var _ground_cooker: RefCounted
+var _ground_stream: RefCounted
+var _ground_point := Vector2.ZERO
+var _ground_heading := Vector2.ZERO
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
 var _pace_initial_load := false
@@ -138,6 +145,7 @@ var _boot_visuals: RefCounted
 var _travel_pending := false
 var _ground_material: ShaderMaterial
 var _distant_ground_material: ShaderMaterial
+var _park_visual_ground := ParkVisualGround.new()
 var _distant_road_job_sent := false
 var _distant_roads_ribbons := 0
 var _sidewalk_material: ShaderMaterial
@@ -281,6 +289,12 @@ func _initialize_map() -> void:
 	_genesee = _boot_data.genesee
 	_high_falls = _boot_data.high_falls
 	_grade = _boot_data.grade
+	_ground_cooker=CookedGround.new(_grade,_boot_data.cooked_ground)
+	_ground_stream=GroundStream.new(_ground_cooker)
+	_boot_data.cooked_ground={}
+	_requeue(DOWNTOWN_SPAWN)
+	if _pace_initial_load:
+		_prefetch_ground()
 	_vertical_alignment = _boot_data.vertical_alignment
 	_road_topology = _boot_data.topology
 	_network_junctions = _boot_data.junctions
@@ -319,6 +333,7 @@ func _initialize_map() -> void:
 	_parking_paint=_material(Color("#dad7cb"))
 	_parking.name="RochesterParking"
 	add_child(_parking)
+	_parking.set_parcel(_boot_data.parking_parcel)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "traffic_signals"
@@ -364,7 +379,6 @@ func _initialize_map() -> void:
 	_waterfront.mount(self,_genesee.material() if _genesee.ready else null,_genesee.ready)
 	_make_landmarks()
 	add_child(WindowLightBus.new())
-	_requeue(DOWNTOWN_SPAWN)
 	# Keep the 3x3 spawn neighborhood atomic and collision-ready before the
 	# reveal, but do not build nine tiles on a single display frame.
 	var spawn_tiles := mini(9, _queue.size())
@@ -372,6 +386,8 @@ func _initialize_map() -> void:
 	_boot_activity(SPAWN_ACTIVITY, 0, spawn_tiles)
 	for i in range(spawn_tiles):
 		_initial_phase = "spawn_tiles_%d" % (i+1)
+		if _pace_initial_load:
+			_prefetch_ground()
 		var tile: Vector2i = _queue.pop_front()
 		await _load_tile(tile,_pace_initial_load)
 		if not is_inside_tree():
@@ -774,6 +790,15 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 			var id := destination_cell+Vector2i(x,z)
 			if _in_bounds(id):
 				targets.append(id)
+	targets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return GroundStream.sort_key(a,destination_cell,point,Vector2.ZERO)<GroundStream.sort_key(b,destination_cell,point,Vector2.ZERO))
+	var missing: Array[Vector2i] = []
+	for id: Vector2i in targets:
+		if not _loaded.has(id):
+			missing.append(id)
+	if use_veil:
+		_ground_stream.set_interest(missing)
+		_ground_stream.fill(missing,_grade.divisions_at,destination_cell,point,Vector2.ZERO)
 	# Keep the original neighborhood until the destination is proven.
 	var ready := 0
 	for id in targets:
@@ -785,7 +810,10 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 	for id in targets:
 		if _loaded.has(id):
 			continue
+		if use_veil:
+			_ground_stream.fill(missing,_grade.divisions_at,destination_cell,point,Vector2.ZERO)
 		await _load_tile(id, use_veil, use_veil)
+		missing.erase(id)
 		if not is_inside_tree():
 			return "Fast travel was interrupted."
 		if _loaded.has(id):
@@ -822,6 +850,7 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 			player.velocity = old_motion
 		if is_instance_valid(ride):
 			ride.set_physics_process(ride_processing)
+		_ground_point=Vector2.INF
 		_travel_pending = false
 		return "No safe landing surface there. Try a nearby location."
 	if is_instance_valid(ride):
@@ -848,6 +877,7 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 	if is_instance_valid(player):
 		player.set_input_enabled(true)
 		player.set_physics_process(player_processing)
+	_ground_point=Vector2.INF
 	_travel_pending = false
 	return ""
 
@@ -924,18 +954,22 @@ func _process(delta: float) -> void:
 		_street_traffic.name="RochesterRoadTraffic"
 		add_child(_street_traffic)
 		_street_traffic.configure(_road_router,_signal_network,_speed_policy,ready_for_motion,
-			_posted_limits,_west_main_signals,_street_traffic_clock)
+			_posted_limits,_west_main_signals,_street_traffic_clock,_traffic_visual_support)
 		_ensure_walkers()
 		_street_traffic.crossing_occupied=_ambient_walkers.occupied
 	_street_traffic.tick(delta,player_pos,_occupied if is_instance_valid(_occupied) else null)
 	_parking.tick(delta,player_pos)
 	if is_instance_valid(_ambient_walkers):
 		_ambient_walkers.tick(delta,player_pos)
-	_requeue(Vector2(player_pos.x, player_pos.z))
+	var mover: CharacterBody3D = _occupied if is_instance_valid(_occupied) else ctx.player
+	_requeue(Vector2(player_pos.x,player_pos.z),Vector2(mover.velocity.x,mover.velocity.z))
+	_prefetch_ground()
 	if not _queue.is_empty() and not is_instance_valid(_stream_stage):
 		var tile: Vector2i = _queue.pop_front()
 		_load_tile(tile,_has_warm_neighborhood())
 	_sync_ground_cover()
+	var foliage_camera:=get_viewport().get_camera_3d()
+	_greenery.tick_near(delta,foliage_camera.global_position if is_instance_valid(foliage_camera) else player_pos,_loaded,self)
 	_hud_tick += delta
 	if _hud_tick >= 0.16:
 		_hud_tick = 0.0
@@ -1088,11 +1122,14 @@ func _street_display(info: Dictionary) -> String:
 	return route
 
 
-func _requeue(p: Vector2) -> void:
+func _requeue(p: Vector2, velocity := Vector2.ZERO) -> void:
 	var center := _tile_for(p)
-	if center == _center:
+	var heading := velocity.normalized() if velocity.length_squared()>GroundStream.MOTION_M_S*GroundStream.MOTION_M_S else Vector2.ZERO
+	if center==_center and heading.distance_squared_to(_ground_heading)<0.12 and p.distance_squared_to(_ground_point)<48.0*48.0:
 		return
-	_center = center
+	_center=center
+	_ground_point=p
+	_ground_heading=heading
 	_queue.clear()
 	for old: Vector2i in _loaded.keys():
 		var delta := old - _center
@@ -1107,7 +1144,17 @@ func _requeue(p: Vector2) -> void:
 			if _in_bounds(id) and not _loaded.has(id) and id!=_stream_tile:
 				_queue.append(id)
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return (a - _center).length_squared() < (b - _center).length_squared())
+		var lhs := GroundStream.sort_key(a,_center,p,velocity)
+		var rhs := GroundStream.sort_key(b,_center,p,velocity)
+		return a.x<b.x if lhs==rhs and a.x!=b.x else (a.y<b.y if lhs==rhs else lhs<rhs))
+	var interested: Array[Vector2i] = _queue.duplicate()
+	if is_instance_valid(_stream_stage) and not _loaded.has(_stream_tile) and (_stream_tile-_center).abs().length_squared()<=2*RETAIN_RING*RETAIN_RING:
+		interested.append(_stream_tile)
+	_ground_stream.set_interest(interested)
+
+
+func _prefetch_ground() -> void:
+	_ground_stream.fill(_queue,_grade.divisions_at,_center,_ground_point,_ground_heading)
 
 
 func _has_warm_neighborhood() -> bool:
@@ -1145,6 +1192,8 @@ func _on_render_profile_change(key:StringName)->void:
 
 
 func _exit_tree() -> void:
+	if _ground_stream!=null:
+		_ground_stream.set_interest([] as Array[Vector2i])
 	_render_profile.restore()
 	var map_context:=MapContext.instance
 	if map_context!=null and map_context.map_changed.is_connected(_on_render_environment_changed):
@@ -1176,7 +1225,9 @@ func _finish_stream_stage(tile: Vector2i, root: Node3D) -> void:
 		root.free()
 	var d := (tile-_center).abs()
 	if is_inside_tree() and not _loaded.has(tile) and maxi(d.x,d.y)<=RING and not _queue.has(tile):
-		_queue.append(tile)
+		# A travel can supersede the single staged tile. Rebuild interests when
+		# ordinary streaming resumes, instead of leaving it in a stale queue.
+		_ground_point=Vector2.INF
 
 
 func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false) -> void:
@@ -1191,9 +1242,28 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	root.position = Vector3(origin.x, 0.0, origin.y)
 	root.name = "RochesterTile_%d_%d" % [tile.x, tile.y]
 	var divisions: int = _grade.divisions_at(tile)
-	var ground_grid := await _make_near_ground(root,tile,divisions,paced)
+	var payload: Dictionary = {}
+	if paced:
+		var tree := get_tree()
+		while not _ground_stream.has_ready(tile):
+			if not _allow_stream_publish(tile,travel_build):
+				_finish_stream_stage(tile,root)
+				return
+			_ground_stream.request(tile,divisions,0.0,true)
+			await tree.process_frame
+			if not is_instance_valid(root):
+				return
+		payload=_ground_stream.take(tile)
+	else:
+		payload=_ground_cooker.compute(tile,divisions)
+		_ground_stream.take(tile)
+	var ground_grid := await _make_near_ground(root,divisions,payload,paced)
 	if not is_instance_valid(root):
 		return
+	# Drop large CPU normals/faces once Godot owns mesh + collision data.
+	var ground_source := str(payload.source)
+	var ground_worker_ms := float(payload.worker_ms)
+	payload.clear()
 	var t1 := Time.get_ticks_usec() if sample_perf else 0
 	var rows: Array = _roads.get(_key(tile), [])
 	var ground_sampler := NetRoadBanks.new()
@@ -1259,16 +1329,23 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 			_finish_stream_stage(tile,root)
 			return
 	var parking_slots:Array[Dictionary]=root.get_meta("parking_slots",[] as Array[Dictionary])
-	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		if _airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p) or _parking.reserves_plant(p):
-			return -INF
-		for slot:Dictionary in parking_slots:
-			var pos:Vector3=slot.position
-			if p.distance_squared_to(Vector2(pos.x,pos.z))<17.0:
+	var bake_scatter := func() -> void:
+		_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
+			if _airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p) or _parking.reserves_plant(p):
 				return -INF
-		return ground_sampler.sample(p),_valid_landmarks)
+			for slot:Dictionary in parking_slots:
+				var pos:Vector3=slot.position
+				if p.distance_squared_to(Vector2(pos.x,pos.z))<17.0:
+					return -INF
+			return ground_sampler.sample(p),_valid_landmarks)
+	# Building, pavement, street furniture and footway colliders are still
+	# required. Vegetation is draw-only and cannot gate warm driving readiness.
+	var deferred_scatter := paced and _initially_published and not travel_build
+	if not deferred_scatter:
+		bake_scatter.call()
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
+	root.set_meta(&"rochester_ground_source",ground_source)
 	var t_before_attach := Time.get_ticks_usec() if sample_perf else 0
 	add_child(root)
 	if sample_perf:
@@ -1279,75 +1356,53 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 		await _boot_visuals.present(visual_batches,get_tree(),root)
 		if not is_instance_valid(root) or not root.is_inside_tree():
 			return
-	if paced:
-		_stream_stage = null
-		_stream_tile = Vector2i(10000,10000)
 	if sample_perf:
-		print("FQ_ROCHESTER_TILE ",tile," div=",divisions," paced=",paced," ground_wall_ms=",(t1-t0)*0.001,
+		print("FQ_ROCHESTER_TILE ",tile," div=",divisions," paced=",paced," ground_source=",ground_source,
+			" ground_worker_ms=",ground_worker_ms," ground_wall_ms=",(t1-t0)*0.001,
 			" road=",(t2-t1)*0.001," buildings=",(t3-t2)*0.001,
 			" plants=",(t4-t3)*0.001," attach=",(Time.get_ticks_usec()-t4)*0.001)
 	_loaded[tile] = root
 	_parking.register_tile(root,parking_slots)
 	_ground_cover.set_pixel(tile.x+36,tile.y+_north_tiles,Color.WHITE)
 	_ground_cover_dirty = true
+	if deferred_scatter:
+		# Give the renderer and physics a real core-only frame before display-only
+		# scatter. The one stage slot keeps heavy finalization bounded.
+		await get_tree().process_frame
+		if not is_instance_valid(root) or root.is_queued_for_deletion() or not is_inside_tree():
+			if is_inside_tree():
+				_stream_stage=null
+				_stream_tile=Vector2i(10000,10000)
+			return
+		bake_scatter.call()
+	if paced:
+		_stream_stage=null
+		_stream_tile=Vector2i(10000,10000)
 
 
 func _terrain_color(y: float, p: Vector2) -> Color:
 	return NetRoadBanks.ground_tint(y,p)
 
 
-func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int, paced: bool) -> PackedVector3Array:
-	var origin := Vector2(tile)*TILE
-	var spacing := TILE/float(divisions)
-	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var c := PackedColorArray()
-	var indices := PackedInt32Array()
+func _make_near_ground(root: Node3D, divisions: int, payload: Dictionary, paced: bool) -> PackedVector3Array:
+	var v: PackedVector3Array = payload.vertices
+	var c: PackedColorArray = payload.colors
 	var pitch := divisions+1
-	v.resize(pitch*pitch)
-	n.resize(pitch*pitch)
-	c.resize(pitch*pitch)
-	indices.resize(divisions*divisions*6)
-	_grade.begin_patch()
-	for z in range(pitch):
+	_add_mesh(root,_array_mesh(v,payload.normals,c,payload.indices),_ground_material,false).name="RochesterGround"
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	body.add_to_group("rochester_ground_surface")
+	for faces: PackedVector3Array in payload.faces:
 		if paced:
 			await _yield_if_budget()
 			if not is_instance_valid(root):
 				return PackedVector3Array()
-		for x in range(pitch):
-			var local := Vector2(x,z)*spacing
-			var wp := origin+local
-			var frame: Vector4 = _grade.vertex_frame(tile,x,z,divisions)
-			var y := frame.w
-			var i := z*pitch+x
-			v[i]=Vector3(local.x,y,local.y)
-			n[i]=Vector3(frame.x,frame.y,frame.z)
-			c[i]=_terrain_color(y,wp)
-			if x < divisions and z < divisions:
-				var j := (z*divisions+x)*6
-				indices[j]=i
-				indices[j+1]=i+1
-				indices[j+2]=i+pitch
-				indices[j+3]=i+1
-				indices[j+4]=i+pitch+1
-				indices[j+5]=i+pitch
-	if paced:
-		await _yield_if_budget()
-		if not is_instance_valid(root):
-			return PackedVector3Array()
-	_add_mesh(root,_array_mesh(v,n,c,indices),_ground_material,divisions<=32).name = "RochesterGround"
-	if divisions>32:
-		var body := StaticBody3D.new()
-		root.add_child(body)
-		body.add_to_group("rochester_ground_surface")
-		for chunk: Rect2i in TerrainGrade.collider_slices(divisions):
-			if paced:
-				await _yield_if_budget()
-				if not is_instance_valid(root):
-					return PackedVector3Array()
-			var shape := CollisionShape3D.new()
-			shape.shape=TerrainGrade.make_collider_slice(v,divisions,chunk)
-			body.add_child(shape)
+		var shape := CollisionShape3D.new()
+		var terrain := ConcavePolygonShape3D.new()
+		terrain.backface_collision=true
+		terrain.set_faces(faces)
+		shape.shape=terrain
+		body.add_child(shape)
 	# A render-only skirt closes the far LOD edge. Internal streamed tile
 	# borders share vertex heights; the skirt is never used for collision.
 	var skirts := SurfaceTool.new()
@@ -1401,7 +1456,31 @@ func _make_far_ground(paced := false) -> void:
 			if x < 144 and z < last_row:
 				var i := z*pitch+x
 				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
+	if paced:
+		await get_tree().process_frame
+	_park_visual_ground.prepare(_grade.sample,_park_far_dem)
+	_park_visual_ground.append_into(v,n,colors,indices,Vector2(-DX,-_north_tiles*TILE),_terrain_color)
 	_add_mesh(root,_array_mesh(v,n,colors,indices),mat,false)
+
+
+func _park_far_dem(p:Vector2)->float:
+	# Sample the very same 128 m triangles and -6 m offset at the pilot
+	# boundary, so the new visual handoff cannot cut a wall into the horizon.
+	var ix:=Vector2i((p/128.0).floor())
+	var q:=Vector2(ix)*128.0
+	var f:Vector2=(p-q)/128.0
+	var a:=_genesee.submerged_terrain(q,elevation_at(q.x,q.y))-6.0
+	var b:=_genesee.submerged_terrain(q+Vector2(128,0),elevation_at(q.x+128,q.y))-6.0
+	var c:=_genesee.submerged_terrain(q+Vector2(0,128),elevation_at(q.x,q.y+128))-6.0
+	var d:=_genesee.submerged_terrain(q+Vector2(128,128),elevation_at(q.x+128,q.y+128))-6.0
+	return a+(b-a)*f.x+(c-a)*f.y if f.x+f.y<=1.0 else d+(c-d)*(1.0-f.x)+(b-d)*(1.0-f.y)
+
+
+func _traffic_visual_support(at:Vector3,arc:Dictionary)->bool:
+	# No albedo, lifted deck, or road-ready collision = no full car. A
+	# validated at-grade distant surface alone may display the two cheap
+	# visual instances. Simulation and hazard ownership never use this.
+	return _distant_roads_ribbons>0 and _park_visual_ground.supports(at,arc)
 
 
 func _prepare_distant_road_skin() -> void:
@@ -1764,7 +1843,7 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 
 
 func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
-	return _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
+	return _parking.reserves_parcel(center,extent) or _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
 		or BuildingPilot.reserved_for_landmark(center,extent,_valid_landmarks) \
 		or _high_falls.reserves(center,extent)
 
