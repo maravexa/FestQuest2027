@@ -2,6 +2,7 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const Catalog:=preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
+const Traffic:=preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
 const Junction:=preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const MAIN:= [&"437631335",&"437631424"]
 const FITZ:= [&"437631336",&"437631723"]
@@ -105,7 +106,52 @@ func _exercise()->void:
 	_test_layout_reuse(map)
 	if OS.get_environment("FQ_SIGNAL_CAPTURE")=="1":
 		await _render_signals(shell,kit,map)
+	await _test_dark_masts(kit,replacement)
 	tree.quit(int(_fail>0))
+
+
+func _test_dark_masts(kit: Node,signal_visual: Node3D) -> void:
+	await get_tree().physics_frame
+	var body := signal_visual.get_node("TrafficSignalMasts")
+	var moved_parts := 0
+	_check("one broken mast does not erase the working junction clock",
+		body.apply_rochester_vehicle_contact(0,Vector3.BACK,Vector3.FORWARD*25.0,false))
+	await get_tree().physics_frame
+	var present := get_tree().get_nodes_in_group("rochester_falling_fixture")
+	if not present.is_empty():
+		moved_parts=present.back().get_child_count()
+	_check("a real mounted mast detaches its arms and dark lenses without turning the rest off",
+		body.get_child(0).disabled and moved_parts>10 and kit.movement_at(MAIN[0]).lamp!="dark")
+	for i in range(1,4):
+		body.apply_rochester_vehicle_contact(i,Vector3.BACK,Vector3.FORWARD*25.0,false)
+	await get_tree().physics_frame
+	var dark: Dictionary=kit.movement_at(MAIN[0])
+	kit.advance(36.0)
+	_check("once all the real masts fall, no phase can grant traffic a green",
+		dark.lamp=="dark" and not dark.may_enter and kit.movement_at(MAIN[0]).lamp=="dark"
+		and kit.movement_at(FITZ[0]).permission=="stop")
+	if dark.lamp!="dark":
+		return
+	var traffic := Traffic.new()
+	add_child(traffic)
+	traffic._west=kit
+	var bar:Vector3=(dark.stop_from+dark.stop_to)*0.5
+	var heading:Vector3=dark.heading
+	var stopped_at := bar-heading*Traffic.STOP_BUFFER_M
+	var stop_state:Dictionary={}
+	var hold := traffic._constraints(stopped_at,heading,0.0,&"through",MAIN[0],-1,stop_state,0.05)
+	for i in 8:
+		traffic._constraints(stopped_at,heading,0.0,&"through",MAIN[0],-1,stop_state,0.18)
+	var roll := traffic._constraints(stopped_at,heading,0.0,&"through",MAIN[0],-1,stop_state,0.10)
+	var cross_heading := Vector3(heading.z,0,-heading.x)
+	var x:Vector2=dark.junction_position
+	var cross_pos := Vector3(x.x,stopped_at.y,x.y)-cross_heading*6.0
+	traffic._positions[traffic._cell(cross_pos)]=[{"id":991,"pose":cross_pos,"heading":cross_heading,"speed":4.0}]
+	var yield_ := traffic._constraints(stopped_at,heading,0.0,&"through",MAIN[0],-1,stop_state,0.10)
+	_check("the production traffic rule stops at a dark intersection, waits for moving cross traffic, then clears on a gap",
+		hold.speed_mps<0.20 and hold.signal.get("kind")=="dark_signal"
+		and roll.speed_mps>0.45 and yield_.speed_mps<0.20)
+	traffic.queue_free()
 
 
 func _test_layout_reuse(map:Node3D)->void:

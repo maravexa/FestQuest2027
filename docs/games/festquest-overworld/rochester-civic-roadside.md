@@ -93,6 +93,11 @@ the coalesced far-light rebake replaces the atlas without clearing the rest
 of the city's illumination. No unhit fixture runs a RigidBody; damaged
 fixtures stay disabled across tile/visual reload for the current session.
 The scene caps live debris at 24 and retires it after 55 simulated seconds.
+When every mast at a junction falls, the game stops issuing permissive light
+states there. Traffic uses the existing complete-stop dwell and cross-traffic
+yield rule until the world session is reset; partial damage leaves the fixed
+cycle running. The game does not simulate cabinet repairs or exact arrival-
+order negotiation among stopped vehicles.
 
 Run the focused real-collision, force-class, debris-contact and remount
 checks with `res://tools/verify_rochester_breakaway_props.tscn` using the

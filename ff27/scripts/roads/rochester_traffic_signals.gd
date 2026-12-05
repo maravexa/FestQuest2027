@@ -201,12 +201,12 @@ func advance(seconds: float)->void:
 
 
 func pedestrian_at(crossed_source_id:StringName)->Dictionary:
-	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() else {}
+	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() and not _all_masts_dark() else {}
 	return _pedestrians.state(str(crossed_source_id),phase,_elapsed_in_phase)
 
 
 func _refresh_pedestrians()->void:
-	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() else {}
+	var phase:Dictionary=_phase_plan[_index] if not _phase_plan.is_empty() and not _all_masts_dark() else {}
 	_pedestrians.refresh(phase,_elapsed_in_phase)
 
 
@@ -221,10 +221,23 @@ func _turn_crossings(arm:Dictionary,turn:StringName)->PackedStringArray:
 			result.append(str(path.id))
 	return result
 
+func track_mast_damage(history: Dictionary) -> void:
+	_broken_masts = history
+
+
+func _all_masts_dark() -> bool:
+	return not approaches.is_empty() and _broken_masts.size()>=approaches.size()
+
+
 func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:
 	var arm: Dictionary=approaches.get(str(approach_id),{})
 	if arm.is_empty() or turn not in arm.legal:
 		return {"permission":"unknown","may_enter":false}
+	if _all_masts_dark():
+		return {"junction":_layout.id,"junction_position":_layout.center,"approach_id":approach_id,
+			"lamp":"dark","kind":"dark_signal","permission":"stop","may_enter":false,"may_clear":false,
+			"stop_from":arm.stop_from,"stop_to":arm.stop_to,"heading":_xyz(-arm.direction,0.0),
+			"crossed_source_ids":PackedStringArray(_pedestrians.crossings.keys())}
 	var phase: Dictionary=_phase_plan[_index]
 	var same: bool=phase.axis==arm.axis
 	var lamp: String=phase.lamp if same else "red"
@@ -245,7 +258,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 		"crossed_source_ids":crossed_ids,"yield_for_crossing":crossing_active,"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
 
 
-func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable(),history:Variant=null)->void:
+func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable())->void:
 	if approaches.size()<3:
 		return
 	var visual:=Node3D.new()
@@ -289,8 +302,7 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 		shape.position=stem+Vector3.UP*(mast_shape.height*0.5)
 		shafts.add_child(shape)
 		var mount := Transform3D(Basis.IDENTITY,stem)
-		var saved: Dictionary = _broken_masts if history==null else history
-		var fixture := shafts.own_fixture(shape,mount,saved,str(item.id),Breakaway.SIGNAL)
+		var fixture := shafts.own_fixture(shape,mount,_broken_masts,str(item.id),Breakaway.SIGNAL,_refresh_pedestrians)
 		var beam_end:=_xyz(far-right*1.80-local_origin,y)
 		var span_begin:=_xyz(curb-local_origin,y)
 		_add_geometry(frames,"pole",Transform3D(Basis.IDENTITY,stem+Vector3.UP*3.45),fixture)

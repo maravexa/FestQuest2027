@@ -216,6 +216,14 @@ func _constraints(position:Vector3,heading:Vector3,speed:float,turn:StringName,
 			if float(cand.get("distance_m",INF))<float(sig.get("distance_m",INF)):
 				sig=cand
 				sig.county_id="west_main"
+	if sig.get("kind")=="dark_signal":
+		# All masts lost: the live phase may keep ticking but cannot grant
+		# traffic entry. Reuse the full-stop and crossing-clearance path.
+		if float(sig.distance_m)<float(sign.get("distance_m",INF)):
+			sign={"key":"dark/%s/%s"%[sig.county_id,sig.approach_id],"kind":"dark_signal",
+				"junction":sig.junction_position,"distance_m":sig.distance_m,
+				"county_id":sig.county_id,"crossed_source_ids":sig.crossed_source_ids}
+		sig={}
 	var desired:=INF
 	var lead_d:=float(lead.get("distance_m",INF))
 	if is_finite(lead_d):
@@ -249,13 +257,19 @@ func _constraints(position:Vector3,heading:Vector3,speed:float,turn:StringName,
 	else:
 		var waiting:=_stop_dwell(stop_state,sign,speed,dt)
 		var crossing:=Vector2(sign.junction)
-		if waiting or _moving_cross_traffic(position,flat,crossing,ignore):
+		var crossing_has_walkers := false
+		if sign.get("kind")=="dark_signal" and crossing_occupied.is_valid():
+			for crossed: String in sign.crossed_source_ids:
+				if bool(crossing_occupied.call(str(sign.county_id),StringName(crossed))):
+					crossing_has_walkers = true
+					break
+		if waiting or crossing_has_walkers or _moving_cross_traffic(position,flat,crossing,ignore):
 			var clearance:=regulatory_d-STOP_BUFFER_M
 			barrier=minf(barrier,clearance if clearance>0.005 else 0.0)
 			desired=minf(desired,sqrt(2.0*BRAKING*barrier))
 			sig=sign.duplicate()
 			sig["permission"]="stop"
-			sig["kind"]="stop_sign"
+			sig["kind"]=sign.get("kind","stop_sign")
 	return {"speed_mps":desired,"signal_distance_m":barrier,"lead_distance_m":lead_d,"signal":sig}
 
 

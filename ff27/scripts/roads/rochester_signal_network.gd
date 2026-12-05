@@ -69,6 +69,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 		if ctl.approaches.size()!=match_.axes.size():
 			ctl.free()
 			continue
+		ctl.track_mast_damage(_broken_masts.get_or_add(id,{}))
 		# Keep the validated phase authority independently of its streamed
 		# lamps. Far vehicles otherwise drive through a red just beyond LOD.
 		add_child(ctl)
@@ -315,7 +316,8 @@ func _spawn(id:String)->void:
 	for key: String in state.stops:
 		control.approaches[key].stop_from=state.stops[key][0]
 		control.approaches[key].stop_to=state.stops[key][1]
-	control.mount_visuals(root_node,container.origin,container.sample,Callable(),_broken_masts.get_or_add(id,{}))
+	control.track_mast_damage(_broken_masts.get_or_add(id,{}))
+	control.mount_visuals(root_node,container.origin,container.sample)
 	controllers[id]={"control":control,"visual":root_node.get_node_or_null(state.plan.visual_name),"synced":_elapsed}
 
 
