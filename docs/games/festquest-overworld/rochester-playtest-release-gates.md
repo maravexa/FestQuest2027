@@ -68,6 +68,10 @@ failed acceptance criterion open.
 
 ## Reproduce
 
+- Roadside regression batch in clean profiles: set `FQ_AUDIT_GODOT` to
+  the pinned executable and run `bash tools/verify_rochester_roadside_pass.sh`.
+  This checks stopping physics, real menu dismount, stop-control placement,
+  ramp collision and bridge deck protection. Native visual checks are still required.
 - Standard production menu plus physical route/ray fixtures:
   `tools/verify_rochester_municipal_playtest.tscn`.
 - Character and traffic fixtures:
