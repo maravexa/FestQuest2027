@@ -44,6 +44,28 @@ failed acceptance criterion open.
   fixed native camera/lighting and verify elevated lanes are not printed on
   the ground below them.
 
+## Crossings, roadside controls and bridge hardware
+
+- Inspect crossings at walking height and from a shallow aerial angle. The
+  curb ramp and sidewalk must meet the visible terrain and collision, with
+  no floating edge or overlay flicker. Confirm detectable warning panels
+  belong to actual crossing approaches, not arbitrary sidewalk ends or
+  motorway shoulders. Test an ordinary intersection and a tile boundary;
+  a single downtown pilot cannot establish citywide continuity.
+- For a stop-controlled approach, inspect the readable sign from the driver's
+  actual lane and confirm it faces approaching traffic. Use separate checks
+  for the physical sign, source provenance, and AI/autopilot behavior. A
+  mounted sign does not prove a car stopped, and inferred game controls are
+  not an inventory of real Rochester signs.
+- Drive above and below one representative overpass, then inspect it from the
+  side. A rail must belong to the upper deck, stay out of the travel lane
+  and sidewalk, and remain continuous between loaded tiles. Check the new
+  concrete envelope does not foul lower carriageways, sidewalks, or water
+  clearances; don't equate inventory-matched span types with measured piers.
+- Measure braking from the same speed on the same level pavement using the
+  normal bike controls. Track service braking, rear brake, and coasting
+  separately. Verify the sedan and cruise handling did not change.
+
 ## Reproduce
 
 - Standard production menu plus physical route/ray fixtures:
