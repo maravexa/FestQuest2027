@@ -32,6 +32,80 @@ var _equipped: Dictionary = {}
 ## a slot may be equipped with no palette (default look). Handed to PlayerAvatar.apply_loadout.
 var _palettes: Dictionary = {}
 
+# These are the same morph-fit wardrobe items the character editor uses.
+const _STARTER_DAYWEAR: Dictionary = {
+	EquipmentData.Slot.ARMOR: "mh_toigo_basic_tucked_t_shirt",
+	EquipmentData.Slot.LEGS: "mh_cortu_cargo_pants",
+	EquipmentData.Slot.FEET: "mh_toigo_ankle_boots_male",
+}
+const _WARDROBE_CONFIGURED: String = "wardrobe_configured"
+var _wardrobe_initialized: bool = false
+
+
+## Initialize once for the live player; both hosted VR games share that actor and equipment.
+func ensure_player_outfit() -> void:
+	if not _wardrobe_initialized:
+		reset_player_outfit()
+
+
+## Explicit Creator choices (including None) win, then authored gear, then body_v1 daywear.
+func starter_wardrobe_for(id: StringName, use_profile_choice: bool = true) -> Dictionary:
+	if use_profile_choice:
+		var choice := PlayerCharacter.get_starter_wardrobe(id)
+		if bool(choice.get(_WARDROBE_CONFIGURED, false)):
+			return _decode_snapshot(choice)
+	var def: CharacterDef = CharacterRegistry.get_def(id)
+	var equipment := _decode_snapshot({
+		"equipped": def.loadout if def != null else {},
+		"palettes": def.loadout_palettes if def != null else {},
+	})
+	var worn: Dictionary = equipment.equipped
+	var base_id: StringName = def.base_id if def != null else id
+	if base_id == &"makehuman" and not _has_body_clothing(worn):
+		for slot: int in _STARTER_DAYWEAR:
+			var item: String = _STARTER_DAYWEAR[slot]
+			if not worn.has(slot) and EquipmentData.slot_for(item) == slot:
+				worn[slot] = item
+	return equipment
+
+
+## Persist only worn pieces and dyes across launches. Save-local hand/spell/ammo instances
+## remain with their world even though the Creator can preview them.
+func commit_creator_wardrobe(id: StringName, equipped: Dictionary, palettes: Dictionary) -> void:
+	_restore_outfit(_decode_snapshot({"equipped": equipped, "palettes": palettes}))
+	var clothing: Dictionary = {}
+	var dyes: Dictionary = {}
+	for slot: int in _equipped:
+		if not _is_wardrobe_slot(slot):
+			continue
+		clothing[str(slot)] = _equipped[slot]
+		if _palettes.has(slot):
+			dyes[str(slot)] = _palettes[slot]
+	PlayerCharacter.set_starter_wardrobe(id, {
+		"equipped": clothing, "palettes": dyes, _WARDROBE_CONFIGURED: true,
+	})
+
+
+func reset_player_outfit() -> void:
+	_restore_outfit(starter_wardrobe_for(PlayerCharacter.get_selected_id()))
+
+
+static func _is_wardrobe_slot(slot: int) -> bool:
+	return slot in [EquipmentData.Slot.HELMET, EquipmentData.Slot.ARMOR, EquipmentData.Slot.AMULET,
+		EquipmentData.Slot.QUIVER, EquipmentData.Slot.HANDS, EquipmentData.Slot.LEGS,
+		EquipmentData.Slot.FEET, EquipmentData.Slot.SUIT]
+
+
+static func _has_body_clothing(worn: Dictionary) -> bool:
+	return worn.has(EquipmentData.Slot.SUIT) or worn.has(EquipmentData.Slot.ARMOR) or worn.has(EquipmentData.Slot.LEGS)
+
+
+func _restore_outfit(snapshot: Dictionary) -> void:
+	_wardrobe_initialized = true
+	_equipped = snapshot.equipped
+	_palettes = snapshot.palettes
+	loadout_changed.emit()
+
 
 ## Equips `item_id` into its slot, replacing any current occupant. Returns false when the id
 ## isn't a wearable equipment piece. Re-equipping the same item in the same slot is a no-op.
@@ -173,7 +247,7 @@ func get_equipped() -> Dictionary:
 	return _equipped.duplicate()
 
 
-## Clears the whole loadout (used by new-game). Signals once when something was equipped.
+## Clears the whole live loadout. Signals once when something was equipped.
 func clear() -> void:
 	if not _equipped.is_empty() or not _palettes.is_empty():
 		_equipped.clear()
@@ -191,34 +265,51 @@ func serialize() -> Dictionary:
 	var pal: Dictionary = {}
 	for slot: Variant in _palettes:
 		pal[str(slot)] = _palettes[slot]
-	return {"equipped": eq, "palettes": pal}
+	return {"equipped": eq, "palettes": pal, _WARDROBE_CONFIGURED: _wardrobe_initialized}
 
 
 ## Restores from a serialize() snapshot. Accepts both the new {equipped, palettes} shape and the legacy
 ## flat {slot: item} map (older saves). Entries whose item_id no longer maps to the stored slot are dropped,
 ## so stale/renamed equipment can't wedge a slot; a palette is kept only when its slot is still equipped.
 func deserialize(data: Dictionary) -> void:
-	_equipped.clear()
-	_palettes.clear()
-	var eq: Dictionary = data.get("equipped", null) if data.has("equipped") else data
+	var snapshot := _decode_snapshot(data)
+	# Earlier saves couldn't distinguish an uninitialized body kit from intentional None.
+	# Recover defaults only when the legacy save has no torso, legs or suit; preserve all else.
+	if not bool(data.get(_WARDROBE_CONFIGURED, false)) and not _has_body_clothing(snapshot.equipped):
+		var starter := starter_wardrobe_for(PlayerCharacter.get_selected_id())
+		for slot: int in starter.equipped:
+			if _is_wardrobe_slot(slot) and not snapshot.equipped.has(slot):
+				snapshot.equipped[slot] = starter.equipped[slot]
+				if starter.palettes.has(slot):
+					snapshot.palettes[slot] = starter.palettes[slot]
+	_restore_outfit(snapshot)
+
+
+static func _decode_snapshot(data: Dictionary) -> Dictionary:
+	var equipped: Dictionary = {}
+	var palettes: Dictionary = {}
+	var raw_equipped: Variant = data.get("equipped", data)
+	var eq: Dictionary = raw_equipped if raw_equipped is Dictionary else {}
 	for key: Variant in eq:
+		if not str(key).is_valid_int():
+			continue
 		var slot: int = int(str(key))
 		var item_id: String = str(eq[key])
-		# Hand-spell slots hold a SpellData id (not an EquipmentData piece), so validate them against
-		# SpellData. The held-gear HAND slots (WEAPON/OFFHAND/TWO_HANDED) accept any held piece — a weapon
-		# may have been hand-targeted into a non-intrinsic slot (1H sword in OFFHAND, single-wielded 2H), so
-		# the STORED slot is authoritative; we only require the item still resolves to some hand slot. Every
-		# other slot keeps strict validation (drops stale/renamed gear).
+		# Validate spells against SpellData. Hand-targeted weapons retain their saved hand.
 		if slot == EquipmentData.Slot.SPELL_RIGHT or slot == EquipmentData.Slot.SPELL_LEFT:
 			if SpellData.is_spell(item_id):
-				_equipped[slot] = item_id
+				equipped[slot] = item_id
 		elif _HAND_SLOTS.has(slot):
 			if _HAND_SLOTS.has(EquipmentData.slot_for(item_id)):
-				_equipped[slot] = item_id
+				equipped[slot] = item_id
 		elif EquipmentData.slot_for(item_id) == slot:
-			_equipped[slot] = item_id
-	for key: Variant in data.get("palettes", {}):
-		var slot: int = int(str(key))
-		if _equipped.has(slot):
-			_palettes[slot] = str(data["palettes"][key])
-	loadout_changed.emit()
+			equipped[slot] = item_id
+	var raw_palettes: Variant = data.get("palettes", {})
+	if raw_palettes is Dictionary:
+		for key: Variant in raw_palettes:
+			if not str(key).is_valid_int():
+				continue
+			var slot: int = int(str(key))
+			if equipped.has(slot):
+				palettes[slot] = str(raw_palettes[key])
+	return {"equipped": equipped, "palettes": palettes}

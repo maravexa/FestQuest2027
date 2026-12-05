@@ -70,6 +70,7 @@ const _FLETCH: Color = Color(0.80, 0.30, 0.25)
 ## customised character. Returns the body's HumanoidAnimator (so the live player can drive locomotion /
 ## actions), or null when the body is the non-animated procedural placeholder.
 static func build_player(model_root: Node3D) -> HumanoidAnimator:
+	EquipmentMgr.ensure_player_outfit()
 	var animator: HumanoidAnimator = build_entry(model_root, PlayerCharacter.get_selected())
 	var sel: StringName = PlayerCharacter.get_selected_id()
 	if CharacterRoster.is_playable(sel):

@@ -25,6 +25,7 @@ func _exercise() -> void:
 		return
 	await tree.scene_changed
 	_check("fresh entry opens the character creator", tree.current_scene.scene_file_path.ends_with("/character_creator.tscn"))
+	_check("hidden wardrobe does not start thumbnail renders at boot", tree.current_scene._outfit_thumbs == null)
 	if not _press(tree.current_scene, "Start Game"):
 		tree.quit(1)
 		return
@@ -37,6 +38,9 @@ func _exercise() -> void:
 		return
 	var player := MapContext.instance.player
 	var chosen := PlayerCharacter.get_selected_id()
+	var initial_wardrobe := EquipmentMgr.get_equipped()
+	var initial_palettes := EquipmentMgr.get_palettes()
+	_check("starter has visibly mounted everyday top, pants and shoes", _has_starter_clothes(player))
 	var start_pos: Vector3 = player.global_position
 	InventoryManager.add_item("gold_coin", 71)
 	var inventory_before := _inventory_counts()
@@ -52,6 +56,8 @@ func _exercise() -> void:
 			tree.quit(1)
 			return
 		_check(route[1] + " inherits player node and selected identity", MapContext.instance.player == player and PlayerCharacter.get_selected_id() == chosen)
+		_check(route[1] + " inherits visible wardrobe and palettes", _has_starter_clothes(player)
+			and EquipmentMgr.get_equipped() == initial_wardrobe and EquipmentMgr.get_palettes() == initial_palettes)
 		_check(route[1] + " selects its own skill context", SkillTreeLibrary.current_context() == route[2])
 		_check("hosted VR cannot overwrite the Overworld checkpoint", not FF27SaveManager.save_game(FF27SaveManager.OVERWORLD_AUTO_SAVE_SLOT))
 		_check("hosted VR cannot overwrite a regular or legacy save", not FF27SaveManager.save_game(FF27SaveManager.AUTO_SAVE_SLOT))
@@ -65,6 +71,7 @@ func _exercise() -> void:
 			return
 		_check("return restores Overworld inventory", _inventory_counts() == inventory_before)
 		_check("return retains avatar and restores world anchor", MapContext.instance.player == player and player.global_position.distance_to(start_pos) < 2.5)
+		_check("return keeps clothing visible", _has_starter_clothes(player))
 		_check("return clears hosted state", not FF27SaveManager.is_hosted_vr())
 	_check("Continue selects Overworld checkpoint", FF27SaveManager.preferred_continue_slot() == FF27SaveManager.OVERWORLD_AUTO_SAVE_SLOT)
 	controller._open_cyber_girl()
@@ -97,6 +104,16 @@ func _press(root: Node, label: String) -> bool:
 			return true
 	_check("visible button: " + label, false)
 	return false
+
+
+func _has_starter_clothes(player: Node) -> bool:
+	for slot: int in [EquipmentData.Slot.ARMOR, EquipmentData.Slot.LEGS, EquipmentData.Slot.FEET]:
+		var item := EquipmentMgr.equipped_in_slot(slot)
+		if item.is_empty():
+			return false
+		if player.find_children("%s%s_*" % [HumanoidOutfit.OUTFIT_PREFIX, item], "MeshInstance3D", true, false).is_empty():
+			return false
+	return true
 
 
 func _inventory_counts() -> Dictionary:

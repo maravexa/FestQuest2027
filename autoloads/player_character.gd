@@ -6,7 +6,7 @@
 ## preference), not per save — the Character Creator is reached from the main menu before any save
 ## is loaded, and the selection then applies to every overworld scene.
 ##
-## Persisted to:  user://settings/character.json  → { "selected": "<id>" }
+## Persisted to:  user://settings/character.json  → { "selected": "<id>", "cosmetics": {}, "wardrobes": {} }
 ##
 ## Consumers: PlayerAvatar.build_player() reads get_selected() to build the live overworld player
 ## and the CyberGIRL inventory preview; the Character Creator writes via set_selected_id(); the live
@@ -40,13 +40,16 @@ signal cosmetics_changed(id: StringName)
 
 const SETTINGS_DIR: String = "user://settings/"
 const SETTINGS_FILE: String = "user://settings/character.json"
+const ProfileJson = preload("res://shared/util/profile_json.gd")
+## Match the Creator when direct entry has no valid saved identity. Explicit legacy choices remain.
+const DEFAULT_CREATOR_RIG: StringName = &"makehuman"
 
 ## The two halves of the card→avatar model bridge, referenced by path rather than by class name.
 ## See _register_avatar_model_builder() for why.
 const UNIT_MODEL_FACTORY_PATH: String = "res://shared/util/unit_model_factory.gd"
 const PLAYER_AVATAR_PATH: String = "res://ff27/scripts/player_avatar.gd"
 
-## The current selection. Seeded to the roster default in _ready, then overlaid from disk.
+## The current selection. Seeded to the Creator default in _ready, then overlaid from disk.
 var _selected_id: StringName = &""
 
 ## Per-character cosmetics, keyed by character id (String) → cosmetics dict (see CosmeticsCatalog).
@@ -54,10 +57,13 @@ var _selected_id: StringName = &""
 ## differ between them. Persisted alongside the selection.
 var _cosmetics: Dictionary = {}
 
+## Explicit Creator wardrobes per character; campaign saves still own live equipment.
+var _wardrobes: Dictionary = {}
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_selected_id = CharacterRoster.default_playable_id()
+	_selected_id = DEFAULT_CREATOR_RIG
 	_load()
 	_register_avatar_model_builder()
 
@@ -89,7 +95,7 @@ func _register_avatar_model_builder() -> void:
 ## the NPC bodies out) falls back to the default playable character.
 func get_selected_id() -> StringName:
 	if not CharacterRoster.is_playable(_selected_id):
-		_selected_id = CharacterRoster.default_playable_id()
+		_selected_id = DEFAULT_CREATOR_RIG
 	return _selected_id
 
 
@@ -146,6 +152,19 @@ func set_cosmetics(id: StringName, cosmetics: Dictionary) -> void:
 	cosmetics_changed.emit(id)
 
 
+## An empty equipped map can be a deliberate choice. An empty snapshot means no choice exists.
+func get_starter_wardrobe(id: StringName) -> Dictionary:
+	var snapshot: Variant = _wardrobes.get(String(id), {})
+	return snapshot.duplicate(true) if snapshot is Dictionary else {}
+
+
+func set_starter_wardrobe(id: StringName, snapshot: Dictionary) -> void:
+	if not CharacterRoster.is_playable(id):
+		return
+	_wardrobes[String(id)] = snapshot.duplicate(true)
+	_save()
+
+
 # ---------------------------------------------------------------------------
 # Persistence
 # ---------------------------------------------------------------------------
@@ -172,13 +191,14 @@ func _load() -> void:
 	var cos: Variant = data.get("cosmetics", {})
 	if cos is Dictionary:
 		_cosmetics = cos as Dictionary
+	var wardrobes: Variant = data.get("wardrobes", {})
+	if wardrobes is Dictionary:
+		_wardrobes = wardrobes
 
 
 func _save() -> void:
-	DirAccess.make_dir_recursive_absolute(SETTINGS_DIR)
-	var file: FileAccess = FileAccess.open(SETTINGS_FILE, FileAccess.WRITE)
-	if file == null:
-		push_warning("PlayerCharacter: cannot write '%s'" % SETTINGS_FILE)
-		return
-	file.store_string(JSON.stringify({"selected": String(_selected_id), "cosmetics": _cosmetics}, "\t"))
-	file.close()
+	var result := ProfileJson.write(SETTINGS_FILE, {
+		"selected": String(_selected_id), "cosmetics": _cosmetics, "wardrobes": _wardrobes,
+	})
+	if result != OK:
+		push_warning("PlayerCharacter: cannot write '%s': %s" % [SETTINGS_FILE, error_string(result)])

@@ -62,8 +62,8 @@ var _entries: Array[Dictionary] = []
 ## character changes; committed on Select).
 var _working: Dictionary = {}
 
-## The in-progress worn loadout ({ slot_int: item_id }), seeded from EquipmentMgr and committed on
-## Select. Character-independent (gear is one global set), so it carries across character switches.
+## The highlighted character's wardrobe ({ slot_int: item_id }), resolved by EquipmentMgr and
+## committed together with its colourways on Select.
 var _working_loadout: Dictionary = {}
 ## Worn-garment colourways, parallel to _working_loadout: { slot_int: palette_id }. Per character (saved
 ## into CharacterDef.loadout_palettes), so mages of different elements share base garments, differ by tint.
@@ -164,7 +164,7 @@ var _paint_sym_value: Label = null
 ## carries the body.* / face.* blendshapes, so the BUILD / heritage sliders actually reshape it (the
 ## UE-mannequin Hero/Heroine have no blendshapes — their sliders are silent). Hero/Heroine and the
 ## minigame example presets built on them are filtered out (see _makehuman_entries / the Base dropdown).
-const CREATOR_BASE: StringName = &"makehuman"
+const CREATOR_BASE: StringName = PlayerCharacter.DEFAULT_CREATOR_RIG
 
 ## The base rig the working character is built on. Always CREATOR_BASE here; cosmetics + loadout carry
 ## over when switching between the MakeHuman-based saved characters.
@@ -199,8 +199,6 @@ func _ready() -> void:
 	# Arriving from the menu (mouse already free) or returning here — make sure the cursor is visible.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_entries = _makehuman_entries()
-	_working_loadout = EquipmentMgr.get_equipped()
-	_working_loadout_palettes = EquipmentMgr.get_palettes()
 	_build_ui()
 	_select_character(_initial_index())
 	_show_tab(true)
@@ -560,6 +558,7 @@ func _build_right_panel() -> Control:
 	col.add_child(_appearance_content)
 
 	_clothing_content = _build_clothing_content()
+	_clothing_content.hide()
 	_clothing_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_clothing_content)
 
@@ -1081,6 +1080,7 @@ func _refresh_clothing_row(slot: int) -> void:
 	var thumb: TextureButton = refs["thumb"]
 	var pal_row: HBoxContainer = refs.get("pal_row")
 	var id: String = str(_working_loadout.get(slot, ""))
+	thumb.set_meta(&"outfit_requested", id)
 	if id == "":
 		item_lbl.text = "— None —"
 		item_lbl.add_theme_color_override("font_color", Color(0.62, 0.64, 0.72))
@@ -1091,7 +1091,8 @@ func _refresh_clothing_row(slot: int) -> void:
 	var item: Dictionary = ItemDatabase.get_item(id)
 	item_lbl.text = str(item.get("name", id))
 	item_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
-	_assign_thumbnail(thumb, id)
+	if _clothing_content != null and _clothing_content.visible:
+		_assign_thumbnail(thumb, id)
 	# The colourway scroller shows only for dyeable (skinned) garments.
 	if pal_row != null:
 		pal_row.visible = EquipmentData.is_skinned(id)
@@ -1144,7 +1145,7 @@ func _on_palette_cycle(slot: int, dir: int) -> void:
 ## Awaits the renderer and swaps the rendered thumbnail in (guards against the row being freed mid-render).
 func _assign_thumbnail(target: TextureButton, id: String) -> void:
 	var tex: Texture2D = await _thumb_renderer().render_thumbnail(id, 68)
-	if is_instance_valid(target):
+	if is_instance_valid(target) and target.get_meta(&"outfit_requested", "") == id:
 		target.texture_normal = tex
 
 
@@ -1588,7 +1589,7 @@ func _makehuman_entries() -> Array[Dictionary]:
 
 
 ## Switches the highlighted character: loads its saved cosmetics, rebuilds the preview, and refreshes
-## the labels + appearance controls. The worn loadout is character-independent and left untouched.
+## the labels + appearance controls, including the selected character’s wardrobe.
 func _select_character(i: int) -> void:
 	if _entries.is_empty():
 		return
@@ -1612,12 +1613,12 @@ func _load_working_from_entry(entry: Dictionary) -> void:
 	_working_name = str(entry.get("display_name", ""))
 	_working_desc = str(entry.get("description", ""))
 	_working_source = StringName(str(entry.get("source", "builtin")))
+	var wardrobe := EquipmentMgr.starter_wardrobe_for(id)
+	_working_loadout = wardrobe.equipped
+	_working_loadout_palettes = wardrobe.palettes
 	_working_def = CharacterRegistry.get_def(id)  # null for a built-in
 	if _working_def != null:
 		_working_base = _working_def.base_id
-		if not _working_def.loadout.is_empty():
-			_working_loadout = _working_def.loadout.duplicate()
-		_working_loadout_palettes = _working_def.loadout_palettes.duplicate()
 	else:
 		# A built-in entry is itself a base rig — a FRESH template. Start it on a random preset skin tone
 		# (clearing any custom hex) so a new character isn't always the same default colour. A saved custom
@@ -1867,6 +1868,8 @@ func _show_tab(appearance: bool) -> void:
 	_clothing_content.visible = not appearance
 	_style_tab(_tab_appearance_btn, appearance)
 	_style_tab(_tab_clothing_btn, not appearance)
+	if not appearance:
+		_refresh_clothing_ui()
 
 
 ## Highlights the active tab button (gold text) and dims the inactive one.
@@ -2108,20 +2111,13 @@ func _on_select() -> void:
 	var id: StringName = _working_def.id if _working_def != null else _working_base
 	PlayerCharacter.set_selected_id(id)
 	PlayerCharacter.set_cosmetics(id, _working)
-	_commit_loadout()
+	EquipmentMgr.commit_creator_wardrobe(id, _working_loadout, _working_loadout_palettes)
 	if OverworldBootParams.creator_starts_overworld:
 		OverworldBootParams.creator_starts_overworld = false
 		OverworldBootParams.initial_map_id = FestQuestMapLayer.START_MAP
 		LoadingScreen.boot_overworld(get_tree(),"res://ff27/scenes/overworld.tscn")
 		return
 	_go_back()
-
-
-## Replaces EquipmentMgr's loadout with the working try-on set.
-func _commit_loadout() -> void:
-	EquipmentMgr.clear()
-	for slot: Variant in _working_loadout:
-		EquipmentMgr.equip(str(_working_loadout[slot]))
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2187,8 +2183,9 @@ func _on_new() -> void:
 	_working_name = ""
 	_working_desc = ""
 	_working = CosmeticsCatalog.default_for(_working_base)
-	_working_loadout = {}
-	_working_loadout_palettes = {}
+	var wardrobe := EquipmentMgr.starter_wardrobe_for(_working_base, false)
+	_working_loadout = wardrobe.equipped
+	_working_loadout_palettes = wardrobe.palettes
 	_rebuild_preview()
 	_refresh_character()
 	_refresh_cosmetics_ui()

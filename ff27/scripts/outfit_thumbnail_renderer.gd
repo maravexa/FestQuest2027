@@ -101,11 +101,9 @@ func _model_paths(item_id: String) -> Array:
 func _build_viewport() -> void:
 	_viewport = SubViewport.new()
 	_viewport.name = "OutfitThumbViewport"
-	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_viewport.size = Vector2i(DEFAULT_PX, DEFAULT_PX)
-	add_child(_viewport)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
@@ -115,6 +113,8 @@ func _build_viewport() -> void:
 	var world := World3D.new()
 	world.environment = env
 	_viewport.world_3d = world
+	# Give the viewport its private scenario before it enters the live scene tree.
+	add_child(_viewport)
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-30.0, 35.0, 0.0)

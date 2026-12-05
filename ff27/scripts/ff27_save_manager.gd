@@ -293,8 +293,7 @@ func load_game(slot: String) -> bool:
 	# Character level / XP / spent skill points.
 	if "progression" in save_data:
 		CharacterProgression.deserialize(save_data.progression)
-	if "equipment" in save_data:
-		EquipmentMgr.deserialize(save_data.equipment)
+	EquipmentMgr.deserialize(save_data.get("equipment", {}))
 
 	call_deferred("_apply_scene_state", save_data)
 
@@ -688,8 +687,8 @@ func new_game() -> void:
 	# Clear all owned code snippets and compiled scripts (Script Forge).
 	ScriptForge.deserialize({})
 	PlayerVitals.deserialize({})
-	# Strip any equipped wearable gear so a new game starts with an empty loadout.
-	EquipmentMgr.clear()
+	# Reset per-save gear; the selected character keeps the wardrobe picked in the Creator.
+	EquipmentMgr.reset_player_outfit()
 	# Forget any per-instance ranged weapon state (a new game has no forged ranged weapons).
 	RangedStateStore.clear()
 	# A new game starts with no ships — the player buys their first hull at the Shipyard.

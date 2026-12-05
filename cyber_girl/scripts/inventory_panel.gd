@@ -503,7 +503,7 @@ func _build_player_preview() -> Control:
 	# Face the camera (which sits on +Z): the shared character art's front is its +Z, so no spin needed.
 	_preview_model.rotation.y = 0.0
 	_preview_viewport.add_child(_preview_model)
-	PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
+	PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 
 	# Equipped-slots summary under the preview.
 	_loadout_label = Label.new()
@@ -1179,7 +1179,7 @@ func _hide_toast() -> void:
 ## to the same signal, so equipping here also updates the character out in the world.
 func _on_loadout_changed() -> void:
 	if _preview_model != null and is_instance_valid(_preview_model):
-		PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
+		PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 	_update_loadout_label()
 	# Spell rows carry an equipped-hand tag, so rebuild the list (which also re-renders the detail)
 	# when the Spells tab is up; otherwise just refresh the open detail panel.
