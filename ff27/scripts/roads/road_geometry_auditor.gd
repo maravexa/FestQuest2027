@@ -277,3 +277,24 @@ static func _xz(v: Vector3) -> Vector2:
 
 static func _cell(p: Vector2) -> Vector2i:
 	return Vector2i((p/CELL_M).floor())
+
+
+## Sample the true terrain triangles against both road edges, lane interiors and
+## crown (the raw source DEM and centerline-only checks miss edge occlusion).
+## This is a simulator geometry defect, not a traffic engineering judgement.
+static func inspect_terrain(frames:Array,road:String,source:String,ground:Callable)->Array:
+	var best:=0.0
+	var where:=Vector2.ZERO
+	for f:Dictionary in frames:
+		if not f.has("left") or not f.has("mid") or not f.has("right"):continue
+		var l:Vector3=f.left
+		var m:Vector3=f.mid
+		var r:Vector3=f.right
+		for xyz:Vector3 in [l,l.lerp(m,.5),m,r.lerp(m,.5),r]:
+			var pos:=_xz(xyz)
+			var penetration:=float(ground.call(pos))-xyz.y
+			if penetration>best:best=penetration;where=pos
+	if best<=.005:return []
+	return [_issue("terrain_intrusion","warning",where,road,source,best,0.0,"m",
+		"Terrain rises %.2f m through the rendered pavement. Check the full driving surface."%best,
+		1.0+best,{"id":"pavement-surface-clearance","basis":"Game geometry: actual terrain triangles versus pavement sections. Not a DOT certification."})]

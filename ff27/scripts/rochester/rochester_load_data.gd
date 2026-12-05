@@ -11,6 +11,7 @@ const JunctionPatch := preload("res://ff27/scripts/roads/rochester_west_main_jun
 const Topology := preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const Junctions := preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
+const PavementEnvelope := preload("res://ff27/scripts/rochester/rochester_pavement_envelope.gd")
 const TerrainGrade := preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const RoadSurfaceKit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const HighwayLanes := preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
@@ -123,6 +124,11 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 		if _trace_started_us!=0:
 			_trace_started_us=Time.get_ticks_usec()
 	grade.configure_detail(terrain_density,base_sha256,genesee.submerged_terrain)
+	var envelope:=PavementEnvelope.new()
+	if envelope.load_tier(clampi(terrain_density,0,2),base_sha256):
+		grade.pavement_envelope=envelope
+	else:
+		push_warning("Rochester: pavement ground clearance pack unavailable for this map/tier; Dev audit remains active.")
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
 	_trace_step("terrain_grade")
 	var route_ok:bool=road_router.build(roads,_deck_height,20.0)
@@ -145,6 +151,8 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	junctions=result.junctions
 	stations=result.stations
 	grade.motorway_fork_seat=result.seat
+	if grade.pavement_envelope!=null and not str(west_main_patch.get("applied_revision","")).is_empty():
+		_extend_authored_clearance()
 	bicycle=result.bicycle
 	signal_layouts=result.signal_layouts
 	var manifest: Dictionary = vertical_alignment.pilot_manifest()
@@ -224,7 +232,8 @@ func audit_road_geometry() -> Dictionary:
 			authored_cuts[rows[row_i]]=cuts[row_i]
 	var sections := func(row: Array) -> Array:
 		return _sample_sections(row,authored_cuts.get(row,{}),false)
-	return DotAudit.scan(roads,sections,topology)
+	var separate:=grade.independent_sampler()
+	return DotAudit.scan(roads,sections,topology,separate.triangle_height,separate.begin_patch)
 
 
 func _sample_sections(row: Array, cut: Dictionary={}, with_shading: bool=true) -> Array:
@@ -267,3 +276,17 @@ static func imported_height(samples: PackedByteArray, north: RefCounted, terrain
 		# Authored bridge-deck approximation through the river, not survey.
 		h = lerpf(h,maxf(h,155.0),smoothstep(110.0,180.0,p.x)*(1.0-smoothstep(405.0,470.0,p.x)))
 	return h + clampf(level,0.0,3.0)*4.0
+
+## The imported city uses baked clearance. Only changed Core arms and their
+## owned intersection need any triangle processing at startup.
+func _extend_authored_clearance()->void:
+	var tile:Vector2i=JunctionPatch.TILE
+	var rows:Array=roads.get("%d,%d"%[tile.x,tile.y],[])
+	var faces:PackedVector3Array=west_main_patch.faces.duplicate()
+	for i:int in west_main_patch.cuts:
+		var f:=_sample_sections(rows[i],west_main_patch.cuts[i],false)
+		for k:int in range(1,f.size()):
+			var a:=RoadSections.for_strip(f[k-1],f[k]);var b:=RoadSections.for_strip(f[k],f[k-1])
+			faces.append_array(PackedVector3Array([a.left,a.mid,b.left,a.mid,b.mid,b.left,a.mid,a.right,b.mid,a.right,b.right,b.mid]))
+	for k:int in range(0,faces.size(),3):
+		grade.pavement_envelope.add_authored_face(faces[k],faces[k+1],faces[k+2],grade.divisions_at)

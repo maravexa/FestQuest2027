@@ -16,7 +16,7 @@ const JUNCTION_PROFILE := {"id":"nysdot-hdm-5-9-3-3-screen","min_crossing_angle_
 const OTHER := {"ramp":9.0,"arterial":8.0,"collector":10.0,"local":12.0,"service":12.0,"unpaved":12.0}
 
 
-static func scan(roads: Dictionary, sections: Callable, topology: RefCounted) -> Dictionary:
+static func scan(roads: Dictionary, sections: Callable, topology: RefCounted, ground_at: Callable=Callable(), new_tile: Callable=Callable()) -> Dictionary:
 	var started := Time.get_ticks_msec()
 	var findings: Array = []
 	var ports: Dictionary = {}
@@ -27,6 +27,7 @@ static func scan(roads: Dictionary, sections: Callable, topology: RefCounted) ->
 	var rows_unmeasurable := 0
 	var profiles := {}
 	for key: String in roads:
+		if new_tile.is_valid():new_tile.call()
 		for row: Array in roads[key]:
 			var route := str(row[7]) if row.size()>9 else ""
 			if row.size()<10 or route in EXCLUDED:
@@ -44,6 +45,8 @@ static func scan(roads: Dictionary, sections: Callable, topology: RefCounted) ->
 			if profile.is_empty():
 				profile = _profile(cls)
 				profiles[cls]=profile
+			if ground_at.is_valid():
+				findings.append_array(Audit.inspect_terrain(frames,label,str(row[9]),ground_at))
 			findings.append_array(Audit.inspect(frames,label,str(row[9]),profile,cls=="freeway"))
 			# Sample both sides of exact same-deck, same-route through-ports.
 			# Never interpret a normal junction turn or overlapping deck as

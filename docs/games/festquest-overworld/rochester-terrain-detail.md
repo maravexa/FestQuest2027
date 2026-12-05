@@ -89,3 +89,49 @@ tiles and rejects missing-data sentinels. No runtime service is contacted.
 Visual validation uses `tools/capture_rochester_terrain_detail.gd` with
 a private compositor/save and the production menu path. Compare identical
 camera coordinates across `FQ_TERRAIN_TIER=0` and `FQ_TERRAIN_TIER=2`.
+
+## Asphalt clearance, including the edge of the lower Inner Loop
+
+The old centerline cuts shaped the surrounding land, but the actual 2–16 m
+terrain triangles could cross the finished pavement where a bank changed height
+between their vertices. The final stage now caps the **terrain**, not the road or
+the vehicle, beneath the asphalt footprint. Both the road's crown/width/bank
+and the compared terrain are triangulated; two roads sharing an XY position retain
+their separate elevations. Ground already lower than the cap is not raised, so an
+overpass does not acquire a solid earthen wall. The mesh and its collision use
+identical capped vertices. The hillside outside affected terrain cells is unchanged.
+
+After an import, width/grade or tessellation change, run
+`FQ_AUDIT_GODOT=/path/to/godot tools/bake_rochester_pavement_envelope.sh`.
+The developer bake exports the real crowned road strips, forks and junction
+fans, then cuts a conservative **6 cm** vertical clearance at the three vertices
+of each terrain triangle whose XY projection intersects an asphalt triangle.
+Mixed-density edges constrain the coarser endpoints too. Finite faces with steep
+or degenerate normals use a conservative level cap or are disregarded if they have
+zero footprint. These numbers are game tolerances, not an engineering standard.
+The source GIS is never rewritten. Non-default West Main authoring edits extend
+the immutable envelope locally at load. This is not a general tunnel-boring tool.
+
+The three compressed alternatives total 2.51 MiB; only the active terrain tier
+is inflated (3.26–3.77 MiB). No road-face fitting runs in ordinary default play.
+The first Dev map audit uses its own terrain query cache to compare five transverse
+probes per sampled road station against final terrain triangle heights. A positive
+intrusion over 5 mm emits a `terrain_intrusion` warning with location and depth.
+This sampling is a regression screen, not an exhaustive certification of every pixel,
+road type, sidewalk, or unmodeled source feature.
+
+On Xena, all three bake tiers covered **1,615,221** emitted road/junction triangles.
+At North Street/Inner Loop, 678 of 20,892 grade-versus-pavement probes were inside
+terrain before; peak intrusion was 2.77 m. None intersected after; worst clearance
+was 7.9 cm. Gates I-390 had no penetration in its 7,556 control probes in either
+build. The High fixture also confirmed zero shared-edge gap at 634 boundary probe
+positions. Conservative full-map Dev audit: **44,359** sampled road rows, **zero
+terrain-intrusion findings**, 418 exclusions, 1,170 with no measurable asphalt
+strip. The 3,201 other curvature/grade/junction screening findings are independent.
+The offline pack includes generated junction triangles even where an imported
+row is too short to emit its own strip. This does not prove every shoulder apron,
+prop, texture, or distant raster is visually correct.
+
+Replay: `tools/verify_rochester_pavement_clearance.tscn` with `FQ_CLEAR_TIER=0/1/2`
+in an isolated user profile; `tools/verify_rochester_dot_audit.tscn` runs the full
+default network check separately. Always compare nearby lane-level images as well.

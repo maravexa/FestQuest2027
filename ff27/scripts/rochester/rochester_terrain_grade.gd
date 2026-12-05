@@ -36,6 +36,7 @@ var _fine_tiles: Dictionary = {}
 var _terrain_detail := TerrainDetail.new()
 var _detail_protection: Dictionary = {}
 var _surface_finalizer: Callable
+var pavement_envelope: RefCounted
 var motorway_fork_seat: RefCounted
 var _height_cache: Dictionary = {}
 var _normal_cache: Dictionary = {}
@@ -324,7 +325,8 @@ func _sample_grid(grid: Vector2i) -> float:
 	if not _height_cache.has(grid):
 		var point := Vector2(grid)*GEOMETRY_SAMPLE_M
 		var height := sample(point)
-		_height_cache[grid]=float(_surface_finalizer.call(point,height)) if _surface_finalizer.is_valid() else height
+		height=float(_surface_finalizer.call(point,height)) if _surface_finalizer.is_valid() else height
+		_height_cache[grid]=pavement_envelope.cap_grid(grid,height) if pavement_envelope!=null else height
 	return _height_cache[grid]
 
 
@@ -448,3 +450,30 @@ static func make_collider_slice(vertices: PackedVector3Array, divisions: int, ch
 
 func _cell(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x/CELL),floori(p.y/CELL))
+
+
+## A Dev audit runs on a worker. All imported maps/geometry are immutable
+## after boot; only the render thread owns the live height and normal caches.
+func independent_sampler() -> RefCounted:
+	var copy:RefCounted=get_script().new()
+	for field:String in ["_buckets","_cut_protection","_fine_tiles","_terrain_detail","_detail_protection",
+			"_surface_finalizer","motorway_fork_seat","pavement_envelope","_relief","_deck_height","_elevation","_use_rochester_reference"]:
+		copy.set(field,get(field))
+	return copy
+
+
+## Height interpolated on the *rendered/collided* terrain triangle, including
+## seam welding, water carving and terrain tier. Not a fresh DEM point sample.
+func triangle_height(p:Vector2)->float:
+	var tile:=Vector2i(floori(p.x/TILE),floori(p.y/TILE))
+	var div:=divisions_at(tile)
+	var g:Vector2=(p-Vector2(tile)*TILE)*(div/TILE)
+	var x:=clampi(floori(g.x),0,div-1)
+	var z:=clampi(floori(g.y),0,div-1)
+	var dx:=g.x-x
+	var dz:=g.y-z
+	var b:=sample_vertex(tile,x+1,z,div)
+	var c:=sample_vertex(tile,x,z+1,div)
+	if dx+dz<=1.0:
+		return sample_vertex(tile,x,z,div)*(1-dx-dz)+b*dx+c*dz
+	return sample_vertex(tile,x+1,z+1,div)*(dx+dz-1)+b*(1-dz)+c*(1-dx)
