@@ -38,6 +38,7 @@ var _detail_protection: Dictionary = {}
 var _surface_finalizer: Callable
 var pavement_envelope: RefCounted
 var motorway_fork_seat: RefCounted
+var parking_parcel: RefCounted
 var _height_cache: Dictionary = {}
 var _normal_cache: Dictionary = {}
 var _relief := FastNoiseLite.new()
@@ -315,7 +316,9 @@ func sample(p: Vector2) -> float:
 	# Survey grid stays unchanged. Subtle game-authored relief on unpaved land
 	# is suppressed around road cuts, so it cannot poke through driving surfaces.
 	var ground := result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail
-	return float(motorway_fork_seat.cap(p,ground)) if motorway_fork_seat!=null else ground
+	if motorway_fork_seat!=null:
+		ground=motorway_fork_seat.cap(p,ground)
+	return parking_parcel.seat_ground(p,ground) if parking_parcel!=null else ground
 
 
 # The 2/4/8/16 m geometry taps one world lattice. Cache for one cell only.
@@ -426,7 +429,7 @@ static func collider_slices(divisions: int) -> Array[Rect2i]:
 	return chunks
 
 
-static func make_collider_slice(vertices: PackedVector3Array, divisions: int, chunk: Rect2i) -> ConcavePolygonShape3D:
+static func collider_faces(vertices: PackedVector3Array, divisions: int, chunk: Rect2i) -> PackedVector3Array:
 	var pitch := divisions+1
 	var faces := PackedVector3Array()
 	faces.resize(chunk.size.x*chunk.size.y*6)
@@ -442,9 +445,13 @@ static func make_collider_slice(vertices: PackedVector3Array, divisions: int, ch
 			faces[j+4]=vertices[i+pitch+1]
 			faces[j+5]=vertices[i+pitch]
 			j+=6
+	return faces
+
+
+static func make_collider_slice(vertices: PackedVector3Array, divisions: int, chunk: Rect2i) -> ConcavePolygonShape3D:
 	var result := ConcavePolygonShape3D.new()
 	result.backface_collision=true
-	result.set_faces(faces)
+	result.set_faces(collider_faces(vertices,divisions,chunk))
 	return result
 
 
@@ -457,7 +464,7 @@ func _cell(p: Vector2) -> Vector2i:
 func independent_sampler() -> RefCounted:
 	var copy:RefCounted=get_script().new()
 	for field:String in ["_buckets","_cut_protection","_fine_tiles","_terrain_detail","_detail_protection",
-			"_surface_finalizer","motorway_fork_seat","pavement_envelope","_relief","_deck_height","_elevation","_use_rochester_reference"]:
+			"_surface_finalizer","motorway_fork_seat","parking_parcel","pavement_envelope","_relief","_deck_height","_elevation","_use_rochester_reference"]:
 		copy.set(field,get(field))
 	return copy
 

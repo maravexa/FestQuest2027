@@ -13,6 +13,8 @@ const Junctions := preload("res://ff27/scripts/roads/rochester_network_junctions
 const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const PavementEnvelope := preload("res://ff27/scripts/rochester/rochester_pavement_envelope.gd")
 const TerrainGrade := preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
+const CookedGround := preload("res://ff27/scripts/rochester/rochester_cooked_ground.gd")
+const ParkingParcel := preload("res://ff27/scripts/rochester/rochester_parking_parcel.gd")
 const RoadSurfaceKit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const HighwayLanes := preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const MotorwayFork := preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
@@ -64,6 +66,8 @@ var _editor_parcel_grids: Dictionary = {}
 var corridor_lots: Dictionary
 var bicycle: RefCounted
 var signal_layouts: Variant = null
+var cooked_ground: Dictionary = {}
+var parking_parcel := ParkingParcel.new()
 var network_parallel := false
 var _trace_started_us := 0
 var _trace_steps := {}
@@ -182,6 +186,13 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	grade.motorway_fork_seat=result.seat
 	if grade.pavement_envelope!=null and not str(west_main_patch.get("applied_revision","")).is_empty():
 		_extend_authored_clearance()
+	if parking_parcel.prepare(roads,_sample_sections):
+		grade.parking_parcel=parking_parcel
+		grade.begin_patch()
+	if not _reference_uncooked_ground():
+		var source_key := CookedGround.source_key(terrain_density,proof_enabled,str(west_main_patch.get("applied_revision","")))
+		cooked_ground=CookedGround.read_pack(terrain_density,source_key)
+	_trace_step("ground_pack")
 	bicycle=result.bicycle
 	signal_layouts=result.signal_layouts
 	# Fixed skyline authoring must pass the same civic/parcel envelopes as
@@ -213,6 +224,12 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 			" bicycle_baked_tiles=",bicycle.baked_tiles if bicycle!=null else 0,
 			" bicycle_rebuilt_tiles=",bicycle.rebuilt_tiles if bicycle!=null else 0)
 	return self
+
+
+static func _reference_uncooked_ground() -> bool:
+	var root:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	return (not root.is_empty() and OS.get_user_data_dir().begins_with(root+"/")
+		and OS.get_environment("FQ_ROCHESTER_REFERENCE_UNCOOKED")=="1")
 
 
 static func _reference_serial_fixture() -> bool:

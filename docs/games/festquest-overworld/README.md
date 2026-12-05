@@ -34,3 +34,4 @@ Select a relevant tool or probe under `tools/`; broad script changes follow [../
 ## Rochester
 
 - [Driving slice, GIS sources, and verification](rochester-driving-slice.md)
+- [Cooked terrain chunks, exact collision, and native benchmark belts](rochester-cooked-chunks.md)
