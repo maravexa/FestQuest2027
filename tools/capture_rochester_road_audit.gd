@@ -220,6 +220,12 @@ func _run() -> void:
 			["browncroft-driver",Vector2(6060.78,-256.0),Vector2(6044.79,-328.23),"S-590",0,1.65,-0.8,"noon"],
 			["browncroft-underpass",Vector2(6076.26,-329.33),Vector2(6027.57,-328.22),"S-286",0,1.65,1.0,"noon"],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_BAY")=="1":
+		shots=[
+			["irondequoit-bay-east-landing",Vector2(6878.78,-6411.49),Vector2(6998.88,-6441.43),"S-104",1.,1.65,1.4,"noon",0.0],
+			["irondequoit-bay-west-landing",Vector2(6249.83,-6242.12),Vector2(6392.0,-6277.43),"S-104",0.,1.65,-0.4,"noon",0.0],
+			["irondequoit-bay-south-oblique",Vector2(6765.0,-6085.0),Vector2(6610.0,-6340.0),"",-1.,103.,-78.0,"noon",0.0],
+		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:

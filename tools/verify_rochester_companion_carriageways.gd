@@ -11,13 +11,13 @@ func check(ok:bool, reason:String)->void:
 func _ready()->void:
 	var d=Loader.new().prepare(true,null,0,[])
 	var att=d.vertical_alignment.companions
-	check(d.error.is_empty() and att.active.size()==6 and att.rejected.is_empty(),"exact route binding: "+str(att.rejected))
+	check(d.error.is_empty() and att.active.size()==8 and att.rejected.is_empty(),"exact route binding: "+str(att.rejected))
 	var origin:Dictionary={}
 	for profile:Array in Controls.PATHS:
 		for edge:Array in profile[4]:
 			var a:=Vector2(edge[0],edge[1]);var b:=Vector2(edge[2],edge[3])
 			origin[[a,b,profile[1]]]=profile[0];origin[[b,a,profile[1]]]=profile[0]
-	var results:Dictionary={};var named_deck_peak:=0.; var count:=0
+	var results:Dictionary={};var named_deck_peak:=0.;var bay_deck_peak:=0.;var count:=0
 	for tile:Array in d.roads.values():
 		for row:Array in tile:
 			var a:=Vector2(row[0],row[1]);var b:=Vector2(row[2],row[3]);var route:String=row[7]
@@ -39,10 +39,13 @@ func _ready()->void:
 					metrics[side]=maxf(metrics[side],track_grade)
 					if str(row[9]) in ["437638717","437630431","437630229","437630564","437638821"]:
 						named_deck_peak=maxf(named_deck_peak,track_grade)
+					if str(row[9]) in ["448344616","448344617","448344619","448344620"]:
+						bay_deck_peak=maxf(bay_deck_peak,track_grade)
 				metrics[3]+=1
 	# A 3.53 m merge nose restores the crown across the shoulder. Check
 	# it too, but not against the stricter bridge-and-approach limit.
 	check(named_deck_peak<3.0,"worst bridge or approach wheel grade: "+str(named_deck_peak))
+	check(bay_deck_peak<1.15,"Irondequoit Bay wheel-track deck grade: "+str(bay_deck_peak))
 	for key:String in results:
 		for i in range(3):
 			check(results[key][i]<(6.0 if key in ["allen_entry","allen_exit","allen_exit_tail"] else 5.),"%s track %s grade %.2f%%"%[key,i,results[key][i]])
@@ -67,6 +70,26 @@ func _ready()->void:
 	var ra:float=d._deck_height(ramp_join,1.,"Exit 23 Interstate 490 Eastbound to Linden Avenue")
 	var rb:float=d._deck_height(ramp_join,1.,"Exit 23 Interstate 490 Eastbound to Linden")
 	check(absf(ra-rb)<.005 and absf(ra-119.86)<.04,"Linden split-alias ramp continuity")
+	# Selected USGS class-2 and class-17 observations excluded from
+	# the fitted controls, including the real tier-zero bridge landing.
+	for fixture:Array in [
+			[Vector2(6197.80,-6242.85),.690,98.10],
+			[Vector2(6696.68,-6366.49),1.,101.88],
+			[Vector2(6938.35,-6426.21),1.,103.79],
+			[Vector2(7039.46,-6451.69),.732,106.04],
+			[Vector2(6300.98,-6254.87),0.,98.835],
+			[Vector2(6699.02,-6353.23),1.,101.85],
+			[Vector2(6938.84,-6412.88),1.,103.76],
+			[Vector2(7039.61,-6437.27),.855,105.89],
+			[Vector2(7326.19,-6508.24),.375,115.61]]:
+		check(absf(d._deck_height(fixture[0],fixture[1],"S-104")-fixture[2])<.25,
+			"withheld Irondequoit Bay station "+str(fixture))
+	var west_bay:=Vector2(6323.92,-6260.62)
+	check(d._deck_height(west_bay,0.,"S-104")-d._elevation(west_bay.x,west_bay.y)>18.0,
+		"tier-zero bridge deck is quite distinct from bay water and earthwork")
+	var bay_split:=Vector2(7280.21,-6511.80)
+	check(absf(d._deck_height(bay_split,0.,"S-104")-d._deck_height(bay_split,0.,"Ramp"))<.02,
+		"Webster ramp fork preserves its shared pavement height")
 	var deck_check:Array=[]
 	for xz:Vector2 in [Vector2(6044.79,-328.23),Vector2(6027.57,-328.22)]:
 		var top:float=d._deck_height(xz,1.,"S-590");var bottom:float=d._deck_height(xz,0.,"S-286")
@@ -76,5 +99,5 @@ func _ready()->void:
 	for fixture:Array in [[Vector2(6841.75,2515.38),"Exit 23 Interstate 490 Eastbound to Linden Avenue"],
 			[Vector2(6909.51,2563.),"Linden Avenue to Interstate 490 Westbound"]]:
 		check(absf(d._deck_height(fixture[0],0.,"I-490")-d._deck_height(fixture[0],0.,fixture[1]))<.02,"ramp nose shifted: "+fixture[1])
-	print("COMPANION_CARRIAGEWAYS rows=",count," max_mid_left_right_pc_and_frames=",results," bridge-track peak %=",named_deck_peak," Browncroft surface gaps m=",deck_check," errors=",failures)
+	print("COMPANION_CARRIAGEWAYS rows=",count," max_mid_left_right_pc_and_frames=",results," bridge-track peak %=",named_deck_peak," Bay deck-track peak %=",bay_deck_peak," Browncroft surface gaps m=",deck_check," errors=",failures)
 	get_tree().quit(0 if failures.is_empty() else 1)

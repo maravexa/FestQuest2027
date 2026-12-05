@@ -79,6 +79,31 @@ To reproduce fixed camera views on a private display, set
 `FQ_ROAD_AUDIT_COMPANIONS=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1` when running
 `tools/capture_rochester_road_audit.sh`.
 
+### NY-104 at Irondequoit Bay
+
+The [NYSDOT crossing](https://www.dot.ny.gov/portal/page/portal/news/traveler-advisories/2025/2025-08-121)
+runs across the northern terrain-extension pack. The bare-earth import put both
+mainlines near the water surface and then climbed the banks through the
+abutments. The statewide relative tiers also label parts of the west landing
+as zero; those tiers describe topology, not altitude or whether a bridge is
+present. A 44.64% north-side pavement grade at the east bank and 35.40% on the
+companion carriageway were model defects; the opposite shore reached 35.01%.
+
+Both courses now use independent [USGS 3DEP class-17 deck and class-2 asphalt
+returns](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json),
+with observation counts and spread pinned in
+`tools/data/rochester-ny104-bay-lidar.json`. The deck gently climbs toward
+Webster from about 99.0 to 103.8 m NAVD88; the approach rises separately.
+Across 31 shipped source fragments the pavement samples peak at **0.96% on
+the deck** and **3.80% over both complete fitted courses** including approaches.
+Withheld observations cover the main span and grade-zero landing; the existing
+shared Webster ramp tie remains unchanged. The exact-source model does not
+replace the road outside the observed span or alter the lower geography.
+
+This is a vertical road fix, not a certified bridge survey or a new model of
+the trusses, pier geometry, or lane counts. Use the companion verifier and
+`FQ_ROAD_AUDIT_BAY=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1` for the fixed bridge viewpoints.
+
 ## Reproduce
 
 Sources: [NYSDOT bridge inventory](https://gis.dot.ny.gov/hostingny/rest/services/Asset/NYSDOT_Structures/FeatureServer/0), [City of Rochester boundary](https://maps.cityofrochester.gov/server/rest/services/Hosted/City_Boundary/FeatureServer/0), [USGS 3DEP NY FEMA Region 2 Central 2018 EPT](https://usgs-lidar-public.s3.us-west-2.amazonaws.com/NY_FEMAR2_Central_3_2018/ept.json). Projection is NAD83/UTM 18N for the frozen road inventory; vertical evidence is metre NAVD88. Modern reconstruction/excavation and unclassified decks can disagree with 2018 imagery.
