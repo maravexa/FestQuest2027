@@ -4,6 +4,15 @@ extends RefCounted
 
 const TILE := 256
 const LIB := "res://ff27/assets/rochester_greenery/"
+const PARK_DETAIL := Rect2(1952,282,432,342)
+const TREE_GEOMETRY := {"oak":[LIB+"roc-oak.glb",LIB+"roc-oak-far.glb"],
+	"pine":[LIB+"roc-pine.glb",LIB+"roc-pine-far.glb"]}
+const HIGH_CAP := 4
+const MID_CAP := 5
+const NEAR_STAT_LIMIT := [7000,1000]
+const HIGH_RANGE := Vector2(38.0,48.0)
+const MID_RANGE := Vector2(72.0,82.0)
+const DETAIL_STEP := 0.12
 const LIMIT := 36
 const ARRIVAL := [
 	[Vector2(-132,-260),"flowers",0.95],[Vector2(-125,-258),"oak",0.88],
@@ -41,6 +50,13 @@ const PROP_LIMIT := 9
 const CLEARANCE_CELL := 64.0
 var _meshes: Dictionary = {}
 var _tree_mesh: QuadMesh
+var _detail_root:Node3D
+var _near_batches:Dictionary={}
+var _tree_requests:Array[Dictionary]=[]
+var _tree_requests_started:=false
+var _selected:Dictionary={}
+var _next_tick:=0.0
+var _detail_triangles:=[0,0]
 
 
 
@@ -76,7 +92,7 @@ func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary, sample_height: 
 		var bucket: Array = groups.get_or_add(row.kind,[])
 		bucket.append(f)
 	if not trees.is_empty():
-		_mount_trees(group,trees)
+		_mount_trees(group,trees,tile)
 	for key: Vector2i in cells:
 		var sub := Node3D.new()
 		var center := Vector2(key)*CELL+Vector2.ONE*CELL*0.5
@@ -88,7 +104,7 @@ func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary, sample_height: 
 				_mount_part(sub,cells[key][kind],part,kind)
 
 
-func _mount_trees(parent: Node3D, trees: Array) -> void:
+func _mount_trees(parent: Node3D, trees: Array,tile:Vector2i) -> void:
 	if _tree_mesh == null:
 		_tree_mesh = QuadMesh.new()
 		_tree_mesh.size = Vector2.ONE
@@ -105,6 +121,7 @@ func _mount_trees(parent: Node3D, trees: Array) -> void:
 	mm.mesh=_tree_mesh
 	mm.instance_count=trees.size()
 	var extent := AABB()
+	var candidates:Array=[]
 	for i in trees.size():
 		var local: Vector2 = trees[i][0]
 		var entry: Dictionary = trees[i][1]
@@ -112,8 +129,13 @@ func _mount_trees(parent: Node3D, trees: Array) -> void:
 		var pos := Vector3(local.x,entry.y-0.02,local.y)
 		var pose := Transform3D(Basis.from_scale(Vector3(shape.x,shape.y,1.0)),pos)
 		mm.set_instance_transform(i,pose)
-		mm.set_instance_custom_data(i,Color(float(CARD_STYLES.find(entry.kind))/8.0,
-			fposmod(entry.yaw/TAU,1.0),float(entry.get("tone",0.5)),0))
+		var shader_data:=Color(float(CARD_STYLES.find(entry.kind))/8.0,
+			fposmod(entry.yaw/TAU,1.0),float(entry.get("tone",0.5)),0)
+		mm.set_instance_custom_data(i,shader_data)
+		if TREE_GEOMETRY.has(entry.kind) and PARK_DETAIL.has_point(entry.position):
+			candidates.append({"id":"%d:%d:%d"%[tile.x,tile.y,i],"kind":entry.kind,
+				"position":Vector3(entry.position.x,entry.y,entry.position.y),"scale":entry.size,"yaw":entry.yaw,
+				"card":mm,"index":i,"custom":shader_data})
 		var bounds := AABB(pose.origin-Vector3(shape.x*0.5,0.7,shape.x*0.5),Vector3(shape.x,shape.y+1.4,shape.x))
 		extent = bounds if i==0 else extent.merge(bounds)
 	mm.custom_aabb=extent
@@ -122,6 +144,8 @@ func _mount_trees(parent: Node3D, trees: Array) -> void:
 	batch.multimesh=mm
 	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(batch)
+	if not candidates.is_empty():
+		parent.set_meta(&"park_near_tree_candidates",candidates)
 
 
 func _road_limits(tile: Vector2i, roads: Dictionary) -> Dictionary:
@@ -149,6 +173,25 @@ func _road_limits(tile: Vector2i, roads: Dictionary) -> Dictionary:
 
 func _occupied(root: Node3D) -> Array[Rect2]:
 	var boxes: Array[Rect2] = []
+	var origin:=Vector2(root.position.x,root.position.z)
+	# New hollow façades batch collision into several pieces, but placement
+	# must protect the entire footprint and all validated entry strips.
+	for site:Dictionary in root.get_meta(&"rochester_building_plans",[]):
+		var dim:Vector3=site.size
+		var theta:float=site.yaw
+		var a:=absf(cos(theta))
+		var b:=absf(sin(theta))
+		var half:=Vector2(a*dim.x+b*dim.z,b*dim.x+a*dim.z)*0.5
+		var center:Vector2=site.center-origin
+		boxes.append(Rect2(center-half,half*2.0).grow(0.80))
+		for entry:Dictionary in site.entries:
+			var strip:PackedVector2Array=entry.strip
+			if strip.is_empty():
+				continue
+			var bounds:=Rect2(strip[0]-origin,Vector2.ZERO)
+			for point in strip:
+				bounds=bounds.expand(point-origin)
+			boxes.append(bounds.grow(0.45))
 	for node: StaticBody3D in root.find_children("*","StaticBody3D",true,false):
 		if not node.is_in_group("rochester_building_surface") and not node.is_in_group("rochester_legacy_building_surface"):
 			continue
@@ -319,3 +362,174 @@ func _mount_part(parent: Node3D, forms: Array, part: Dictionary, kind: String) -
 	inst.visibility_range_end = MODELS[kind][3]
 	inst.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(inst,true)
+
+
+## One pooled visual population for the whole first corridor, not a Node
+## per tree or per tile. The card and true mesh share position and scale.
+## Selection is rate-limited and remembers the current quality near a seam.
+func tick_near(delta:float,camera:Vector3,loaded:Dictionary,host:Node3D)->void:
+	_next_tick-=delta
+	if _next_tick>0.0:
+		return
+	_next_tick=DETAIL_STEP
+	var at:=Vector2(camera.x,camera.z)
+	# Begin decoding with ample distance ahead of the switch. Cards stay
+	# active until their exact counterpart is ready, and at most one
+	# prototype installs on any tick.
+	if PARK_DETAIL.grow(165.0).has_point(at):
+		_warm_near_pool(host)
+	if not PARK_DETAIL.grow(MID_RANGE.y).has_point(at):
+		if not _selected.is_empty():
+			_publish_near([],[])
+		return
+	var z0:=floori((camera.z-MID_RANGE.y)/TILE)
+	var z1:=floori((camera.z+MID_RANGE.y)/TILE)
+	var x0:=floori((camera.x-MID_RANGE.y)/TILE)
+	var x1:=floori((camera.x+MID_RANGE.y)/TILE)
+	var choices:Array=[]
+	for x in range(x0,x1+1):
+		for z in range(z0,z1+1):
+			var tile:Node3D=loaded.get(Vector2i(x,z))
+			if not is_instance_valid(tile):
+				continue
+			var plants:=tile.get_node_or_null("RochesterGreenery")
+			if not plants:
+				continue
+			for row:Dictionary in plants.get_meta(&"park_near_tree_candidates",[]):
+				var distance:=camera.distance_to(row.position)
+				var previous:int=int(_selected.get(row.id,{}).get("quality",-1))
+				if distance<(MID_RANGE.y if previous>=0 else MID_RANGE.x):
+					choices.append({"entry":row,"distance":distance,"previous":previous,
+						"score":distance*(0.88 if previous>=0 else 1.0)})
+	choices.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		return float(a.score)<float(b.score) if not is_equal_approx(a.score,b.score) else str(a.entry.id)<str(b.entry.id))
+	var high:Array=[]
+	var mid:Array=[]
+	for picked:Dictionary in choices:
+		if high.size()<HIGH_CAP and picked.distance<(HIGH_RANGE.y if picked.previous==0 else HIGH_RANGE.x):
+			high.append(picked.entry)
+		elif mid.size()<MID_CAP:
+			mid.append(picked.entry)
+	_publish_near(high,mid)
+
+
+func _publish_near(high:Array,mid:Array)->void:
+	var next:={}
+	var counts:={}
+	_detail_triangles=[0,0]
+	for quality in 2:
+		var rows:=high if quality==0 else mid
+		for row:Dictionary in rows:
+			var key:="%s:%d"%[row.kind,quality]
+			var detail:Dictionary=_near_batches.get(key,{})
+			if detail.is_empty():
+				continue # Leave the proven card visible if assets are unavailable.
+			var i:int=counts.get(key,0)
+			counts[key]=i+1
+			var pose:=Transform3D(Basis(Vector3.UP,-float(row.yaw)).scaled_local(Vector3.ONE*float(row.scale)),row.position)
+			for part:Dictionary in detail.parts:
+				var multi:MultiMesh=part.instance
+				multi.set_instance_transform(i,pose*part.pose)
+			_detail_triangles[quality]+=detail.triangles
+			next[row.id]={"entry":row,"quality":quality}
+	for id:String in _selected:
+		var old:Dictionary=_selected[id].entry
+		if not next.has(id) or next[id].entry.card!=old.card:
+			_set_card(old,false)
+	for id:String in next:
+		var row:Dictionary=next[id].entry
+		if not _selected.has(id) or _selected[id].entry.card!=row.card:
+			_set_card(row,true)
+	for key:String in _near_batches:
+		for part:Dictionary in _near_batches[key].parts:
+			part.instance.visible_instance_count=int(counts.get(key,0))
+	_selected=next
+
+
+func _set_card(row:Dictionary,hidden:bool)->void:
+	var batch:MultiMesh=row.card
+	if is_instance_valid(batch) and int(row.index)<batch.instance_count:
+		var value:Color=row.custom
+		value.a=1.0 if hidden else 0.0
+		batch.set_instance_custom_data(row.index,value)
+
+
+func _warm_near_pool(host:Node3D)->void:
+	if not _tree_requests_started:
+		_tree_requests_started=true
+		for species:String in TREE_GEOMETRY:
+			for quality in 2:
+				var path:String=TREE_GEOMETRY[species][quality]
+				var err:=ResourceLoader.load_threaded_request(path,"PackedScene")
+				var status:=ResourceLoader.load_threaded_get_status(path)
+				if err==OK or status in [ResourceLoader.THREAD_LOAD_IN_PROGRESS,ResourceLoader.THREAD_LOAD_LOADED]:
+					_tree_requests.append({"path":path,"kind":species,"quality":quality})
+		return
+	for i in _tree_requests.size():
+		var request:Dictionary=_tree_requests[i]
+		var status:=ResourceLoader.load_threaded_get_status(request.path)
+		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		_tree_requests.remove_at(i)
+		if status==ResourceLoader.THREAD_LOAD_LOADED:
+			var pack:=ResourceLoader.load_threaded_get(request.path) as PackedScene
+			if pack:
+				_install_tree_pack(host,request.kind,request.quality,pack)
+		return
+
+
+func _install_tree_pack(host:Node3D,species:String,quality:int,pack:PackedScene)->void:
+	var source:=pack.instantiate() as Node3D
+	var parts:Array=[]
+	_collect(source,Transform3D.IDENTITY,parts)
+	source.free()
+	if parts.is_empty():
+		return
+	var bounds:AABB=parts[0].pose*parts[0].mesh.get_aabb()
+	var triangles:=0
+	for part:Dictionary in parts:
+		var mesh:Mesh=part.mesh
+		bounds=bounds.merge(part.pose*mesh.get_aabb())
+		for surface in mesh.get_surface_count():
+			var arrays:=mesh.surface_get_arrays(surface)
+			var ids:=arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+			var vertices:=arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+			triangles+=floori((ids.size() if not ids.is_empty() else vertices.size())/3.0)
+	if triangles<=0 or triangles>NEAR_STAT_LIMIT[quality]:
+		return
+	if not is_instance_valid(_detail_root):
+		_detail_root=Node3D.new()
+		_detail_root.name="RochesterParkNearTrees"
+		host.add_child(_detail_root)
+	var scale:float=TREES[species].y/1.04/maxf(bounds.size.y,0.01)
+	var floor_center:=Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+	var normalize:=Transform3D(Basis.from_scale(Vector3.ONE*scale),-floor_center*scale)
+	for part:Dictionary in parts:
+		var batch:=MultiMesh.new()
+		batch.transform_format=MultiMesh.TRANSFORM_3D
+		batch.mesh=part.mesh
+		batch.instance_count=HIGH_CAP if quality==0 else MID_CAP
+		batch.visible_instance_count=0
+		batch.custom_aabb=AABB(Vector3(PARK_DETAIL.position.x-12,-500,PARK_DETAIL.position.y-12),
+			Vector3(PARK_DETAIL.size.x+24,1500,PARK_DETAIL.size.y+24))
+		var instance:=MultiMeshInstance3D.new()
+		instance.name="%s_%s"%[species,"Near" if quality==0 else "Mid"]
+		instance.multimesh=batch
+		instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_detail_root.add_child(instance,true)
+		part.instance=batch
+		part.pose=normalize*part.pose
+	_near_batches["%s:%d"%[species,quality]]={"parts":parts,"triangles":triangles}
+
+
+func near_stats()->Dictionary:
+	var ids:={}
+	var high:=0
+	var mid:=0
+	for id:String in _selected:
+		var entry:Dictionary=_selected[id].entry
+		var quality:int=_selected[id].quality
+		ids[id]={"quality":quality,"position":entry.position,"kind":entry.kind}
+		high+=int(quality==0)
+		mid+=int(quality==1)
+	return {"selected":ids,"high":high,"mid":mid,"triangles":_detail_triangles.duplicate(),"batches":_near_batches.size()}

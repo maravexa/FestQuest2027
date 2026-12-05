@@ -69,6 +69,9 @@ class CrashedTrafficCar extends RigidBody3D:
 		if impact_frame.size() > 32:
 			impact_frame.clear()
 const DETAIL_M := 100.0
+# Pilot-only fallback. Full cars and physical contacts remain resident-only.
+const PROXY_MIN_M := 155.0
+const PROXY_CAP := 12
 const DRAW_M := 520.0
 const KEEP_M := 720.0
 const RESEED_M := 1020.0
@@ -87,6 +90,10 @@ var _west: Node
 var _limits: RefCounted
 var _posted: RefCounted
 var _loaded: Callable
+var _visual_support:Callable
+var _proxy_batches:Dictionary={}
+var _proxy_seen:Dictionary={}
+var _proxy_triangles:=0
 var _clock: Callable
 var _layout: Array[MultiMesh] = []
 var _request_made:=false
@@ -122,11 +129,12 @@ var _last_player_control_frame := -100
 
 
 func configure(router: RefCounted, signals: Node, limits: RefCounted, loaded: Callable,
-		posted: RefCounted = null, west: Node = null, clock: Callable = Callable()) -> void:
+		posted: RefCounted = null, west: Node = null, clock: Callable = Callable(), visual_support: Callable=Callable()) -> void:
 	_router=router
 	_signals=signals
 	_limits=limits
 	_loaded=loaded
+	_visual_support=visual_support
 	_posted=posted
 	_west=west
 	_clock=clock
@@ -795,7 +803,7 @@ func _on_traffic_contact(contact: AnimatableBody3D, point: Vector3, normal: Vect
 		return
 
 
-func _batch(label:String,mesh:Mesh,count:int)->void:
+func _visual_batch(label:String,mesh:Mesh,count:int)->MultiMesh:
 	var mm:=MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
 	mm.use_colors=true
@@ -810,7 +818,11 @@ func _batch(label:String,mesh:Mesh,count:int)->void:
 	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if label.ends_with("NearPaint") or label.ends_with("NearTrim") \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
-	_layout.append(mm)
+	return mm
+
+
+func _batch(label:String,mesh:Mesh,count:int)->void:
+	_layout.append(_visual_batch(label,mesh,count))
 	var total:=0
 	if mesh is ArrayMesh:
 		for index in mesh.get_surface_count():
@@ -825,6 +837,7 @@ func _render(t:float,eye:Vector3)->void:
 	var contact_forms:Dictionary={}
 	var visible:Array[Dictionary]=[]
 	var near:Array[Dictionary]=[]
+	var proxies:Array[Dictionary]=[]
 	for actor:Dictionary in _actors:
 		var civilian:=_is_civilian(int(actor.id))
 		if civilian and not _civilian_done:
@@ -833,12 +846,21 @@ func _render(t:float,eye:Vector3)->void:
 		var physical := is_instance_valid(crash)
 		var at:=crash.global_position if physical else Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
 		var dist:=_horizontal_distance(at,eye)
-		if dist>DRAW_M or (_loaded.is_valid() and not bool(_loaded.call(at))):
+		if dist>DRAW_M:
+			continue
+		var resident:=not _loaded.is_valid() or bool(_loaded.call(at))
+		if not resident and (physical or dist<PROXY_MIN_M or not _visual_support.is_valid()
+				or not bool(_visual_support.call(at,actor.arc))):
 			continue
 		var f:=Vector3(actor.prev_heading).lerp(Vector3(actor.heading),t).normalized()
 		var basis:=crash.global_basis if physical else Basis.looking_at(f,Vector3.UP)
 		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id,
 			"civilian":civilian and _civilian_base>=0}
+		if not resident:
+			# Use exactly the same ID, mesh family, paint, heading and lamp
+			# state as the resident branch. No collider, trim, or driver.
+			proxies.append(entry)
+			continue
 		visible.append(entry)
 		var was_near:=_near_ids.has(int(actor.id))
 		if dist<(NEAR_EXIT_M if was_near else NEAR_ENTER_M):
@@ -872,6 +894,48 @@ func _render(t:float,eye:Vector3)->void:
 	for i in _layout.size():
 		_layout[i].visible_instance_count=count[i]
 	_sync_contacts(contact_forms)
+	_render_proxies(proxies)
+
+
+func _render_proxies(entries:Array[Dictionary])->void:
+	_proxy_seen.clear()
+	_proxy_triangles=0
+	var counts:={}
+	entries.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		return a.dist<b.dist if a.dist!=b.dist else int(a.id)<int(b.id))
+	for i in mini(PROXY_CAP,entries.size()):
+		var entry:Dictionary=entries[i]
+		var civilian:bool=entry.civilian
+		var family:=&"civilian" if civilian else &"spectral"
+		var base:=(_civilian_base if civilian else 0)+4
+		var pack:Dictionary=_proxy_batches.get(family,{})
+		if pack.is_empty():
+			# Immutable meshes already loaded into the resident far tier.
+			# Lazy allocation avoids creating any pilot batches during boot.
+			var prefix:="ParkProxyCivilian" if civilian else "ParkProxySpectral"
+			pack={"paint":_visual_batch(prefix+"Paint",_layout[base].mesh,PROXY_CAP),
+				"lamps":_visual_batch(prefix+"Lamps",_layout[base+3].mesh,PROXY_CAP),
+				"triangles":_triangles[base]+_triangles[base+3]}
+			_proxy_batches[family]=pack
+		var index:=int(counts.get(family,0))
+		counts[family]=index+1
+		var actor:Dictionary=entry.actor
+		var pose:=Transform3D(entry.basis,entry.at)
+		var paint_index:=int(actor.paint)
+		var paint:MultiMesh=pack.paint
+		var lamps:MultiMesh=pack.lamps
+		paint.set_instance_transform(index,pose)
+		paint.set_instance_color(index,PALETTES[paint_index])
+		lamps.set_instance_transform(index,pose)
+		lamps.set_instance_color(index,Color.WHITE)
+		var braking:=float(actor.speed)<1.0 or float(actor.get("paint_brake",0.0))>0.2
+		lamps.set_instance_custom_data(index,Color(1.0 if braking else 0.0,0.0,0.0,1.0))
+		_proxy_triangles+=int(pack.triangles)
+		_proxy_seen[int(entry.id)]={"pose":pose,"paint":paint_index,"family":family,"braking":braking}
+	for family:StringName in _proxy_batches:
+		var pack:Dictionary=_proxy_batches[family]
+		pack.paint.visible_instance_count=int(counts.get(family,0))
+		pack.lamps.visible_instance_count=int(counts.get(family,0))
 
 
 func _sync_contacts(forms:Dictionary)->void:
@@ -936,4 +1000,6 @@ func debug_snapshot()->Dictionary:
 		"visible":near_count+far_count+near_civ+far_civ,"near":near_count+near_civ,"far":far_count+far_civ,
 		"drivers":driver_count,"near_civilian":near_civ,"far_civilian":far_civ,
 		"near_spectral":near_count,"far_spectral":far_count,
-		"visible_triangles":drawn,"triangles_by_mesh":_triangles.duplicate()}
+		"visible_triangles":drawn,"triangles_by_mesh":_triangles.duplicate(),
+		"park_proxy_ids":_proxy_seen.duplicate(true),"park_proxy_triangles":_proxy_triangles,
+		"park_proxy_batches":_proxy_batches.size()*2}

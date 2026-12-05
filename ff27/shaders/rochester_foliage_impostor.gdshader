@@ -29,7 +29,7 @@ void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX*mat4(vec4(right*sizes.x,0.0),
 		vec4(0.0,sizes.y,0.0,0.0),vec4(facing,0.0),vec4(pos,1.0));
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-	if (distance_xz > (style >= 7.0 ? 92.0 : 265.0)) {
+	if (INSTANCE_CUSTOM.a > 0.5 || distance_xz > (style >= 7.0 ? 92.0 : 265.0)) {
 		VERTEX = vec3(0.0); // Per-instance range even inside a visible cell.
 	}
 }
