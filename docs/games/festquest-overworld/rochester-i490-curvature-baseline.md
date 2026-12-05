@@ -78,3 +78,34 @@ only on the approach. For a low-speed terminal, the surveyed curb and
 painted turn are the controls instead of the freeway fit threshold.
 Gameplay adoption requires agreeing pavement, markings, collider,
 traffic pose and GPS, plus matching overhead and driver-level review.
+
+### Surveyed references for the next interchange playtests
+
+The [GTC/NYSDOT Ramp Reconfiguration Study, Existing Conditions §§2.1.2 and 2.1.5](https://www.gtcmpo.org/sites/default/files/pdf/2022/22-03-07_upwp_7952_ramp_reconfig_study_final_report.pdf#page=33)
+distinguishes the surveyed layout from its proposed lane extensions.
+Check painted edges against the registered aerial before editing. These
+historical measurements are not proof of current markings or closures.
+
+- **WNS → WN vs. WS:** the raw source splits at **(5651.86, 1374.31, 0)**.
+  The two directed branches begin on distinct source IDs, **437635610**
+  (NY‑590 north, WN) and **437635611** (I‑590 south, WS). Verify the
+  lane choice and routing for both. Coordinates are game X, Z and GIS tier.
+- **WN → Blossom Road:** the existing drive stops before this lane-choice
+  check. The raw northbound graph links the WN join **(5717.88, 1071.07, 0)**
+  to the Blossom exit decision **(5827.70, 847.86, 0)** in about **250 m**;
+  exit source **437633967** is distinct from the northbound through path.
+  The study's **1,150 ft (351 m)** weave refers to physical ramp features,
+  not these graph ports. Compare stripe and gore limits before treating
+  that difference as a scale defect. Test both continuing and taking Exit 6.
+- **WS → I‑590 south:** use Exhibit 2.1.2‑2 and bridge BIN **1074120**.
+  The route passes under SE/SW, over I‑590, then under East Avenue
+  and I‑490. The raw ramp has grade transitions around stations **216–331 m**
+  after the split; the whole named branch is **671 m**, not the taper.
+  The study's outer-curve merge is about **299 m**, with grades near
+  **5%** around the crossing. **ES** adds a right-hand lane beside it.
+  Preserve the deck order and keep the merge distinct from the lane addition.
+- **South Avenue:** historical [City Inner Loop Improvement Study, Figure 2](https://www.cityofrochester.gov/sites/default/files/migrated/WorkArea-linkit.aspx-LinkIdentifier-id-ItemID-8589950661.pdf#page=15)
+  distinguishes the right-side auxiliary lane toward Goodman from a
+  separate left-side add lane. Match the current aerial and game source
+  before transferring width, merge or grade assumptions to the retained
+  145 m approach. Its motorcycle A/B is still a separate open check.
