@@ -4,6 +4,8 @@ extends RefCounted
 
 const Buildings = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const RoadFinish = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const Sections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
+const Audit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
 const Walks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 const ID := "south-broad-v1"
 const EPOCH := 1
@@ -100,9 +102,11 @@ static func compile(road_manifest: Dictionary, source_sha256: String, roads: Dic
 	return result
 
 
-static func _envelope(roads: Dictionary, sample_sections: Callable, junctions: Dictionary) -> Dictionary:
+static func _envelope(roads: Dictionary, sample_sections: Callable, junctions: Dictionary,
+		zone:Rect2=Rect2(), include_frontages:=true) -> Dictionary:
+	if not zone.has_area():
+		zone=CELL.grow(82.0)
 	var built := {"index": {}, "tracks": {}, "pieces": 0}
-	var zone := CELL.grow(82.0)
 	for tx in range(floori(zone.position.x/TILE), ceili(zone.end.x/TILE)):
 		for ty in range(floori(zone.position.y/TILE), ceili(zone.end.y/TILE)):
 			var key := "%d,%d" % [tx,ty]
@@ -119,8 +123,8 @@ static func _envelope(roads: Dictionary, sample_sections: Callable, junctions: D
 					_add(built,PackedVector2Array([src_a+offset,src_b+offset,src_b-offset,src_a-offset]))
 					continue
 				for j in range(1,sections.size()):
-					var a: Dictionary = sections[j-1]
-					var b: Dictionary = sections[j]
+					var a:=Sections.for_strip(sections[j-1],sections[j])
+					var b:=Sections.for_strip(sections[j],sections[j-1])
 					var walk := Walks.WALK_WIDTH if RoadFinish.eligible_walk(row) else 0.0
 					# Project the real mitered road/walk sections conservatively.
 					# The existing ribbon cuts back sidewalks near openings; using
@@ -131,9 +135,11 @@ static func _envelope(roads: Dictionary, sample_sections: Callable, junctions: D
 					]))
 					if poly.size()>3:
 						poly.resize(poly.size()-1) # convex_hull repeats its first vertex
-						_add(built,poly)
+						var lo:=minf(minf(a.left.y,a.right.y),minf(b.left.y,b.right.y))
+						var hi:=maxf(maxf(a.left.y,a.right.y),maxf(b.left.y,b.right.y))
+						_add(built,poly,str(row[7]),str(row[9]),lo-0.45,hi+4.8)
 				var id := str(row[9])
-				if FRONTAGES.any(func(item: Array) -> bool: return item[0]==id):
+				if include_frontages and FRONTAGES.any(func(item: Array) -> bool: return item[0]==id):
 					if not built.tracks.has(id):
 						built.tracks[id]=[]
 					built.tracks[id].append({"sections":sections,"at_grade":absf(row[4])<0.1 and absf(row[5])<0.1})
@@ -142,14 +148,18 @@ static func _envelope(roads: Dictionary, sample_sections: Callable, junctions: D
 				if faces.size()<3:
 					continue
 				var points := PackedVector2Array()
+				var low:=INF
+				var high:=-INF
 				for v in faces:
+					low=minf(low,v.y)
+					high=maxf(high,v.y)
 					points.append(Vector2(v.x,v.z))
 					# Corner apron may wrap outside its asphalt convex hull.
 					for direction: Vector2 in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
 						points.append(Vector2(v.x,v.z)+direction*(Walks.WALK_WIDTH+0.85))
 				var hull := Geometry2D.convex_hull(points)
 				hull.resize(hull.size()-1)
-				_add(built,hull)
+				_add(built,hull,"junction and sidewalk",key,low-0.45,high+4.8)
 	return built
 
 
@@ -236,19 +246,29 @@ static func _place(id: StringName, section: Dictionary, side: int, index: Dictio
 
 
 static func intersects_index(poly: PackedVector2Array, index: Dictionary) -> bool:
-	var bounds := _bounds(poly)
+	return not first_conflict(poly,index).is_empty()
+
+
+# Both generated corridor parcels and authored skyline sites use the same
+# grid and polygon intersection. At-grade parcels conservatively own x/z;
+# a named building can legitimately stand above a sufficiently deep tunnel.
+static func first_conflict(poly:PackedVector2Array,index:Dictionary,low:float=-INF,high:float=INF)->Array:
+	var bounds:=_bounds(poly)
 	for key in _cells(bounds):
-		for row: Array in index.get(key,[]):
-			if bounds.intersects(row[0],true) and not Geometry2D.intersect_polygons(poly,row[1]).is_empty():
-				return true
-	return false
+		for row:Array in index.get(key,[]):
+			if high<=row[4] or low>=row[5] or not bounds.intersects(row[0],true):
+				continue
+			if not Geometry2D.intersect_polygons(poly,row[1]).is_empty():
+				return row
+	return []
 
 
-static func _add(output: Dictionary, poly: PackedVector2Array) -> void:
+static func _add(output: Dictionary,poly:PackedVector2Array,label:="protected infrastructure",
+		source:="",low:float=-INF,high:float=INF) -> void:
 	if poly.size()<3:
 		return
 	var bounds := _bounds(poly)
-	var value := [bounds,poly]
+	var value := [bounds,poly,label,source,low,high]
 	for key in _cells(bounds):
 		if not output.index.has(key):
 			output.index[key] = []
@@ -273,3 +293,51 @@ static func _bounds(poly: PackedVector2Array) -> Rect2:
 
 static func _xz(v: Vector3) -> Vector2:
 	return Vector2(v.x,v.z)
+
+
+## Compile authored, fixed-position sites *before* procedural parcels and
+## rendering. Never "snap" a civic landmark across a road or silently mutate
+## its authoring definition. Rejected sites remain in the source and DEV map.
+static func compile_fixed_sites(sites:Array,roads:Dictionary,sample:Callable,junctions:Dictionary,
+		ground:Callable,wet:Callable=Callable())->Dictionary:
+	var accepted:=[]
+	var findings:=[]
+	var registry:={"index":{},"pieces":0}
+	for site:Array in sites:
+		var center:Vector2=site[0]
+		var size:Vector3=site[1]
+		var label:String=str(site[2])
+		var poly:=Buildings.corners(center,Vector2(size.x,size.z),0.0)
+		var bottom:float=ground.call(center)
+		var top:=bottom+size.y
+		var area:=_bounds(poly)
+		# Include neighboring source tiles whose wide geometry reaches this
+		# plot. Only a limited number of nearby rows need full cooked sections.
+		var grid:=_envelope(roads,sample,junctions,area.grow(64.0),false)
+		var veto:=site_conflict(poly,bottom,top,grid.index,registry.index,wet)
+		if not veto.is_empty():
+			var conflict:String=veto.label
+			var source:String=veto.source
+			var message:="Hand-placed %s intersects %s%s; not mounted or reserved. Correct its authored site."%[
+				label,conflict," ("+source+")" if not source.is_empty() else ""]
+			findings.append(Audit._issue("landmark_conflict","warning",center,label,source,1.0,0.0,"",message,100.0,
+				{"id":"shared-city-parcel-grid","basis":"Game civic right-of-way / plot occupancy, not legal zoning."}))
+			continue
+		accepted.append(site)
+		_add(registry,poly,label,"landmark",bottom,top)
+	return {"accepted":accepted,"issues":findings,"occupied":registry.index}
+
+
+static func site_conflict(poly:PackedVector2Array,low:float,high:float,road_grid:Dictionary,
+		occupied:Dictionary,wet:Callable)->Dictionary:
+	var hit:=first_conflict(poly,road_grid,low,high)
+	if hit.is_empty():
+		hit=first_conflict(poly,occupied,low,high)
+	if not hit.is_empty():
+		return {"label":hit[2],"source":hit[3]}
+	var area:=_bounds(poly)
+	if RAMP_CONTROL.intersects(area) or RAMP_CROSSING_CONTROL.intersects(area):
+		return {"label":"reserved ramp crossing","source":""}
+	if RIVER_RESERVE.intersects(area) or (wet.is_valid() and wet.call(poly)):
+		return {"label":"water / river reserve","source":""}
+	return {}

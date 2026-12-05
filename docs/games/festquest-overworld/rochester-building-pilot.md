@@ -169,3 +169,23 @@ affected lanes. This fixture tests building clearance, not road grade or a
 whole-city claim of zero overlap. To recapture the matched views on Linux,
 set `FQ_ROAD_AUDIT_LANDMARKS=1` and run
 `tools/capture_rochester_road_audit.sh --aerial`.
+
+
+### Authored sites and the editor share the parcel guard
+
+Rochester validates authored skyline and static Build Mode objects against
+the same cooked road, sidewalk and junction footprints used for corridor
+parcels. It tests the full footprint, including editor rotation and scale,
+and considers height: a genuinely separate deep tunnel does not block an
+above-ground site. Reserved crossings, water and accepted named landmark
+footprints are also off limits. This is a **game occupancy rule**, not
+municipal zoning certification.
+
+At load an invalid fixed landmark remains in source, is not mounted or
+reserved, and gets a named DEV map finding with the conflicting street or
+reservation. A valid fixed site keeps its authored coordinates. In the
+editor an invalid placement is refused before history is recorded; an
+invalid prior edit blocks Save to Core with a reason, without rewriting
+the existing save. Other maps without this guard and mobile actors keep
+their normal placement behavior. The live S-31 regression also exercises
+these paths and verifies that a clear plot remains buildable.

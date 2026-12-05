@@ -57,6 +57,10 @@ var posted_limits := PostedLimits.new()
 var speed_policy := SpeedPolicy.new()
 var building_coverage := BuildingCoverage.new()
 var cartography_cache: Dictionary
+var landmark_sites: Dictionary
+var _site_cuts: Dictionary = {}
+var _site_junctions: Dictionary = {}
+var _editor_parcel_grids: Dictionary = {}
 var corridor_lots: Dictionary
 var bicycle: RefCounted
 var signal_layouts: Variant = null
@@ -155,10 +159,26 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 		_extend_authored_clearance()
 	bicycle=result.bicycle
 	signal_layouts=result.signal_layouts
+	# Fixed skyline authoring must pass the same civic/parcel envelopes as
+	# procedural lots before navigation, massing or collisions see it.
+	_site_cuts.clear()
+	_editor_parcel_grids.clear()
+	_site_junctions=junctions.by_tile.duplicate()
+	if not west_main_patch.is_empty():
+		var west:=JunctionPatch.TILE
+		var key:="%d,%d"%[west.x,west.y]
+		var west_rows:Array=roads.get(key,[])
+		for idx:int in west_main_patch.get("cuts",{}):
+			if idx>=0 and idx<west_rows.size():
+				_site_cuts[west_rows[idx]]=west_main_patch.cuts[idx]
+		var patches:Array=_site_junctions.get(key,[]).duplicate()
+		patches.append(west_main_patch)
+		_site_junctions[key]=patches
+	landmark_sites=Parcels.compile_fixed_sites(landmarks,roads,_site_sections,_site_junctions,grade.sample,_site_wet)
 	var manifest: Dictionary = vertical_alignment.pilot_manifest()
 	if not manifest.is_empty():
 		corridor_lots = Parcels.compile(manifest,base_sha256,roads,_sample_sections,
-			junctions.by_tile,landmarks,grade.sample)
+			junctions.by_tile,landmark_sites.accepted,grade.sample)
 	_trace_step("parcels")
 	if _trace_started_us!=0:
 		_trace_steps.merge(result.timing)
@@ -233,7 +253,40 @@ func audit_road_geometry() -> Dictionary:
 	var sections := func(row: Array) -> Array:
 		return _sample_sections(row,authored_cuts.get(row,{}),false)
 	var separate:=grade.independent_sampler()
-	return DotAudit.scan(roads,sections,topology,separate.triangle_height,separate.begin_patch)
+	return DotAudit.scan(roads,sections,topology,separate.triangle_height,separate.begin_patch,landmark_sites.get("issues",[]))
+
+
+func _site_sections(row:Array)->Array:
+	return _sample_sections(row,_site_cuts.get(row,{}),false)
+
+
+func _site_wet(poly:PackedVector2Array)->bool:
+	if genesee.overlaps(poly):
+		return true
+	for p in poly:
+		if waterfront.open_lake(p):
+			return true
+	return false
+
+
+## On-demand editor check. Rebuilding these lazily avoids baking a second
+## whole-city parcel index at startup. A big prop can span several tiles.
+func authored_placement_blocker(poly:PackedVector2Array,low:float,high:float)->String:
+	var bounds:=Parcels._bounds(poly)
+	var start:=Vector2i((bounds.position/TILE).floor())
+	var finish:=Vector2i((bounds.end/TILE).floor())
+	for x in range(start.x,finish.x+1):
+		for z in range(start.y,finish.y+1):
+			var tile:=Vector2i(x,z)
+			if not _editor_parcel_grids.has(tile):
+				if _editor_parcel_grids.size()>=12:
+					_editor_parcel_grids.erase(_editor_parcel_grids.keys()[0])
+				_editor_parcel_grids[tile]=Parcels._envelope(roads,_site_sections,_site_junctions,
+					Rect2(Vector2(tile)*TILE,Vector2.ONE*TILE).grow(64.0),false).index
+			var veto:=Parcels.site_conflict(poly,low,high,_editor_parcel_grids[tile],landmark_sites.occupied,_site_wet)
+			if not veto.is_empty():
+				return str(veto.label)
+	return ""
 
 
 func _sample_sections(row: Array, cut: Dictionary={}, with_shading: bool=true) -> Array:

@@ -1693,7 +1693,18 @@ func _try_place() -> void:
 		_ensure_build_collision(inst)
 	else:
 		_anchor_to_ground(inst, _snap_xz(hit.position))
+	_commit_static_placement(inst,_selected_index)
+
+
+func _commit_static_placement(inst:Node3D,index:int)->bool:
+	var conflict:=_map_placement_blocker(inst,index)
+	if not conflict.is_empty():
+		_flash_message("%s cannot be placed here: %s" % [ASSETS[index].name,conflict])
+		_spawn_root.remove_child(inst)
+		inst.queue_free()
+		return false
 	_push_undo({"kind": &"place", "node": inst})
+	return true
 
 
 ## Instantiates the catalogue asset at `index`, scaled to its base size times
@@ -2984,8 +2995,38 @@ func _is_editor() -> bool:
 ## Persists the current placements. From the editor this authors the committable
 ## res://…/build_layout.tres; in an exported build (where res:// is read-only) it
 ## falls back to a user:// JSON snapshot of the player's own layout.
+func _map_placement_blocker(node:Node3D,index:int)->String:
+	if index<0 or _is_npc(index) or _is_creature(index) or _is_functional(index):
+		return "" # not a permanent obstacle site
+	var ctx:=MapContext.instance
+	if ctx==null or ctx.active_map==null or not ctx.active_map.has_method("static_placement_blocker"):
+		return ""
+	var bounds:=_local_visual_aabb(node)
+	if bounds.size==Vector3.ZERO:
+		return ""
+	return str(ctx.active_map.call("static_placement_blocker",bounds,node.global_transform))
+
+
+func _blocked_static_save()->String:
+	if MapContext.instance and MapContext.instance.active_map and MapContext.instance.active_map.has_method("static_placement_blocker"):
+		for child:Node in _spawn_root.get_children():
+			if child==_ghost or not child is Node3D or not child.has_meta(ASSET_ID_META):
+				continue
+			var id:=str(child.get_meta(ASSET_ID_META))
+			var reason:=_map_placement_blocker(child,_asset_index_by_id(id))
+			if not reason.is_empty():
+				return "Cannot save %s: %s. Previous layout unchanged."%[id,reason]
+	return ""
+
+
 func _save_to_core() -> bool:
 	if _spawn_root == null:
+		return false
+	# If a later road edit cuts through a pre-existing placement, reject
+	# this save without rewriting the previous layout or its assets.
+	var reason:=_blocked_static_save()
+	if not reason.is_empty():
+		_flash_message(reason)
 		return false
 	var placements: Array = _collect_placements()
 	if _is_editor():

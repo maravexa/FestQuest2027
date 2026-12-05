@@ -152,6 +152,7 @@ var _ground_cover_texture: ImageTexture
 var _ground_cover_dirty := false
 var _road_material: ShaderMaterial
 var _edge_material: StandardMaterial3D
+var _valid_landmarks: Array = []
 var _building_pilot := BuildingPilot.new()
 var _building_coverage := BuildingCoverage.new()
 var _pilot_river := PilotRiver.new()
@@ -258,6 +259,9 @@ func _initialize_map() -> void:
 	_posted_limits = _boot_data.posted_limits
 	_speed_policy = _boot_data.speed_policy
 	_building_coverage = _boot_data.building_coverage
+	_valid_landmarks = _boot_data.landmark_sites.accepted
+	for issue:Dictionary in _boot_data.landmark_sites.issues:
+		push_warning(str(issue.detail))
 	if _pace_initial_load:
 		var renderer:=RenderingServer.get_current_rendering_method()
 		# First tile draw compiles many unrelated material variants together
@@ -294,7 +298,7 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "building_sites"
-	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
+	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), _valid_landmarks, _grade.sample)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "site_templates"
@@ -357,7 +361,7 @@ func _initialize_map() -> void:
 		var now:=Time.get_ticks_usec()
 		print("FQ_LOADING navigation_present_wait_ms=",float(now-nav_step)*0.001)
 		nav_step=now
-	var nav_landmarks:=LANDMARKS.duplicate()
+	var nav_landmarks:=_valid_landmarks.duplicate()
 	nav_landmarks.append([KrocLayout.entrance(),Vector3.ZERO,"KROC Observatory"])
 	if _genesee.ready:
 		nav_landmarks.append([Vector2(-816,-4030),Vector3.ZERO,"Genesee River"])
@@ -409,6 +413,27 @@ func road_graph_authoring_source() -> Dictionary:
 		"label": "West Main × Fitzhugh",
 		"profile_id": "matching_legacy"
 	}
+
+
+## Optional Build Mode capability. Other maps retain their own rules. Road,
+## sidewalk, junction and landmark checks use the same parcel index as
+## fixed skyline authoring, on the *rendered* transformed prop footprint.
+func static_placement_blocker(bounds:AABB,pose:Transform3D)->String:
+	if _boot_data==null or _boot_data.landmark_sites.is_empty():
+		return "Rochester parcel grid is still loading"
+	var corners:=PackedVector2Array()
+	var low:=INF
+	var high:=-INF
+	for i in range(8):
+		var p:Vector3=pose*bounds.get_endpoint(i)
+		corners.append(Vector2(p.x,p.z))
+		low=minf(low,p.y)
+		high=maxf(high,p.y)
+	var poly:=Geometry2D.convex_hull(corners)
+	if poly.size()<4:
+		return "" # no solid footprint, e.g. a marker
+	poly.resize(poly.size()-1)
+	return _boot_data.authored_placement_blocker(poly,low,high)
 
 
 func is_content_ready() -> bool:
@@ -731,7 +756,7 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 	# Keep the visual reservations authoritative as well as the physics
 	# floor/shape queries, including landmark shells without colliders.
-	for row: Array in LANDMARKS:
+	for row: Array in _valid_landmarks:
 		var extent := Vector2(row[1].x,row[1].z)*0.5+Vector2.ONE*radius
 		if Rect2(row[0]-extent,extent*2.0).has_point(point):
 			return false
@@ -1084,7 +1109,7 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		return -INF if (_airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
+		return -INF if (_airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),_valid_landmarks)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
 	var t_before_attach := Time.get_ticks_usec() if sample_perf else 0
@@ -1553,7 +1578,7 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 
 func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
 	return _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
-		or BuildingPilot.reserved_for_landmark(center,extent,LANDMARKS) \
+		or BuildingPilot.reserved_for_landmark(center,extent,_valid_landmarks) \
 		or _high_falls.reserves(center,extent)
 
 
@@ -1643,7 +1668,7 @@ func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 
 
 func _make_landmarks() -> void:
-	for row: Array in LANDMARKS:
+	for row: Array in _valid_landmarks:
 		if row[2] == TimesSquare.TITLE:
 			var center := TimesSquare.CENTER
 			add_child(TimesSquare.build(elevation_at(center.x, center.y)))

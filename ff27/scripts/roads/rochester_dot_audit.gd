@@ -16,9 +16,10 @@ const JUNCTION_PROFILE := {"id":"nysdot-hdm-5-9-3-3-screen","min_crossing_angle_
 const OTHER := {"ramp":9.0,"arterial":8.0,"collector":10.0,"local":12.0,"service":12.0,"unpaved":12.0}
 
 
-static func scan(roads: Dictionary, sections: Callable, topology: RefCounted, ground_at: Callable=Callable(), new_tile: Callable=Callable()) -> Dictionary:
+static func scan(roads: Dictionary, sections: Callable, topology: RefCounted, ground_at: Callable=Callable(), new_tile: Callable=Callable(),
+		additional_issues:Array=[]) -> Dictionary:
 	var started := Time.get_ticks_msec()
-	var findings: Array = []
+	var findings: Array = additional_issues.duplicate()
 	var ports: Dictionary = {}
 	var seen_junctions := {}
 	var counts: Dictionary = {}

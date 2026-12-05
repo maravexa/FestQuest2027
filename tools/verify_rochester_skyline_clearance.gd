@@ -3,6 +3,8 @@
 ## and junction faces, and probe both directions at the former obstruction.
 extends "res://tools/verify_festquest_rochester.gd"
 
+const Parcels := preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
+const Audit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
 const Buildings := preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const Sections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Times := preload("res://ff27/scripts/rochester/rochester_times_square.gd")
@@ -39,12 +41,49 @@ func _exercise() -> void:
 		await tree.process_frame
 	await tree.physics_frame
 	await tree.physics_frame
+	_check("all six hand-placed sites pass production civic grid: "+str(map._boot_data.landmark_sites.issues),
+		map._valid_landmarks.size()==6 and map._boot_data.landmark_sites.issues.is_empty())
+	var poisoned:Array=map.LANDMARKS.duplicate()
+	poisoned.append([SITE,Vector3(25,122,38),"Fixture — mispositioned tower"])
+	poisoned.append([map.LANDMARKS[1][0],Vector3(8,6,8),"Fixture — duplicate footprint"])
+	var gate:=Parcels.compile_fixed_sites(poisoned,map._roads,map._sample_production_sections,
+		map._network_junctions.by_tile,map._grade.sample,map._genesee.overlaps)
+	var near:=Audit.nearby(Audit.index(gate.issues),SITE,2.0,5)
+	_check("bad authoring stays unmounted, visible by name + source street in DEV index; valid sites retain exact transforms",
+		gate.accepted==map._valid_landmarks and gate.issues.size()==2 and near.size()==1 and near[0].road=="Fixture — mispositioned tower"
+		and "S-31" in near[0].detail and near[0].code=="landmark_conflict" and "Legacy Tower" in gate.issues[1].detail)
+	var volume:={"index":{},"pieces":0}
+	var square:=Buildings.corners(Vector2.ZERO,Vector2(10,10),0.0)
+	Parcels._add(volume,square,"deep tunnel","fixture",100.0,105.0)
+	_check("a separate underground route does not veto above-ground building and the same road does veto at grade",
+		Parcels.first_conflict(square,volume.index,110,120).is_empty() and not Parcels.first_conflict(square,volume.index,103,125).is_empty())
+	var editor:Node=tree.current_scene.get_node("BuildModeController")
+	var id:int=editor._asset_index_by_id(&"bld_wall_stone")
+	var wall:Node3D=editor._instantiate_asset(id,1.0)
+	editor._spawn_root.add_child(wall)
+	wall.set_meta(editor.ASSET_ID_META,&"bld_wall_stone")
+	wall.global_position=Vector3(SITE.x,map._deck_height(SITE,0.0,"S-31"),SITE.y)
+	var warning:String=editor._blocked_static_save()
+	_check("old invalid saved placement blocks next Save to Core before serialization, leaves source alone", "S-31" in warning and "bld_wall_stone" in warning)
+	_check("click placement cannot put a static building piece in either S-31 lane",
+		not editor._commit_static_placement(wall,id) and wall.get_parent()==null)
+	var free_spot:=Vector2(570,-175)
+	var saved:Node3D=editor._instantiate_asset(id,1.0)
+	editor._spawn_root.add_child(saved)
+	saved.rotation.y=.53
+	saved.global_position=Vector3(free_spot.x,map.elevation_at(free_spot.x,free_spot.y),free_spot.y)
+	var allowed:String=editor._map_placement_blocker(saved,id)
+	_check("a safe static prop on the opposite side of NY-31 is still editable: "+allowed,allowed.is_empty())
+	saved.free()
 	var total:=0
 	for row:Array in map.LANDMARKS:
 		var label:String=row[2]
 		var center:Vector2=row[0]
 		var size:Vector3=row[1]
-		var obj:=map.get_node("TimesSquareLandmark" if label==Times.TITLE else label) as Node3D
+		var obj:=map.get_node_or_null("TimesSquareLandmark" if label==Times.TITLE else label) as Node3D
+		if not obj:
+			_check(label+" survived production parcel gate",false)
+			continue
 		var physical:=obj.get_node_or_null("LandmarkCollision") as StaticBody3D
 		_check(label+" retains a solid named skyline building",physical!=null)
 		if not physical:
