@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Rails=preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
+const WEATHERED_CONCRETE := preload("res://ff27/assets/rochester_surfaces/median_weathered_concrete.webp")
 
 const CONCRETE:=Color(0.50,0.49,0.45)
 const ABUTMENT:=Color(0.49,0.46,0.42)
@@ -17,6 +18,12 @@ static func material()->StandardMaterial3D:
 	m.vertex_color_use_as_albedo=true
 	m.vertex_color_is_srgb=true
 	m.roughness=.91
+	# Reuse the existing street concrete scan. World-space coordinates keep
+	# the same texture phase across streamed sections and cap/shaft pieces.
+	m.albedo_texture=WEATHERED_CONCRETE
+	m.uv1_triplanar=true
+	m.uv1_world_triplanar=true
+	m.uv1_scale=Vector3.ONE*.42
 	return m
 
 
