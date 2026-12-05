@@ -187,6 +187,35 @@ func _verify_parkway_underpass(data:RefCounted)->void:
 			has_gorge_road=has_gorge_road or str(row[9])=="800004270"
 	_check(has_spencer and has_cliff and not has_gorge_road,
 		"Spencer / Cliff stays connected but no made-up asphalt descends into the gorge")
+	var hoffman_frames:=0
+	var hoffman_peak:=0.0
+	for row:Array in data.roads.get("15,-31",[]):
+		if str(row[9])!="437612667":
+			continue
+		var sections:Array=data._sample_sections(row,{},false)
+		for i:int in range(1,sections.size()):
+			var a:Vector3=sections[i-1].mid
+			var b:Vector3=sections[i].mid
+			var run:=Vector2(a.x-b.x,a.z-b.z).length()
+			if run>=1.0:
+				hoffman_frames+=1
+				hoffman_peak=maxf(hoffman_peak,100.0*absf(a.y-b.y)/run)
+	print("FQ_HOFFMAN checked_intervals=",hoffman_frames," max_grade_pct=",hoffman_peak)
+	_check(hoffman_frames>=2 and hoffman_peak<3.0
+		and water.imported_deck_level(Vector2(3850,-7788),1.0,"Hoffman Road")==0.0,
+		"Hoffman retains its paved connection and follows its real hillside without an invented bridge tier")
+	var west_ave_capped:=false
+	var clarkson_access:=false
+	var clarkson_through_foliage:=false
+	for key:String in ["-4,-11","-5,-11","-5,-10"]:
+		for row:Array in data.roads.get(key,[]):
+			if str(row[9])=="437624850":
+				west_ave_capped=west_ave_capped or (absf(float(row[2])+1002.70)<.02 and is_equal_approx(row[6],3.0))
+			if str(row[9])=="437625354":
+				clarkson_access=clarkson_access or absf(float(row[3])+2604.08)<.02
+				clarkson_through_foliage=clarkson_through_foliage or float(row[1])>-2559.9
+	_check(west_ave_capped and clarkson_access and not clarkson_through_foliage,
+		"West Avenue A and Clarkson preserve verified access without past-pavement hillsides")
 
 
 func _f(x:float,y:float,z:float,bank_y:float=0.0) -> Dictionary:

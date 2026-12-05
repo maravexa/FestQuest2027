@@ -26,6 +26,12 @@ const GROUND_PASSAGES := {
 	"C-132":{"bounds":Rect2(-2404.0,-11346.1,4.0,12.0),"rows":{
 		"437607911":Vector2(-2402.0,-11339.29),"437607917":Vector2(-2401.98,-11334.84),
 	}},
+	# This ordinary road follows the west hillside. The raised topology
+	# tag adds four metres in 9.32 m despite neither crossing nor deck,
+	# then fades for the rest of the same legacy import edge.
+	"Hoffman Road":{"bounds":Rect2(3723.0,-7979.0,135.0,196.0),"rows":{
+		"437612667":Vector2(3857.44,-7787.5),"437612647":Vector2(3848.14,-7788.15),
+	}},
 }
 var _ground_passages := {}
 # City pavement polygon 3342 ends at the Spencer / Cliff turnaround.
@@ -93,8 +99,8 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 				var hits:Dictionary=matched_ground_passages.get_or_add(row[7],{})
 				hits[str(row[9])]=true
 		var incoming:Array=data.roads[key]
-		if key in ["-4,-7","-3,-7"]:
-			incoming=incoming.filter(_is_drivable_waterfront_row)
+		if key in ["-4,-7","-3,-7","-4,-11","-5,-10"]:
+			incoming=_verified_waterfront_rows(incoming)
 		if not roads.has(key):
 			roads[key] = incoming
 		else:
@@ -111,11 +117,32 @@ func merge(base_hash: String, roads: Dictionary) -> bool:
 	return true
 
 
-static func _is_drivable_waterfront_row(row:Array)->bool:
-	if row.size()<10 or row[7]!="Spencer Street" or str(row[9])!="800004270":
-		return true
-	return not (SPENCER_GORGE_CONTINUATION.has_point(Vector2(row[0],row[1]))
-		and SPENCER_GORGE_CONTINUATION.has_point(Vector2(row[2],row[3])))
+static func _verified_waterfront_rows(rows:Array)->Array:
+	var accepted:Array=[]
+	for row:Array in rows:
+		if row.size()<10:
+			accepted.append(row)
+			continue
+		var a:=Vector2(row[0],row[1])
+		var b:=Vector2(row[2],row[3])
+		var id:=str(row[9])
+		if row[7]=="Spencer Street" and id=="800004270" 			and SPENCER_GORGE_CONTINUATION.has_point(a) and SPENCER_GORGE_CONTINUATION.has_point(b):
+			continue
+		# City pavement polygon 580 covers a ~6 m full-width cap here,
+		# stopping short of the mapped but not paved Brewer alignment.
+		if row[7]=="West Avenue A" and id=="437624850" 			and a.distance_squared_to(Vector2(-900.87,-2786.99))<.0004 			and b.distance_squared_to(Vector2(-1023.92,-2787.33))<.0004:
+			var trimmed:=row.duplicate()
+			trimmed[2]=-1002.70
+			trimmed[3]=-2787.27
+			trimmed[6]=3.0
+			accepted.append(trimmed)
+			continue
+		# Preserve the access stub nearer Ravine Avenue; do not extend
+		# asphalt through the final vegetated hillside (City ortho).
+		if row[7]=="Clarkson Street" and id=="437625354" 			and a.distance_squared_to(Vector2(-1227.44,-2536.23))<.0004 			and b.distance_squared_to(Vector2(-1235.41,-2560.0))<.0004:
+			continue
+		accepted.append(row)
+	return accepted
 
 
 ## Return only the vertical input; preserve the original GIS value for
@@ -130,6 +157,11 @@ func imported_deck_level(point:Vector2, level:float, route:String)->float:
 ## passage only. The original ground/terrain raster stays unchanged.
 func imported_road_surface(point:Vector2,route:String)->float:
 	var h:=elevation_at(point.x,point.y,true)
+	if route=="Hoffman Road" and _ground_passages.has(route) 		and Rect2(3798.0,-7808.0,97.0,40.0).has_point(point):
+		# Direct USGS 3DEP corridor samples remain ~85.2 m for ±24 m
+		# around the false hump. Blend to the actual western hillside.
+		var w:=smoothstep(3798.0,3828.0,point.x)*(1.0-smoothstep(3873.0,3895.0,point.x))
+		return lerpf(h,85.2,w)
 	if route!="P-947A" or not _ground_passages.has(route) or not Rect2(_ground_passages[route]).has_point(point):
 		return h
 	# Approximate local travel tangent from the packed lane pairs. Fade to
