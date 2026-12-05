@@ -6,31 +6,38 @@ const WALK_MPS := 1.30
 const WALK_RANGE := 105.0
 const CROSS_RANGE := 145.0
 const CAP := 18
-const PALETTES := [Color("#647495"),Color("#bd794c"),Color("#49786f"),Color("#a66e8e"),Color("#77726a")]
-const SKINS := [Color("#b58262"),Color("#6e4934"),Color("#d4aa91"),Color("#9b6149")]
+const CharacterView = preload("res://ff27/scripts/rochester/rochester_character_view.gd")
+const VIEW_BUILD_PERIOD := 0.12
 
 var _network: Node
 var _actors: Dictionary = {}
 var _tiles: Dictionary = {}
 var _seconds := 0.0
 var _scan_left := 0.0
-var _look: Dictionary = {}
-var _skin := SphereMesh.new()
-var _torso := CapsuleMesh.new()
-var _limb := BoxMesh.new()
+var _parking: Node3D
+var _templates: Dictionary = {}
+var _parked: Dictionary = {}
+var _view_build_left := 0.0
+var _views_created := 0
 
 
 func configure(network: Node) -> void:
 	_network = network
-	_skin.radius=0.104
-	_skin.height=0.23
-	_skin.radial_segments=8
-	_skin.rings=3
-	_torso.radius=0.186
-	_torso.height=0.62
-	_torso.radial_segments=8
-	_torso.rings=3
-	_limb.size=Vector3(0.11,0.47,0.13)
+	_parking = Node3D.new()
+	_parking.name = "CharacterViewPool"
+	_parking.visible = false
+	add_child(_parking)
+
+
+func render_stats() -> Dictionary:
+	var active := 0
+	for actor: Dictionary in _actors.values():
+		if is_instance_valid(actor.get("view")):
+			active += 1
+	var parked := 0
+	for views: Array in _parked.values():
+		parked += views.size()
+	return {"active":active,"parked":parked,"templates":_templates.size(),"created":_views_created}
 
 
 func register_walks(tile: Node3D, paths: Array) -> void:
@@ -47,9 +54,12 @@ func occupied(county_id: String, source_id: StringName) -> bool:
 func tick(dt: float, eye: Vector3) -> void:
 	_seconds+=dt
 	_scan_left-=dt
+	_view_build_left-=dt
 	if _scan_left<=0.0:
 		_scan_left=0.38
 		_scan(eye)
+	var closest_viewless: Dictionary = {}
+	var closest_range := INF
 	for key: String in _actors:
 		var a: Dictionary = _actors[key]
 		var p: Vector3
@@ -92,10 +102,18 @@ func tick(dt: float, eye: Vector3) -> void:
 		actor.position=p+Vector3.UP*0.02
 		if heading.length_squared()>0.0001:
 			actor.rotation.y=atan2(-heading.x,-heading.z)
-		var swing:=sin(_seconds*10.0+float(a.offset))*0.54 if walking else 0.0
-		var parts:Array=a.limbs
-		for i in 4:
-			parts[i].rotation.x=swing*(1.0 if i in [0,3] else -1.0)
+		var range_sq := actor.global_position.distance_squared_to(eye)
+		var view: Node3D = a.get("view")
+		if is_instance_valid(view):
+			view.update_gait(walking,dt,range_sq)
+		elif range_sq < closest_range:
+			closest_range = range_sq
+			closest_viewless = a
+	# Limit expensive cold visual construction independently of crossing occupancy.
+	# Never hold the player loading veil for a full crowd.
+	if _view_build_left <= 0.0 and not closest_viewless.is_empty():
+		_view_build_left = VIEW_BUILD_PERIOD
+		_mount_view(closest_viewless)
 
 
 func _scan(eye: Vector3) -> void:
@@ -137,6 +155,7 @@ func _scan(eye: Vector3) -> void:
 			_spawn(o)
 	for key:String in _actors.keys():
 		if not keep.has(key):
+			_park_view(_actors[key])
 			_actors[key].node.queue_free()
 			_actors.erase(key)
 
@@ -147,22 +166,8 @@ func _spawn(option: Dictionary) -> void:
 	var root:=Node3D.new()
 	root.name="AmbientPedestrian"
 	add_child(root)
-	var cloth:=_mat(PALETTES[n%PALETTES.size()])
-	var skin:=_mat(SKINS[floori(float(n)/11.0)%SKINS.size()])
-	var trousers:=_mat(Color("#394650").lightened(0.025*float(n%5)))
-	_part(root,_torso,cloth,Vector3(0,1.26,0))
-	_part(root,_skin,skin,Vector3(0,1.68,0))
-	var limbs: Array[Node3D]=[]
-	for side in [-1,1]:
-		for is_arm: bool in [false,true]:
-			var pivot:=Node3D.new()
-			root.add_child(pivot)
-			pivot.position=Vector3(float(side)*(0.232 if is_arm else 0.092),1.48 if is_arm else 0.94,0)
-			var mesh:=_part(pivot,_limb,cloth if is_arm else trousers,Vector3(0,-0.235 if is_arm else -0.47,0))
-			if not is_arm:
-				mesh.scale.y=1.90
-			limbs.append(pivot)
-	var a: Dictionary={"node":root,"path":option.path,"offset":float(n%110),"limbs":limbs}
+	var a: Dictionary={"node":root,"path":option.path,"offset":float(n%110),
+		"style":CharacterView.style_of(n),"view":null}
 	if option.has("site"):
 		a.site=option.site
 		a.reverse=n%2==1
@@ -178,20 +183,48 @@ func _spawn(option: Dictionary) -> void:
 	_actors[key]=a
 
 
-func _mat(color: Color) -> StandardMaterial3D:
-	if not _look.has(color):
-		var m:=StandardMaterial3D.new()
-		m.albedo_color=color
-		_look[color]=m
-	return _look[color]
+func _mount_view(actor: Dictionary) -> void:
+	var style: int = actor.style
+	var view: Node3D
+	var available: Array = _parked.get(style,[])
+	if not available.is_empty():
+		view = available.pop_back()
+	else:
+		var template: Node3D = _templates.get(style)
+		if not is_instance_valid(template):
+			template = CharacterView.new()
+			_parking.add_child(template)
+			if not template.build_from_creator(style):
+				template.queue_free()
+				return # A no-avatar build should not spawn proxy primitives.
+			_templates[style] = template
+		# At most CAP active/idle views, plus the four shared templates. Dispose a
+		# parked look only if style demand changes and the strict cap is reached.
+		if _views_created >= CAP:
+			for other_style: int in _parked:
+				var other: Array = _parked[other_style]
+				if not other.is_empty():
+					var excess: Node = other.pop_back()
+					excess.free()
+					_views_created -= 1
+					break
+		if _views_created >= CAP:
+			return
+		view = template.duplicate(Node.DUPLICATE_SCRIPTS) as Node3D
+		_parking.add_child(view)
+		view.bind_copy()
+		_views_created += 1
+	view.reparent(actor.node,false)
+	view.restart_pose(roundi(float(actor.offset)))
+	actor.view = view
 
 
-func _part(root: Node3D, geometry: Mesh, material: Material, at: Vector3) -> MeshInstance3D:
-	var part:=MeshInstance3D.new()
-	part.mesh=geometry
-	part.material_override=material
-	part.position=at
-	part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(part)
-	return part
-
+func _park_view(actor: Dictionary) -> void:
+	var view: Node3D = actor.get("view")
+	if not is_instance_valid(view):
+		return
+	view.reparent(_parking,false)
+	var style: int = actor.style
+	if not _parked.has(style):
+		_parked[style]=[]
+	_parked[style].append(view)

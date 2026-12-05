@@ -5,7 +5,15 @@ Rochester traffic takes legal directed arcs from the same grade-aware graph as G
 ## Simulation and Draw Budget
 
 - Vehicles have a stable ID, position, lane, color and a procedural driver's skin and clothing seed. Motion is capped at 68 kinematic actors with eight updates per second. At typical streaming speeds an actor continues into the near ring instead of being replaced by a different car. A long teleport deliberately reseeds; no vehicles are simulated permanently across the whole map or carried between saves.
-- Seven pooled mesh batches show bodies, glazing, wheels, driver silhouettes and visible head/tail faces. Each actor stays one record through detail changes. Light faces are unshaded; these cars do not allocate dynamic lamps per vehicle. A collision pool of at most 18 near contacts keeps background actors useful as obstacles without a fleet of simulated rigid bodies.
+- Eight pooled mesh batches draw two real-car detail tiers from the same CC0
+  Spectral GT RS used by the player: paint/bodywork, trim/wheels, clear glass,
+  and head/tail lamps. The near tier retains the closed doors, real window
+  frames and tire silhouette, draws bounded near shadows, and adds one shared
+  seated MakeHuman driver batch. Both tiers are baked offline; the distant tier
+  still has the actual car shape. The renderer never replaces an approaching
+  car with a different simulated ID. It switches tiers with distance hysteresis.
+  Lamp faces brighten on braking without allocating dynamic lights per car.
+  A collision pool of at most 18 contacts is separate from both visual tiers.
 - Segment changes blend adjacent lane samples. Grade-separated roads keep separate route connections and signal checks reject wrong headings or decks. Existing collision/detail readiness controls drawing; it never rerolls a vehicle's itinerary. The first ambient population is built only after the world can be entered.
 - Player autopilot and NPCs are consumers of the same braking envelope. Validated signal plans and paint stop bars constrain speed even if the signal's meshes are beyond the visual cap. Yield decisions account for opposing vehicles and active pedestrian crossings. Signal phases are game plans, not measured live hardware timings.
 
@@ -28,18 +36,21 @@ metres from the pin.
 
 `tools/verify_rochester_road_traffic.tscn` exercises route IDs, one-way lanes, grade-aware ports, red/yellow and crossing policy, lead pacing, population bounds, tile-readiness gating and identity continuity. `tools/verify_rochester_live_traffic.tscn` opens the stock menus and checks spawned traffic, deck collisions and validated signal plans in downtown Rochester. Run both with a disposable Godot user-data directory; the live fixture also requires `FQ_CONTRACT_USER_ROOT` to name its parent.
 
-This is an initial ambient traffic tier. There are no opportunistic lane changes, network-wide OD journeys, blocked-route re-planning, parking lifecycle, real-time agency counts, or final-quality animated heads/hands. Keep the visual and collision budgets when adding any higher-detail traffic models; don't instance the full player avatar and vehicle scenes at every spawn. Keep road graph legality authoritative when refining junction conflict behavior and mapped stop control.
+The current traffic lineup uses a single credible car model with color
+variation. There are no opportunistic lane changes, network-wide OD journeys,
+blocked-route replanning, parking lifecycle, or real-time agency counts. Keep the visual and collision budgets when adding any higher-detail traffic models; don't instance the full player avatar and vehicle scenes at every spawn. Keep road graph legality authoritative when refining junction conflict behavior and mapped stop control.
 
-On Xena, the initial integrated headless run submitted 19 vehicles from 28
-simulated IDs. All 28 retained identity and advanced during the 4.1-second
-sample; all 20 visible lane probe positions hit actual road colliders. Initial
-traffic setup and draw submission took 8.58 ms of CPU in that one run. That is
-not GPU timing, a sustained frame rate, or a profiling claim for rated-speed
-cross-city driving. A separate native Compatibility run on Xena's RX 6700 XT
-submitted 17 from 30 actors at the first observation, kept and moved all 30,
-and hit actual road colliders at all 19 sampled visible lanes. Initial traffic
-CPU setup and submission in that run took 12.47 ms. The runtime shape pool
-deliberately delays recycling a
-retired contact and doesn't add a new collider within eight metres of the
-player. Geometry-only fixtures can disable contact bodies without changing
-normal campaign defaults.
+On native Compatibility (RX 6700 XT), the real-car pack installed its shared
+batches in 1.03 ms of CPU after the city was playable. All 30 observed cars
+retained their IDs and moved in the 4.1-second trial; all 19 sampled visible
+lanes hit actual road colliders. The matched close reference showed the retained
+vehicle shell, real wheels and glazing with the fitted seated MakeHuman driver
+under the roof. The street view submitted 62,129 triangles for two near cars,
+17 distant cars and two drivers. Present intervals for this frozen street
+camera were 16.75 ms median / 17.73 ms p95 with traffic in the warmed pass,
+compared to 16.63 / 17.95 ms with the traffic visuals hidden. The first on
+sample had a 31.43 ms p95; this short capture does not establish a GPU frame
+cost or sustained high-speed frame rate. The runtime shape pool deliberately
+delays recycling a retired contact and does not add a new collider within eight
+metres of the player. Geometry-only fixtures can disable contacts without
+changing normal-campaign defaults.

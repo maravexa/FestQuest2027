@@ -83,7 +83,7 @@ static func build_player(model_root: Node3D) -> HumanoidAnimator:
 ## yaw_deg), else falls back to the procedural humanoid. Used by build_player and by the Character
 ## Creator's preview (which shows a highlighted character that isn't the saved selection yet). Returns
 ## the GLB body's HumanoidAnimator (already idling), or null for the procedural placeholder.
-static func build_entry(model_root: Node3D, entry: Dictionary) -> HumanoidAnimator:
+static func build_entry(model_root: Node3D, entry: Dictionary, prepare_rig: bool = true) -> HumanoidAnimator:
 	if model_root == null:
 		return null
 	var glb: String = str(entry.get("glb", ""))
@@ -92,7 +92,7 @@ static func build_entry(model_root: Node3D, entry: Dictionary) -> HumanoidAnimat
 				float(entry.get("scale", 1.0)),
 				float(entry.get("y_offset", 0.0)),
 				float(entry.get("yaw_deg", 0.0))):
-			return _setup_rig(model_root)
+			return _setup_rig(model_root) if prepare_rig else null
 	# No model (none chosen / not dropped in yet / failed to load): procedural placeholder body.
 	build_humanoid(model_root)
 	return null

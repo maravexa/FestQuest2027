@@ -29,9 +29,15 @@ func _exercise()->void:
 		tree.quit(1)
 		return
 	var first:Dictionary=traffic.debug_snapshot()
+	var visual_end:=Time.get_ticks_msec()+6000
+	while first.batches==0 and Time.get_ticks_msec()<visual_end:
+		await tree.process_frame
+		first=traffic.debug_snapshot()
 	print("Live traffic first: ",first)
 	_check("ambient actors rendered after first tile publish",int(first.visible)>5 and int(first.visible)<=68)
-	_check("ambient traffic uses fixed draw batches",int(first.batches)==7)
+	_check("ambient traffic uses eight real-car batches plus at most one driver batch",
+		int(first.batches) in [8,9] and int(first.near)<=16)
+	_check("distant traffic uses actual decimated car geometry by default",int(first.far)>0)
 	var positions:Dictionary={}
 	for actor:Dictionary in traffic._actors:
 		positions[actor.id]=actor.pose
@@ -85,19 +91,70 @@ func _capture_live(map:Node3D,traffic:Node3D)->void:
 	var right:=Vector3(-turn.z,0,turn.x)
 	var camera:=Camera3D.new()
 	map.add_child(camera)
-	camera.global_position=at+turn*8.6+right*4.6+Vector3.UP*3.2
+	camera.global_position=at+turn*6.8-right*4.3+Vector3.UP*2.5
 	camera.look_at(at+turn*0.55+Vector3.UP*0.85,Vector3.UP)
 	camera.fov=67.0
 	camera.make_current()
+	if traffic._layout.size()==8:
+		traffic._mount_driver_batch()
 	traffic._render(1.0,camera.global_position)
+	var close_snapshot:Dictionary=traffic.debug_snapshot()
+	print("Native close/matched geometry: ",close_snapshot)
+	_check("native close camera sees actual near bodies",int(close_snapshot.near)>0)
+	if ResourceLoader.exists("res://ff27/data/rochester/rochester_driver.res"):
+		_check("actual seated MakeHuman drivers render in nearby cabins",int(close_snapshot.drivers)>0)
+		if int(close_snapshot.drivers)>0:
+			var head_y:float=traffic.DRIVER_SEAT.y + traffic._layout[8].mesh.get_aabb().end.y * traffic._driver_scale
+			_check("seated avatar head fits below actual car roof surface",head_y<1.31)
 	tree_paused(true)
 	for frame in 3:
 		await RenderingServer.frame_post_draw
+	var where:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
 	var shot:=get_viewport().get_texture().get_image()
-	var where:=OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/traffic-street.png"
-	if shot.save_png(where)==OK:
-		print("FQ_ROC traffic screenshot: ",where)
+	if shot.save_png(where+"/traffic-close.png")==OK:
+		print("FQ_ROC traffic screenshot: ",where+"/traffic-close.png")
+	camera.global_position=at+turn*34.0+right*10.5+Vector3.UP*6.0
+	camera.look_at(at-turn*43.0+Vector3.UP*1.2,Vector3.UP)
+	traffic._render(1.0,camera.global_position)
+	for frame in 3:
+		await RenderingServer.frame_post_draw
+	shot=get_viewport().get_texture().get_image()
+	if shot.save_png(where+"/traffic-street.png")==OK:
+		print("FQ_ROC traffic screenshot: ",where+"/traffic-street.png")
+	var on_a:=await _frame_sample()
+	traffic.hide()
+	var off:=await _frame_sample()
+	traffic.show()
+	var on_b:=await _frame_sample()
+	print("Native traffic static-camera present intervals ms, on/off/on: ",[on_a,off,on_b],
+		" final geometry: ",traffic.debug_snapshot())
+	var full_pack:=load("res://ff27/assets/vehicles/rochester_sedan/rochester_sedan.tscn") as PackedScene
+	var full:=full_pack.instantiate() as Node3D
+	map.add_child(full)
+	var full_basis:=Basis.looking_at(turn,Vector3.UP).scaled_local(Vector3(1.09,1.12,1.16))
+	full.global_transform=Transform3D(full_basis,at+Vector3.UP*0.237)
+	camera.global_position=at+turn*6.8-right*4.3+Vector3.UP*2.5
+	camera.look_at(at+turn*0.55+Vector3.UP*0.85,Vector3.UP)
+	traffic.hide()
+	for frame in 3:
+		await RenderingServer.frame_post_draw
+	shot=get_viewport().get_texture().get_image()
+	if shot.save_png(where+"/traffic-full-source.png")==OK:
+		print("FQ_ROC matched source reference: ",where+"/traffic-full-source.png")
 	tree_paused(false)
+
+
+func _frame_sample()->Dictionary:
+	var intervals:=PackedFloat32Array()
+	var preceding:=Time.get_ticks_usec()
+	for i in 37:
+		await RenderingServer.frame_post_draw
+		var stamp:=Time.get_ticks_usec()
+		if i>=8:
+			intervals.append(float(stamp-preceding)/1000.0)
+		preceding=stamp
+	intervals.sort()
+	return {"median":intervals[intervals.size()/2],"p95":intervals[floori(0.95*(intervals.size()-1))]}
 
 
 func tree_paused(value:bool)->void:

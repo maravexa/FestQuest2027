@@ -86,7 +86,25 @@ func _ready()->void:
 	var seed_eye:=Vector3(-100,4,60)
 	control.tick(0.0,seed_eye)
 	var start:=control.debug_snapshot()
-	_expect(start.actors.size()>=12 and start.actors.size()<=24 and start.batches==7,"bounded seeded population and draw batches: "+str(start))
+	_expect(start.actors.size()>=12 and start.actors.size()<=24 and start.batches==0,
+		"seeded population starts with async asset loading (no fallback boxes): "+str(start))
+	var deadline:=Time.get_ticks_msec()+6000
+	while Time.get_ticks_msec()<deadline and control.debug_snapshot().batches==0:
+		await get_tree().process_frame
+		control.tick(0.0,seed_eye)
+	start=control.debug_snapshot()
+	_expect(start.batches==8,"real shared car meshes mounted after lazy request: "+str(start))
+	var triangles: Array=start.triangles_by_mesh
+	if triangles.size()==8:
+		var near_tri:=int(triangles[0])+int(triangles[1])+int(triangles[2])+int(triangles[3])
+		var far_tri:=int(triangles[4])+int(triangles[5])+int(triangles[6])+int(triangles[7])
+		_expect(near_tri>=7000 and near_tri<=10500 and far_tri>=1300 and far_tri<=2100,"two genuine bounded exterior tiers")
+		var body:=control._layout[0].mesh.get_aabb()
+		var far:=control._layout[4].mesh.get_aabb()
+		_expect(absf(body.size.z-far.size.z)<0.15 and absf(body.size.z-4.10)<0.16,
+			"real baked near and far profiles retain the scaled length")
+		_expect(control._layout[1].mesh.get_aabb().position.y>-0.01 and control._layout[1].mesh.get_aabb().position.y<0.03,
+			"real tire contact matches simulation ground plane")
 	_expect(start.visible==0,"unloaded tile never draws a floating vehicle")
 	control._sync_contacts({701:{"transform":Transform3D(Basis.IDENTITY,Vector3(14,4,0)),"distance":14.0},
 		702:{"transform":Transform3D(Basis.IDENTITY,Vector3(5,4,0)),"distance":5.0}})

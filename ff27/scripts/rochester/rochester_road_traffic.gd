@@ -7,6 +7,15 @@ const Demand = preload("res://ff27/scripts/rochester/rochester_traffic_model.gd"
 const Signals = preload("res://ff27/scripts/roads/rochester_signal_network.gd")
 const MPH_TO_MPS := 0.44704
 const STEP_S := 0.12
+const VISUAL_PACK := "res://ff27/assets/vehicles/rochester_sedan/spectral_traffic_lods.scn"
+const DRIVER_VIEW := "res://ff27/scripts/rochester/rochester_character_view.gd"
+const GROUPS := ["NearPaint","NearTrim","NearGlazing","NearLamps",
+	"FarPaint","FarTrim","FarGlazing","FarLamps"]
+const NEAR_ENTER_M := 72.0
+const NEAR_EXIT_M := 91.0
+const NEAR_MAX := 16
+const DRIVER_SEAT := Vector3(-0.334,0.728,0.222)
+const DRIVER_MAX_ABOVE_SEAT := 0.55
 const MAX_ACTORS := 68
 const DETAIL_M := 100.0
 const DRAW_M := 520.0
@@ -18,8 +27,6 @@ const STOP_BUFFER_M := 3.0
 const BRAKING := 3.7
 const PALETTES := [Color("#b84130"),Color("#375d85"),Color("#aaaeb1"),Color("#282e35"),
 	Color("#b3a485"),Color("#50715f"),Color("#c5c8c5"),Color("#73537e")]
-const CLOTH := [Color("#766189"),Color("#35655e"),Color("#474f79"),Color("#855b44")]
-const SKIN := [Color("#dfaf88"),Color("#af7959"),Color("#864d36"),Color("#e4c2a3")]
 
 var crossing_occupied: Callable
 var _router: RefCounted
@@ -30,6 +37,14 @@ var _posted: RefCounted
 var _loaded: Callable
 var _clock: Callable
 var _layout: Array[MultiMesh] = []
+var _request_made:=false
+var _request_failed:=false
+var _driver_factory:Script
+var _driver_checked:=false
+var _driver_scale:=1.0
+var _near_ids:Dictionary={}
+var _triangles:Array[int]=[]
+var _visual_first_usec:=-1
 var _contact: Array[AnimatableBody3D] = []
 var _contact_ids:=PackedInt32Array()
 var _contacts_enabled:=true
@@ -64,9 +79,11 @@ func configure(router: RefCounted, signals: Node, limits: RefCounted, loaded: Ca
 func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 	if _router==null or not eye.is_finite() or not is_finite(delta) or delta<0.0:
 		return
-	var begin_usec:=Time.get_ticks_usec() if _layout.is_empty() else -1
+	var begin_usec:=Time.get_ticks_usec() if _first_tick_usec<0 else -1
 	if _layout.is_empty():
-		_build_batches()
+		_refresh_visuals()
+	elif _layout.size()==8 and not _near_ids.is_empty():
+		_mount_driver_batch()
 	var teleport:=not _previous_eye.is_finite() or eye.distance_to(_previous_eye)>RESEED_M
 	_previous_eye=eye
 	_interest=eye
@@ -75,6 +92,7 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 		_actors.clear()
 		_reservations.clear()
 		_positions.clear()
+		_near_ids.clear()
 		_spawn_budget=0.0
 		_seed(eye,45.0,DRAW_M-40.0,24)
 	_budget=minf(_budget+delta,STEP_S*3.0)
@@ -95,7 +113,8 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 			# The next tile ring is warm before an actor reaches the visible
 			# ring. Late-loaded tiles hide render only, never reset trip state.
 			_seed(eye,DRAW_M+15.0,KEEP_M-40.0,2)
-	_render(clampf(_budget/STEP_S,0.0,1.0),eye)
+	if not _layout.is_empty():
+		_render(clampf(_budget/STEP_S,0.0,1.0),eye)
 	if begin_usec>=0:
 		_first_tick_usec=Time.get_ticks_usec()-begin_usec
 
@@ -248,6 +267,7 @@ func _step(dt:float)->void:
 		var distance:=minf(target*dt,hold)
 		actor.prev=position
 		actor.prev_heading=heading
+		actor.paint_brake=clampf((speed-target)/maxf(0.01,dt)/BRAKING,0.0,1.0)
 		actor.speed=target if distance>=target*dt-0.0001 else minf(target,distance/dt)
 		actor.station=station+distance
 		actor.stall=float(actor.stall)+dt if float(actor.speed)<0.22 else 0.0
@@ -373,8 +393,9 @@ func _seed(eye:Vector3,min_m:float,max_m:float,count:int)->void:
 		var actor:Dictionary={"id":_serial,"arc":arc,"station":station,"lane":0,"prior":{},
 			"pace":pace,"cruise":speed,"speed":speed*0.58,"stall":0.0,"pose":pose,"prev":pose,
 			"heading":p,"prev_heading":p,"paint":_rng.randi_range(0,PALETTES.size()-1),
-			"driver_tone":_rng.randi_range(0,SKIN.size()-1),"driver_top":_rng.randi_range(0,CLOTH.size()-1),
-			"shape_variant":_rng.randi_range(0,2)}
+			"driver_profile":_rng.randi_range(0,3)}
+		_rng.randi_range(0,3)
+		_rng.randi_range(0,2)
 		_choose_next(actor,{})
 		_actors.append(actor)
 		added+=1
@@ -425,27 +446,67 @@ func _place(actor:Dictionary)->void:
 	actor.heading=direction.normalized()
 
 
-func _build_batches()->void:
-	# Total fixed draw submissions; no instantiated per-actor Model/Player
-	# scene, skeleton, NavAgent or camera. Procedural drivers are deliberate
-	# traffic LOD silhouettes with stable skin/clothing/seat identity.
-	_batch("Body",_shell(0.90,2.10,0.67,1.90,-0.29,0.30,0.10),MAX_ACTORS)
-	_batch("Glazing",_shell(0.81,1.16,0.70,0.76,-0.38,0.36,0.15),MAX_ACTORS)
-	_batch("Roof",_shell(0.72,0.78,0.67,0.73,-0.045,0.045,0.11),MAX_ACTORS)
-	var wheel:=CylinderMesh.new()
-	wheel.top_radius=0.335
-	wheel.bottom_radius=0.335
-	wheel.height=0.23
-	wheel.radial_segments=10
-	_batch("Wheels",wheel,MAX_ACTORS*4)
-	var head:=SphereMesh.new()
-	head.radius=0.125
-	head.height=0.25
-	head.radial_segments=8
-	head.rings=4
-	_batch("Heads",head,MAX_ACTORS)
-	_box_batch("DriverShirts",Vector3(0.35,0.27,0.24),MAX_ACTORS)
-	_box_batch("LampFaces",Vector3(0.29,0.095,0.035),MAX_ACTORS*4)
+func _refresh_visuals()->void:
+	if _request_failed:
+		return
+	if not _request_made:
+		_request_made=true
+		if ResourceLoader.load_threaded_request(VISUAL_PACK,"PackedScene")!=OK:
+			_request_failed=true
+			push_error("Rochester ambient traffic geometry could not be requested")
+		return
+	var status:=ResourceLoader.load_threaded_get_status(VISUAL_PACK)
+	if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	if status!=ResourceLoader.THREAD_LOAD_LOADED:
+		_request_failed=true
+		push_error("Rochester ambient traffic geometry is unavailable")
+		return
+	var begin_usec:=Time.get_ticks_usec()
+	var pack:=ResourceLoader.load_threaded_get(VISUAL_PACK) as PackedScene
+	if pack==null or not _mount_visual_pack(pack):
+		_request_failed=true
+		push_error("Rochester ambient traffic geometry has an incomplete LOD pack")
+		return
+	_visual_first_usec=Time.get_ticks_usec()-begin_usec
+
+
+func _mount_visual_pack(pack:PackedScene)->bool:
+	# Instantiated once outside the tree to unwrap immutable baked meshes.
+	# Nothing is duplicated, loaded, decimated, or attached per vehicle.
+	var template:=pack.instantiate()
+	var meshes:Array[Mesh]=[]
+	for label:String in GROUPS:
+		var part:=template.get_node_or_null(NodePath(label)) as MeshInstance3D
+		if part==null or part.mesh==null or part.mesh.get_surface_count()!=1:
+			template.free()
+			return false
+		meshes.append(part.mesh)
+	template.free()
+	for i in GROUPS.size():
+		_batch(GROUPS[i],meshes[i],NEAR_MAX if i<4 else MAX_ACTORS)
+	_build_contacts()
+	return true
+
+
+func _mount_driver_batch()->void:
+	# Keep character assets lazy until someone can actually see a driver.
+	if not _driver_checked:
+		_driver_checked=true
+		if ResourceLoader.exists(DRIVER_VIEW,"GDScript"):
+			_driver_factory=load(DRIVER_VIEW) as Script
+	if _driver_factory==null:
+		return
+	var mesh:Mesh=_driver_factory.call("driver_mesh")
+	if mesh!=null:
+		# The seated source can have a taller character preset than this
+		# coupe roof clearance; fit the complete silhouette, not its head alone.
+		var above_seat:=mesh.get_aabb().end.y
+		_driver_scale=minf(1.0,DRIVER_MAX_ABOVE_SEAT/maxf(0.01,above_seat))
+		_batch("NearDrivers",mesh,NEAR_MAX)
+
+
+func _build_contacts()->void:
 	var shape:=BoxShape3D.new()
 	shape.size=Vector3(1.72,1.1,4.13)
 	for i in 18:
@@ -463,63 +524,11 @@ func _build_batches()->void:
 		_contact_ids.append(-1)
 
 
-func _box_batch(label:String,dim:Vector3,count:int)->void:
-	var mesh:=BoxMesh.new()
-	mesh.size=dim
-	_batch(label,mesh,count)
-
-
-## Chamfered beltline and sloped windshield silhouettes. Seven shared
-## geometries total; no private asset/license dependency or per-car meshes.
-func _shell(w0:float,l0:float,w1:float,l1:float,lo:float,hi:float,cut:float)->ArrayMesh:
-	var start:=[Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]
-	var bottom:=PackedVector3Array()
-	var top:=PackedVector3Array()
-	for i in 4:
-		var corner:Vector2=start[i]
-		var prev:Vector2=start[posmod(i-1,4)]
-		var next:Vector2=start[(i+1)%4]
-		for direction:Vector2 in [(prev-corner).normalized(),(next-corner).normalized()]:
-			bottom.append(Vector3(corner.x*w0+direction.x*cut,lo,corner.y*l0+direction.y*cut))
-			top.append(Vector3(corner.x*w1+direction.x*cut,hi,corner.y*l1+direction.y*cut))
-	var st:=SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in bottom.size():
-		var j:=(i+1)%bottom.size()
-		st.add_vertex(bottom[i])
-		st.add_vertex(top[j])
-		st.add_vertex(top[i])
-		st.add_vertex(bottom[i])
-		st.add_vertex(bottom[j])
-		st.add_vertex(top[j])
-		st.add_vertex(Vector3(0,hi,0))
-		st.add_vertex(top[i])
-		st.add_vertex(top[j])
-		st.add_vertex(Vector3(0,lo,0))
-		st.add_vertex(bottom[j])
-		st.add_vertex(bottom[i])
-	st.generate_normals()
-	st.index()
-	return st.commit()
-
-
 func _batch(label:String,mesh:Mesh,count:int)->void:
-	var material:=StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo=true
-	material.roughness=0.73 if label!="Glazing" else 0.24
-	if label=="Glazing":
-		material.albedo_color=Color(1,1,1,0.36)
-		material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	# Always visible as distant head/tail faces without spawning point lights.
-	if label=="LampFaces":
-		material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	if mesh is PrimitiveMesh:
-		mesh.material=material
-	else:
-		mesh.surface_set_material(0,material)
 	var mm:=MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
 	mm.use_colors=true
+	mm.use_custom_data=label.ends_with("Lamps")
 	mm.mesh=mesh
 	mm.instance_count=count
 	mm.visible_instance_count=0
@@ -527,14 +536,24 @@ func _batch(label:String,mesh:Mesh,count:int)->void:
 	var instance:=MultiMeshInstance3D.new()
 	instance.name=label
 	instance.multimesh=mm
-	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if label=="NearPaint" or label=="NearTrim" \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	_layout.append(mm)
+	var total:=0
+	if mesh is ArrayMesh:
+		for index in mesh.get_surface_count():
+			total+=mesh.surface_get_array_index_len(index)/3
+	_triangles.append(total)
 
 
 func _render(t:float,eye:Vector3)->void:
-	var count:=[0,0,0,0,0,0,0]
+	var count:Array=[]
+	count.resize(_layout.size())
+	count.fill(0)
 	var contact_forms:Dictionary={}
+	var visible:Array[Dictionary]=[]
+	var near:Array[Dictionary]=[]
 	for actor:Dictionary in _actors:
 		var at:=Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
 		var dist:=_horizontal_distance(at,eye)
@@ -542,22 +561,34 @@ func _render(t:float,eye:Vector3)->void:
 			continue
 		var f:=Vector3(actor.prev_heading).lerp(Vector3(actor.heading),t).normalized()
 		var basis:=Basis.looking_at(f,Vector3.UP)
-		var paint:Color=PALETTES[int(actor.paint)]
-		var variant:=int(actor.shape_variant)
-		var height:=float(variant)*0.10
-		_draw(0,count,basis.scaled_local(Vector3(1.0,1.0+height,1.0+height*0.14)),at+Vector3.UP*(0.61+height*0.28),paint)
-		_draw(1,count,basis.scaled_local(Vector3(0.96,0.80+height,1.0)),at+basis*Vector3(0,1.08+height*0.65,0.16),Color("#243649") if dist<DETAIL_M else Color("#263d54"))
-		_draw(2,count,basis,at+basis*Vector3(0,1.36+height,0.17),paint.darkened(0.08))
-		for x:float in [-0.78,0.78]:
-			for z:float in [-1.32,1.22]:
-				_draw(3,count,basis*Basis(Vector3.FORWARD,PI*0.5),at+basis*Vector3(x,0.34,z),Color("#222323"))
-			_draw(6,count,basis,at+basis*Vector3(x*0.83,0.69,-2.11),Color("#d7e9fb"))
-			_draw(6,count,basis,at+basis*Vector3(x*0.83,0.68,2.11),Color("#ff4a32") if actor.speed<1.0 else Color("#8e241a"))
-		if dist<DETAIL_M:
-			_draw(4,count,basis,at+basis*Vector3(-0.37,1.15+height*0.45,-0.29),SKIN[int(actor.driver_tone)])
-			_draw(5,count,basis,at+basis*Vector3(-0.37,0.99+height*0.40,-0.23),CLOTH[int(actor.driver_top)])
+		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id}
+		visible.append(entry)
+		var was_near:=_near_ids.has(int(actor.id))
+		if dist<(NEAR_EXIT_M if was_near else NEAR_ENTER_M):
+			entry.quality=dist*(0.78 if was_near else 1.0)
+			near.append(entry)
 		if _contacts_enabled and dist<DETAIL_M+16.0:
 			contact_forms[int(actor.id)]={"transform":Transform3D(basis,at),"distance":dist}
+	near.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		return float(a.quality)<float(b.quality) if a.quality!=b.quality else int(a.id)<int(b.id))
+	_near_ids.clear()
+	for i in mini(NEAR_MAX,near.size()):
+		_near_ids[int(near[i].id)]=true
+	for entry:Dictionary in visible:
+		var at:Vector3=entry.at
+		var basis:Basis=entry.basis
+		var actor:Dictionary=entry.actor
+		var near_view:=_near_ids.has(int(entry.id))
+		var base:=0 if near_view else 4
+		_draw(base,count,basis,at,PALETTES[int(actor.paint)])
+		_draw(base+1,count,basis,at,Color.WHITE)
+		_draw(base+2,count,basis,at,Color.WHITE)
+		var lamp:int=count[base+3]
+		_draw(base+3,count,basis,at,Color.WHITE)
+		var braking:=float(actor.speed)<1.0 or float(actor.get("paint_brake",0.0))>0.2
+		_layout[base+3].set_instance_custom_data(lamp,Color(1.0 if braking else 0.0,0.0,0.0,1.0))
+		if near_view and _layout.size()==9:
+			_draw(8,count,basis.scaled_local(Vector3.ONE*_driver_scale),at+basis*DRIVER_SEAT,Color.WHITE)
 	for i in _layout.size():
 		_layout[i].visible_instance_count=count[i]
 	_sync_contacts(contact_forms)
@@ -609,5 +640,13 @@ func debug_snapshot()->Dictionary:
 	var ids:=PackedInt32Array()
 	for actor:Dictionary in _actors:
 		ids.append(int(actor.id))
+	var near_count: int=_layout[0].visible_instance_count if not _layout.is_empty() else 0
+	var far_count: int=_layout[4].visible_instance_count if not _layout.is_empty() else 0
+	var driver_count: int=_layout[8].visible_instance_count if _layout.size()==9 else 0
+	var drawn:=0
+	for i in _layout.size():
+		drawn+=_triangles[i]*_layout[i].visible_instance_count
 	return {"actors":ids,"batches":_layout.size(),"first_tick_usec":_first_tick_usec,
-		"visible":_layout[0].visible_instance_count if not _layout.is_empty() else 0}
+		"visual_install_usec":_visual_first_usec,"visual_failed":_request_failed,
+		"visible":near_count+far_count,"near":near_count,"far":far_count,"drivers":driver_count,
+		"visible_triangles":drawn,"triangles_by_mesh":_triangles.duplicate()}
