@@ -6,6 +6,7 @@ extends RefCounted
 const PATH := "res://ff27/data/rochester/rochester-municipal-roads.json.gz"
 const AIRPORT := "res://ff27/data/rochester/rochester-airport-public-roads.json.gz"
 const DEWITT := "res://ff27/data/rochester/rochester-dewitt-public-roads.json.gz"
+const COMMODORE := "res://ff27/data/rochester/rochester-commodore-public-roads.json.gz"
 const NORTH := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const MAX_BYTES := 4*1024*1024
 
@@ -13,7 +14,8 @@ static func merge(roads: Dictionary, base_hash: String) -> bool:
 	if not _merge_layer(roads,base_hash,PATH):
 		return false
 	# These official source links are outside the original city pilot's extent.
-	return _merge_layer(roads,base_hash,AIRPORT) and _merge_layer(roads,base_hash,DEWITT)
+	return _merge_layer(roads,base_hash,AIRPORT) and _merge_layer(roads,base_hash,DEWITT) \
+		and _merge_layer(roads,base_hash,COMMODORE)
 
 static func _merge_layer(roads:Dictionary,base_hash:String,layer_path:String)->bool:
 	var packed:=FileAccess.get_file_as_bytes(layer_path)
@@ -42,7 +44,36 @@ static func _merge_layer(roads:Dictionary,base_hash:String,layer_path:String)->b
 			n+=1
 	if n <= 0 or n != int(layer.get("new_rows",-1)):
 		return false
+	if not _retire_exact_rows(roads,layer.get("retired_rows",{})):
+		return false
 	for k:String in layer.roads:
 		var rows:Array=roads.get_or_add(k,[])
 		rows.append_array(layer.roads[k])
+	return true
+
+
+## Retire verified absent pavement by full source fingerprint only. Check the
+## complete set before changing any tile; no proximity or name-based removal.
+static func _retire_exact_rows(roads:Dictionary,candidates:Variant)->bool:
+	if not candidates is Dictionary:
+		return false
+	var survivors:Dictionary={}
+	for tile:String in candidates:
+		var expected:Variant=candidates[tile]
+		if not roads.has(tile) or not expected is Array or expected.is_empty():
+			return false
+		var keep:Array=roads[tile].duplicate()
+		for signature:Variant in expected:
+			if not signature is Array or signature.size()!=10:
+				return false
+			var matches:Array[int]=[]
+			for i in keep.size():
+				if keep[i].slice(0,10)==signature:
+					matches.append(i)
+			if matches.size()!=1:
+				return false
+			keep.remove_at(matches[0])
+		survivors[tile]=keep
+	for tile:String in survivors:
+		roads[tile]=survivors[tile]
 	return true
