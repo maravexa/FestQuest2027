@@ -25,6 +25,7 @@ const DotAudit := preload("res://ff27/scripts/roads/rochester_dot_audit.gd")
 const RoadSections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Parcels := preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
 const BuildingCoverage := preload("res://ff27/scripts/rochester/rochester_building_coverage.gd")
+const MunicipalRoads := preload("res://ff27/scripts/rochester/rochester_municipal_network.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
 const MAX_GIS_BYTES := 15 * 1024 * 1024
 const STEP := 16.0
@@ -82,6 +83,9 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	speed_policy.load_for_pack(base_sha256)
 	if waterfront.merge(base_sha256,roads):
 		north_tiles=int(Waterfront.NORTH/TILE)
+	if not waterfront.complete or not MunicipalRoads.merge(roads,base_sha256):
+		error="Municipal street network is missing or does not match its GIS sources."
+		return self
 	# Pont de Rennes is a walkable bridge. Filter its frozen source car rows
 	# before live lane/grade/route indexing, without changing the data source hash.
 	for tile_key: String in roads:
@@ -115,7 +119,9 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	if not manifest.is_empty():
 		corridor_lots = Parcels.compile(manifest,base_sha256,roads,_sample_sections,
 			junctions.by_tile,landmarks,grade.sample)
-	road_router.build(roads,_deck_height,20.0)
+	if not road_router.build(roads,_deck_height,20.0):
+		error="Rochester road graph exceeded routing limits or had no valid edges."
+		return self
 	_trace_step("parcels_and_route")
 	building_coverage.prepare(roads,false) # render templates are created only on the scene thread
 	_trace_step("building_coverage")

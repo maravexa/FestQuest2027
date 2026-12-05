@@ -31,6 +31,7 @@ const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.g
 const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const WindowLightBus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
+const DistantRoadSkin = preload("res://ff27/scripts/rochester/rochester_distant_road_skin.gd")
 const NearTerrain = preload("res://ff27/scripts/rochester/rochester_ground.gdshader")
 const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.webp")
 const DirtColor = preload("res://ff27/assets/rochester_surfaces/dirt.webp")
@@ -130,6 +131,9 @@ var _road_audit_pending := false
 var _boot_visuals: RefCounted
 var _travel_pending := false
 var _ground_material: ShaderMaterial
+var _distant_ground_material: ShaderMaterial
+var _distant_road_job_sent := false
+var _distant_roads_ribbons := 0
 var _sidewalk_material: ShaderMaterial
 var _curb_material: ShaderMaterial
 var _road_topology := NetRoadTopology.new()
@@ -754,6 +758,8 @@ func _process(delta: float) -> void:
 		return
 	var player_pos := ctx.player.global_position
 	_airport.tick(player_pos)
+	if not _distant_road_job_sent:
+		_prepare_distant_road_skin()
 	if not is_instance_valid(_street_traffic):
 		_street_traffic=RoadTraffic.new()
 		_street_traffic.name="RochesterRoadTraffic"
@@ -1141,6 +1147,7 @@ func _make_far_ground(paced := false) -> void:
 	_ground_cover_texture = ImageTexture.create_from_image(_ground_cover)
 	var mat := ShaderMaterial.new()
 	mat.shader = FarTerrain
+	_distant_ground_material=mat
 	mat.set_shader_parameter("occupied_tiles",_ground_cover_texture)
 	mat.set_shader_parameter("tile_rows",float(_north_tiles+24))
 	mat.set_shader_parameter("tile_north",float(_north_tiles))
@@ -1170,6 +1177,27 @@ func _make_far_ground(paced := false) -> void:
 				var i := z*pitch+x
 				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
 	_add_mesh(root,_array_mesh(v,n,colors,indices),mat,false)
+
+
+func _prepare_distant_road_skin() -> void:
+	_distant_road_job_sent=true
+	var roads_snapshot: Dictionary=_roads # Final map geometry is immutable for this map instance.
+	var north:=_north_tiles
+	JobSystem.submit_streaming(func() -> Dictionary: return DistantRoadSkin.bake(roads_snapshot,north),
+		_on_distant_road_skin,1.0e8)
+
+
+func _on_distant_road_skin(result:Variant) -> void:
+	if not is_inside_tree() or not is_instance_valid(_distant_ground_material) \
+			or not result is Dictionary or result.is_empty():
+		return
+	var pixels:PackedByteArray=result.pixels
+	if pixels.size()!=int(result.width)*int(result.height):
+		return
+	var image:=Image.create_from_data(int(result.width),int(result.height),false,Image.FORMAT_R8,pixels)
+	_distant_ground_material.set_shader_parameter("distant_road_albedo",ImageTexture.create_from_image(image))
+	_distant_ground_material.set_shader_parameter("distant_roads_ready",true)
+	_distant_roads_ribbons=int(result.ribbons)
 
 
 func _sync_ground_cover() -> void:

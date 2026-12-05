@@ -22,7 +22,7 @@ from rochester_crossing_profiles import propose
 PITCH = 2.0
 CELL = 32
 TARGET = DATA / 'rochester-network-alignment.json.gz'
-PACKS = ('rochester.gis.gz', 'rochester-waterfront.gis.gz')
+PACKS = ('rochester.gis.gz', 'rochester-waterfront.gis.gz', 'rochester-municipal-roads.json.gz')
 EXCLUDE = {'', 'Parking Lot', 'Walkway', 'El Camino Trail', 'Driveway', 'Unnamed Street', 'Private Road'}
 def signature(r):
     return tuple(r[:4])+ (r[7],str(r[9]))
@@ -90,7 +90,7 @@ def bake():
     def height(x,z):
         return (dem0 if z>=-SOUTH_BASE else dem1)((x,z))
     # Protect individual surveyed, river-crossing and checked crest profiles.
-    extras=propose(rows,*packs,DATA,compile_paths(rows))
+    extras=propose(rows,packs[0],packs[1],DATA,compile_paths(rows))
     protected={s[6] for p in compile_paths(rows,SPECS+extras) for s in p[4]}
     # Previous single-row ordinary fits reserve their exact source spans.
     # They are not elevated structures: buffering an entire feature ID

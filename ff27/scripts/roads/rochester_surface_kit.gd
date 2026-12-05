@@ -24,7 +24,7 @@ static func paint_code(row: Array) -> int:
 	var f := 1
 	var r := 0 if direction in ["TF","FT"] else 1
 	var flags := 0
-	if row.size() > 10 and row[10] is Dictionary:
+	if row.size() > 10 and row[10] is Dictionary and (not row[10].has("nys_paint_class") or row[10].has("paint_mode") or row[10].has("markings") or row[10].has("lanes_forward") or row[10].has("lanes_reverse")):
 		var spec: Dictionary = row[10]
 		f = clampi(int(spec.get("lanes_forward", f)),0,7)
 		r = clampi(int(spec.get("lanes_reverse", r)),0,7)
@@ -88,6 +88,8 @@ static func inbound_lane_spans(row: Array, at_a: bool, half_width: float) -> Arr
 
 
 static func street_class(row: Array) -> int:
+	if row.size()>10 and row[10] is Dictionary and row[10].has("nys_paint_class"):
+		return int(row[10].nys_paint_class)
 	return NYSClasses.CLASS_BY_ID.get(str(row[9]),0)
 
 
@@ -111,7 +113,8 @@ static func eligible_walk(row: Array) -> bool:
 	# street network. A game streetscape envelope, not surveyed sidewalk inventory.
 	var core := center.length_squared() < 2000.0*2000.0
 	var east_side := Rect2(1200.0,-1250.0,2650.0,3000.0).has_point(center)
-	return (core or east_side) and minf(float(row[4]),float(row[5])) < 0.11 \
+	var municipal_street: bool = row.size()>10 and row[10] is Dictionary and str(row[10].get("road_class","")) in ["local","collector","arterial"] and row[10].has("nys_fcc")
+	return (core or east_side or municipal_street) and minf(float(row[4]),float(row[5])) < 0.11 \
 		and maxf(float(row[4]),float(row[5])) < 0.11 and float(row[6]) >= 3.8 \
 		and not (name.begins_with("I-") or name.begins_with("Exit") or name.begins_with("Ramp"))
 

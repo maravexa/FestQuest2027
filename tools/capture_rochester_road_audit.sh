@@ -6,6 +6,7 @@ set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 case "${1:-}" in
   "") capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
+  --street-release) capture=tools/capture_rochester_street_integration.gd; required=result.json ;;
   --movement-hud) export FQ_NATIVE_MOVEMENT_HUD=1; capture=tools/verify_rochester_movement_hud.gd; required=cruise.png ;;
   --corridor-drive) export FQ_BROAD_NATIVE=1; capture=tools/verify_rochester_broad_south.gd; required=result.json ;;
   --aqueduct-shell) capture=tools/verify_rochester_aqueduct_shell.gd; required=result.json ;;
@@ -15,7 +16,7 @@ case "${1:-}" in
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--street-release|--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac

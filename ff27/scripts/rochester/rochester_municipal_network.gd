@@ -1,0 +1,40 @@
+## Add public NYS street centerlines omitted by the original pilot before any
+## road consumer indexes them. Neither GIS parent, existing row index, nor
+## saved editor ID changes. Duplicate names are never used as identities.
+extends RefCounted
+
+const PATH := "res://ff27/data/rochester/rochester-municipal-roads.json.gz"
+const NORTH := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
+const MAX_BYTES := 4*1024*1024
+
+static func merge(roads: Dictionary, base_hash: String) -> bool:
+	var packed:=FileAccess.get_file_as_bytes(PATH)
+	var raw:=packed.decompress_dynamic(MAX_BYTES,FileAccess.COMPRESSION_GZIP)
+	var layer:Variant=JSON.parse_string(raw.get_string_from_utf8())
+	if not layer is Dictionary or layer.get("version")!=1 or layer.get("crs")!=26918 or not layer.get("parents") is Dictionary or not layer.get("roads") is Dictionary or not layer.get("profiles") is Dictionary:
+		return false
+	if layer.parents.get("rochester.gis.gz")!=base_hash or layer.parents.get("rochester-waterfront.gis.gz")!=FileAccess.get_sha256(NORTH):
+		return false
+	var n:=0
+	var profiles:Dictionary={}
+	for id:String in layer.profiles:
+		var spec:Variant=layer.profiles[id]
+		if not spec is Array or spec.size()!=4:
+			return false
+		profiles[id]={"nys_fcc":spec[0],"nys_jurisdiction":spec[1],"road_class":spec[2],"nys_paint_class":spec[3]}
+	for k:String in layer.roads:
+		var batch:Variant=layer.roads[k]
+		if not batch is Array:
+			return false
+		for row:Variant in batch:
+			if not row is Array or row.size()!=10 or not profiles.has(row[9]):
+				return false
+			# Per-row metadata may later be enriched by the lane inventory/editor.
+			row.append(profiles[row[9]].duplicate())
+			n+=1
+	if n <= 0 or n != int(layer.get("new_rows",-1)):
+		return false
+	for k:String in layer.roads:
+		var rows:Array=roads.get_or_add(k,[])
+		rows.append_array(layer.roads[k])
+	return true

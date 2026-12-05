@@ -4,6 +4,7 @@ extends RefCounted
 const PACK := "res://ff27/data/rochester/rochester-network-alignment.json.gz"
 const BASE := "res://ff27/data/rochester/rochester.gis.gz"
 const NORTH := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
+const MUNICIPAL := "res://ff27/data/rochester/rochester-municipal-roads.json.gz"
 const CELL := 64.0
 const MATCH := 1.05
 
@@ -21,7 +22,7 @@ func prepare(roads: Dictionary) -> void:
 		return
 	var bytes:=FileAccess.get_file_as_bytes(PACK).decompress_dynamic(32*1024*1024,FileAccess.COMPRESSION_GZIP)
 	var doc: Variant=JSON.parse_string(bytes.get_string_from_utf8())
-	if not doc is Dictionary or doc.get("schema")!=1 or doc.get("source_sha")!=[FileAccess.get_sha256(BASE),FileAccess.get_sha256(NORTH)]:
+	if not doc is Dictionary or doc.get("schema")!=1 or doc.get("source_sha")!=[FileAccess.get_sha256(BASE),FileAccess.get_sha256(NORTH),FileAccess.get_sha256(MUNICIPAL)]:
 		return
 	# A mod can replace the road rows without replacing the file on disk.
 	# Require both the actual at-grade span and the original feature ID.

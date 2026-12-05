@@ -1,0 +1,187 @@
+{
+  "accepted_centreline_m": 1079540.62,
+  "accepted_id_sha256": "607c7468f57684e4cce6a3b16595926f8aae4feda4732d26d9cea5d6ad662b16",
+  "accepted_ids": 9553,
+  "added_centreline_m": 409582.16,
+  "added_ids_sha256": "dfd52b908292f67e468871b761aa1a4ef982ab2eba2257dfd1083a22b28d5119",
+  "addition_rows": 8256,
+  "envelope_objects": 19049,
+  "examples": {
+    "absent_before": [
+      [
+        "437616773",
+        "Culver Road"
+      ],
+      [
+        "437617028",
+        "Culver Road"
+      ],
+      [
+        "437617197",
+        "Bernice Street"
+      ],
+      [
+        "437617429",
+        "Bernice Street"
+      ],
+      [
+        "437617676",
+        "Bernice Street"
+      ],
+      [
+        "437618015",
+        "Dorothy Avenue"
+      ],
+      [
+        "437618019",
+        "Maynard Street"
+      ],
+      [
+        "437618021",
+        "Maynard Street"
+      ],
+      [
+        "437618022",
+        "Dorothy Avenue"
+      ],
+      [
+        "437618206",
+        "Chippewa Street"
+      ]
+    ],
+    "complete_before": [
+      [
+        "437606887",
+        "Seascape Drive"
+      ],
+      [
+        "437606927",
+        "Seascape Drive"
+      ],
+      [
+        "437606931",
+        "Beach Avenue"
+      ],
+      [
+        "437606947",
+        "Seascape Drive"
+      ],
+      [
+        "437606982",
+        "Beach Avenue"
+      ],
+      [
+        "437607004",
+        "Beach Avenue"
+      ],
+      [
+        "437607037",
+        "Cloverdale Street"
+      ],
+      [
+        "437607050",
+        "Beach Avenue"
+      ],
+      [
+        "437607073",
+        "Tamarack Street"
+      ],
+      [
+        "437607084",
+        "Beach Avenue"
+      ]
+    ],
+    "partial_before": [
+      [
+        "437616697",
+        "Culver Road"
+      ],
+      [
+        "437616971",
+        "Bernice Street"
+      ],
+      [
+        "437616977",
+        "Glenthorne Road"
+      ],
+      [
+        "437617207",
+        "Langford Road"
+      ],
+      [
+        "437617431",
+        "Winchester Street"
+      ],
+      [
+        "437617713",
+        "Christian Avenue"
+      ],
+      [
+        "437618025",
+        "Dorothy Avenue"
+      ],
+      [
+        "437619770",
+        "Rand Street"
+      ],
+      [
+        "437620438",
+        "Avis Street"
+      ],
+      [
+        "437623005",
+        "Gray Street"
+      ]
+    ]
+  },
+  "excluded_by_reason": {
+    "non-public/unknown jurisdiction 10": 106,
+    "non-public/unknown jurisdiction 14": 310,
+    "non-public/unknown jurisdiction 15": 30,
+    "non-road/restricted/unclassified FCC A54": 11,
+    "non-road/restricted/unclassified FCC A70": 9,
+    "non-road/restricted/unclassified FCC A71": 50,
+    "non-road/restricted/unclassified FCC A74": 12,
+    "non-road/restricted/unclassified FCC A75": 1,
+    "non-road/restricted/unclassified FCC A78": 1
+  },
+  "fcc_accepted": {
+    "A15": 420,
+    "A17": 11,
+    "A21": 146,
+    "A25": 56,
+    "A30": 128,
+    "A31": 2268,
+    "A35": 308,
+    "A40": 554,
+    "A41": 4936,
+    "A45": 158,
+    "A49": 1,
+    "A60": 121,
+    "A61": 43,
+    "A62": 31,
+    "A63": 297,
+    "A64": 50,
+    "A73": 25
+  },
+  "parents": {
+    "rochester-waterfront.gis.gz": "90a4055b3514e6a0ef601cf150170df43208703317c541454b00dc49bb7cb534",
+    "rochester.gis.gz": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa"
+  },
+  "remaining_uncovered_ids": 0,
+  "remaining_uncovered_m": 0,
+  "selection": "Active motor roads (FCC A1\u2013A4, A60\u201364 and A73) in public jurisdictions. Entire source segments with either Rochester municipal address side or positive geometric intersection with the municipal polygon. Private roads, driveways, parking aisles, footpaths, gated/unknown uses are not newly routed. Lengths include short continuations to natural intersections at borders and count each mapped carriageway separately.",
+  "source_fragments_checked_above_6cm": 24941,
+  "sources": [
+    "https://nysgeohub.ny.gov/arcgis/rest/services/Transportation/NYS_Streets/MapServer/5",
+    "https://maps.cityofrochester.gov/server/rest/services/Hosted/City_Boundary/FeatureServer/0"
+  ],
+  "stats": {
+    "absent_before": 3145,
+    "complete_before": 6374,
+    "municipal_or_intersecting_source_ids": 10083,
+    "partial_before": 34
+  },
+  "supplement_sha256": "2c58e88b355e20cbdead45545165f31af5adcf73850ff3cc662edd1fe6bb5da1",
+  "tiles_receiving_additions": 755
+}
