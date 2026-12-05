@@ -282,7 +282,8 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 		"crossed_source_ids":crossed_ids,"yield_for_crossing":crossing_active,"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
 
 
-func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clearance:Callable=Callable())->void:
+func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable,
+		mast_clearance:Callable=Callable(),fixture_guard:Callable=Callable())->void:
 	if approaches.size()<3:
 		return
 	var visual:=Node3D.new()
@@ -317,6 +318,14 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 		var foot: float=sample_ground.call(curb)
 		if mast_clearance.is_valid():
 			var safe:Vector3=mast_clearance.call(_xyz(curb,foot))
+			curb=Vector2(safe.x,safe.z)
+			foot=safe.y
+		if fixture_guard.is_valid():
+			var safe:Vector3=fixture_guard.call(_xyz(curb,foot),right,0.29)
+			if not safe.is_finite():
+				if OS.get_environment("FQ_FIXTURE_TRACE")=="1":
+					print("FQ_FIXTURE_SKIP mast ",_layout.get("id")," ",curb," y ",foot," outward ",right)
+				continue
 			curb=Vector2(safe.x,safe.z)
 			foot=safe.y
 		var y := foot+6.80
@@ -355,7 +364,7 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 		for i in 3:
 			_batch(visual,_lenses[axis][i].mesh,lenses[axis][i],"Lens_%d_%d"%[axis,i])
 	visual.set_meta("heads",heads)
-	_pedestrians.mount(visual,local_origin)
+	_pedestrians.mount(visual,local_origin,fixture_guard)
 
 
 func _prepare_materials()->void:

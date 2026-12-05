@@ -6,6 +6,7 @@ extends RefCounted
 const CAST := Color(0.37,0.41,0.43)
 const TRIM := Color(0.18,0.22,0.24)
 const HARDWARE := Color(0.57,0.60,0.62)
+const FOOT_RADIUS_M := 0.27
 const FOOT := Color(0.53,0.51,0.47)
 const BODY := Color(0.39,0.45,0.47)
 
@@ -22,7 +23,7 @@ static func prototype(height: float, reach: float, far: bool, lens_material: Mat
 	var sides := 8 if far else 20
 	var ring := func(y: float, rx: float, rz: float) -> Vector3: return Vector3(y, rx, rz)
 	# Foundation slab extends beneath the nominal walk (including crossfall).
-	_lathe(body, Vector3.ZERO, [ring.call(-0.40,0.27,0.27),ring.call(0.12,0.27,0.27),ring.call(0.15,0.24,0.24)], sides, FOOT)
+	_lathe(body, Vector3.ZERO, [ring.call(-0.40,FOOT_RADIUS_M,FOOT_RADIUS_M),ring.call(0.12,FOOT_RADIUS_M,FOOT_RADIUS_M),ring.call(0.15,0.24,0.24)], sides, FOOT)
 	_lathe(body, Vector3.ZERO, [ring.call(0.14,0.224,0.224),ring.call(0.195,0.224,0.224),ring.call(0.23,0.18,0.18),
 		ring.call(0.35,0.155,0.155),ring.call(0.40,0.127,0.127),ring.call(height-0.98,0.078,0.078),
 		ring.call(height-0.94,0.069,0.069),ring.call(height-0.93,0.0,0.0)],sides,CAST)

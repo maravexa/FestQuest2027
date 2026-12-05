@@ -49,7 +49,14 @@ func configure(deck_at:Callable)->void:
 		candidates.append(row)
 
 
-func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void:
+func tile_guard_ready(tile:Vector2i,ready:Callable)->bool:
+	for row:Array in by_tile.get(tile,[]):
+		if not ready.call(Vector3(row[2],0.0,row[3])):
+			return false
+	return true
+
+
+func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable,guard:Callable=Callable())->void:
 	var records:Array=by_tile.get(tile,[])
 	if records.is_empty() or not sampler.is_valid():
 		return
@@ -59,7 +66,15 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		var height:=float(sampler.call(point))
 		if not is_finite(height):
 			continue
-		batches[int(row[13])].append({"form":placement(row,origin,height),"key":"%s:%s"%[row[10],row[8]]})
+		var form:=placement(row,origin,height)
+		if guard.is_valid():
+			# The post was sourced on the travel-right side of its approach.
+			var out:=Vector2(-float(row[5]),float(row[4])).normalized()
+			var safe:Vector3=guard.call(Vector3(point.x,height,point.y),out,0.065)
+			if not safe.is_finite():
+				continue
+			form.origin=Vector3(safe.x-origin.x,safe.y-0.02,safe.z-origin.y)
+		batches[int(row[13])].append({"form":form,"key":"%s:%s"%[row[10],row[8]]})
 	var shafts := Breakaway.new()
 	shafts.name = "StopSignPostCollisions"
 	shafts.collision_layer = 1
@@ -86,6 +101,7 @@ func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void
 		var batch:=MultiMeshInstance3D.new()
 		batch.name="RochesterStopAllWay" if k>0 else "RochesterStopSigns"
 		batch.multimesh=mesh
+		batch.set_meta(&"source_forms",forms)
 		batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# Bound rendering by streaming, plus a coarse distance greater
 		# than the tile diagonal: a neighboring pole cannot fade just

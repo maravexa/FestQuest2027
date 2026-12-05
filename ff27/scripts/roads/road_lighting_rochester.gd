@@ -1,6 +1,7 @@
 ## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
 
+const Clearance := preload("res://ff27/scripts/roads/rochester_fixture_clearance.gd")
 const Breakaway := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
 const IntersectionLighting := preload("res://ff27/scripts/roads/rochester_intersection_lighting.gd")
 const GroundSampler := preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
@@ -39,14 +40,12 @@ const DOWNTOWN_SIGN := Vector2(-95.8,-274.5)
 const MAX_SIGN_LIGHTS := 12
 const MAX_LIVE_SIGNS := 12
 const CIVIC_SLICE_USEC := 4200
-const FOOT_RAYS_PER_TICK := 14
 const DAMAGE_ATLAS_DELAY_S := 4.0
 
 var _civic_setup_ms := 0.0
 var _civic_peak_slice_ms := 0.0
 var _city_ready := false
 var _intersection_report: Dictionary = {}
-var _foot_jobs: Array[Dictionary]=[]
 var _night_fill: Node
 var _night_fill_preview := -1.0
 var _cycle: DayNightCycle
@@ -55,6 +54,7 @@ var _elapsed := 0.0
 var _spots: Array[SpotLight3D] = []
 var _assignments: Array[int] = []
 var _fixtures: Array[Dictionary] = []
+var _fitted_lamp_bases: Dictionary = {}
 var _fixture_cells: Dictionary = {}
 var _cell_ids: Dictionary = {}
 var _sign_cells: Dictionary = {}
@@ -292,8 +292,11 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 				var distance:=p.distance_squared_to(pos)
 				if distance>(105.0*105.0 if active else 92.0*92.0):
 					continue
+				var post:Vector3=_sign_foot(entry)
+				if not post.is_finite():
+					continue
 				var priority:=0 if bool(entry.get("posted",false)) or str(entry.name)!="" else 1
-				choices.append({"entry":entry,"d":distance*(0.85 if active else 1.0),"priority":priority})
+				choices.append({"entry":entry,"post":post,"d":distance*(0.85 if active else 1.0),"priority":priority})
 	choices.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		if a.priority!=b.priority:
 			return a.priority<b.priority
@@ -306,6 +309,7 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 		var p:Vector2=entry.p
 		keep[p]=true
 		if _live_signs.has(p):
+			_live_signs[p].position=choices[i].post
 			continue
 		var row: Array=entry.row
 		var mounting:bool=entry.lamp_mount
@@ -321,7 +325,7 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 		if entry.name!="":
 			signpost.name=entry.name
 		signpost.set_meta("lamp_mount",mounting)
-		signpost.position=entry.base
+		signpost.position=choices[i].post
 		add_child(signpost)
 		_live_signs[p]=signpost
 		if not mounting:
@@ -332,8 +336,6 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 			var fixture := body.own_fixture(pole,Transform3D.IDENTITY,_broken_signs,str(p),Breakaway.SIGN)
 			for piece: Node3D in visuals:
 				Breakaway.register_detached(fixture,piece)
-			if not posted and row.size()>=9:
-				_foot_jobs.append({"sign":signpost,"entry":entry,"body":body,"tries":22})
 	for p: Vector2 in _live_signs.keys():
 		if not keep.has(p):
 			_live_signs[p].hide()
@@ -366,34 +368,64 @@ func _index_fixtures(start:int)->Dictionary:
 	return changed
 
 
-func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
+## Source dictionaries remain untouched for provenance, far-light projection
+## and breakable identity. This per-resident-tile cache dies with its geometry.
+func _fit_foot(base:Vector3,out:Vector2,rad:float,key:Variant,elevated:=false)->Vector3:
+	var map:=get_parent()
+	var tile:Vector2i=map._tile_for(Vector2(base.x,base.z))
+	var root:Node3D=map._loaded.get(tile)
+	if not is_instance_valid(root):
+		return Vector3.INF
+	var cache:Dictionary=root.get_meta(&"rochester_fixture_feet",{})
+	# A new neighbor may publish meshes reaching across the tile boundary.
+	var stamp:=Clearance.neighborhood_stamp(map,base)
+	var saved:Dictionary=cache.get(key,{})
+	if not saved.is_empty() and saved.stamp==stamp:
+		return saved.position
+	var away:=Clearance.away_from_roads(map,base) if out.is_zero_approx() else out
+	var fitted:=Clearance.fit(map,base,away,rad,map._grade.sample,root,elevated)
+	cache[key]={"stamp":stamp,"position":fitted}
+	root.set_meta(&"rochester_fixture_feet",cache)
+	return fitted
+
+
+func _sign_foot(entry:Dictionary)->Vector3:
+	if entry.lamp_mount:
+		return _fitted_lamp_bases.get(int(entry.fixture_id),Vector3.INF)
+	var row:Array=entry.row
+	var base:Vector3=entry.base
+	var posted:bool=entry.get("posted",false)
+	var out := Vector2(cos(float(row[2])),-sin(float(row[2]))) if posted else Vector2.ZERO
+	return _fit_foot(base,out,0.09,entry.p,posted and float(row[6])>0.1)
+
+
+func _mount_cell(cell: Vector2i, detail: bool, ids:Array[int], fitted:Dictionary) -> Node3D:
 	var group := Node3D.new()
 	var center := Vector3(cell.x*CELL_M,0,cell.y*CELL_M)
 	group.name = "Fixtures_%d_%d" % [cell.x,cell.y]
 	group.position = center
 	group.set_meta("detail",detail)
+	group.set_meta("fitted",fitted)
 	add_child(group)
 	_fixture_cells[cell] = group
 	for surface in 2:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = _high[surface] if detail else _low[surface]
-		mm.instance_count = _cell_ids[cell].size()
-		for i in mm.instance_count:
-			var item: Dictionary = _fixtures[_cell_ids[cell][i]]
-			# Basis.looking_at maps -Z into the street, +Z to back of curb.
+		mm.instance_count = ids.size()
+		for i in ids.size():
+			var item: Dictionary = _fixtures[ids[i]]
 			var orientation := Basis.looking_at(-Vector3(item.outward))
-			mm.set_instance_transform(i,Transform3D(orientation,Vector3(item.base)-center))
+			mm.set_instance_transform(i,Transform3D(orientation,Vector3(fitted[ids[i]])-center))
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = mm
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		group.add_child(batch)
 	var collision := _pole_body()
 	group.add_child(collision)
-	var ids:Array=_cell_ids[cell]
 	for i in ids.size():
-		var id:int=ids[i]
-		var p:Vector3=_fixtures[id].base-center
+		var id:=ids[i]
+		var p:=Vector3(fitted[id])-center
 		var item: Dictionary = _fixtures[id]
 		var pole := _attach_collider(collision,p,_mast_shape)
 		var form := Transform3D(Basis.looking_at(-Vector3(item.outward)),p)
@@ -402,81 +434,7 @@ func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
 			"form":Transform3D(Basis.IDENTITY,Vector3(0.0,POLE_HEIGHT_M-0.42,-OUTREACH_M*0.5))})
 		for j in 2:
 			Breakaway.register_batched(fixture,group.get_child(j),i,form,j==1)
-		if not pole.disabled and (_fixtures[id].has("city_id") or _fixtures[id].has("junction")):
-			_foot_jobs.append({"id":id,"idx":i,"cell":group,"body":collision,"tries":22})
 	return group
-
-
-func _physics_process(_delta:float)->void:
-	if _foot_jobs.is_empty():
-		return
-	var map:=get_parent()
-	if not is_instance_valid(map):
-		_foot_jobs.clear()
-		return
-	var space:=get_world_3d().direct_space_state
-	for _index in mini(_foot_jobs.size(),FOOT_RAYS_PER_TICK):
-		var job:Dictionary=_foot_jobs.pop_front()
-		# Jobs survive a visual cell being retired or rebuilt. Validate the
-		# raw Variant before projecting the previously freed Object's type.
-		if not is_instance_valid(job.get("body")):
-			continue
-		var body:Breakaway=job.body
-		var source:Dictionary
-		var at:Vector3
-		if not body.is_inside_tree() or body.collision_layer==0:
-			continue
-		if job.has("sign"):
-			if not is_instance_valid(job.sign) or not job.sign.visible:
-				continue
-			source=job.entry
-		else:
-			if not is_instance_valid(job.cell) or not job.cell.visible:
-				continue
-			if _broken_lamps.has(str(job.id)):
-				continue
-			source=_fixtures[job.id]
-		at=source.base
-		var tile:Vector2i=map._tile_for(Vector2(at.x,at.z))
-		var fit_ready:bool=map._loaded.has(tile)
-		if not fit_ready:
-			_retry_foot(job)
-			continue
-		var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.78,at-Vector3.UP*0.68,1,[body.get_rid()])
-		var hit:=space.intersect_ray(ray)
-		if hit.is_empty():
-			_retry_foot(job)
-			continue
-		var support:Node=hit.collider
-		if not (support.is_in_group("rochester_ground_surface") or support.is_in_group("rochester_sidewalk_surface")):
-			continue
-		var fit_y:float=hit.position.y
-		var lift:=fit_y-at.y
-		if absf(lift)<=0.006:
-			continue
-		source.base=Vector3(at.x,fit_y,at.z)
-		if job.has("sign"):
-			job.sign.position.y=fit_y
-			continue
-		var local_y:float=fit_y-float(job.cell.position.y)
-		var idx:int=job.idx
-		var flag:CollisionShape3D=body.get_child(idx)
-		flag.position.y=local_y+0.5*_mast_shape.height
-		var center:Vector3=job.cell.position
-		var basis:=Basis.looking_at(-Vector3(source.outward))
-		body.update_fixture_transform(flag,Transform3D(basis,Vector3(source.base)-center))
-		var head:Vector3=source.head
-		head.y+=lift
-		source.head=head
-		var real_slot:=_assignments.find(job.id)
-		if real_slot>=0:
-			_spots[real_slot].position=head
-
-
-func _retry_foot(job:Dictionary)->void:
-	job.tries=int(job.tries)-1
-	if job.tries>0:
-		_foot_jobs.append(job)
 
 
 func _pole_shape(radius: float,height: float) -> CylinderShape3D:
@@ -571,7 +529,7 @@ func _refresh(world_observer: Vector3) -> void:
 	var observer := to_local(world_observer)
 	var pos2 := Vector2(observer.x,observer.z)
 	var origin := Vector2i(floori(pos2.x/CELL_M),floori(pos2.y/CELL_M))
-	_update_name_signs(origin,pos2)
+	_fitted_lamp_bases.clear()
 	var active := {}
 	var candidates: Array[Dictionary] = []
 	# Query a bounded local neighborhood. Never scan all resident/city fixtures.
@@ -584,27 +542,47 @@ func _refresh(world_observer: Vector3) -> void:
 			var dist := (Vector2(cell)*CELL_M+Vector2.ONE*CELL_M*0.5).distance_to(pos2)
 			if dist > VISUAL_DISTANCE_M:
 				continue
+			var ids:Array[int]=[]
+			var fitted:Dictionary={}
+			for id:int in _cell_ids[cell]:
+				var item:Dictionary=_fixtures[id]
+				var outward:Vector3=item.outward
+				var base:=_fit_foot(item.base,Vector2(outward.x,outward.z),FixtureMesh.FOOT_RADIUS_M,id,item.elevated)
+				if base.is_finite():
+					ids.append(id)
+					fitted[id]=base
+					_fitted_lamp_bases[id]=base
+			if ids.is_empty():
+				continue
 			var group: Node3D = _fixture_cells.get(cell)
 			var detail := dist < DETAIL_M
+			if group!=null and group.get_meta("fitted",{})!=fitted:
+				group.hide()
+				(group.get_child(2) as StaticBody3D).collision_layer=0
+				group.queue_free()
+				_fixture_cells.erase(cell)
+				group=null
 			if group == null:
-				group = _mount_cell(cell,detail)
+				group = _mount_cell(cell,detail,ids,fitted)
 			elif detail != bool(group.get_meta("detail")) and absf(dist-DETAIL_M) > 8.0:
 				group.set_meta("detail",detail)
 				for surface in 2:
 					group.get_child(surface).multimesh.mesh = _high[surface] if detail else _low[surface]
 			active[cell] = true
 			if _night:
-				for i: int in _cell_ids[cell]:
+				for i: int in ids:
 					if _broken_lamps.has(str(i)):
 						continue
-					var d := observer.distance_squared_to(_fixtures[i].head)
+					var d := observer.distance_squared_to(_fitted_head(i))
 					if d <= LIGHT_DISTANCE_M*LIGHT_DISTANCE_M:
 						candidates.append({"id":i,"d":d*0.90 if _assignments.has(i) else d})
 	for cell: Vector2i in _fixture_cells.keys():
 		if not active.has(cell):
 			_fixture_cells[cell].hide()
+			(_fixture_cells[cell].get_child(2) as StaticBody3D).collision_layer=0
 			_fixture_cells[cell].queue_free()
 			_fixture_cells.erase(cell)
+	_update_name_signs(origin,pos2)
 	if not _night:
 		return
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -618,6 +596,7 @@ func _refresh(world_observer: Vector3) -> void:
 			_spots[i].hide()
 	for id in desired:
 		if _assignments.has(id):
+			_spots[_assignments.find(id)].position=_fitted_head(id)
 			continue
 		var slot := _assignments.find(-1)
 		_assignments[slot] = id
@@ -625,8 +604,14 @@ func _refresh(world_observer: Vector3) -> void:
 		_spots[slot].spot_range = SPOT_RANGE_M if bridge else CITY_RANGE_M
 		_spots[slot].spot_angle = SPOT_ANGLE_DEG if bridge else CITY_ANGLE_DEG
 		_spots[slot].light_energy = SPOT_ENERGY if bridge else CITY_ENERGY
-		_spots[slot].position = _fixtures[id].head
+		_spots[slot].position = _fitted_head(id)
 		_spots[slot].show()
+
+
+
+func _fitted_head(id:int)->Vector3:
+	var item:Dictionary=_fixtures[id]
+	return Vector3(item.head)+Vector3(_fitted_lamp_bases[id])-Vector3(item.base)
 
 
 func _update_pavement() -> void:

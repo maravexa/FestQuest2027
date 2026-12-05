@@ -11,6 +11,7 @@ const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const Sidewalks := preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const SignalController := preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
 const Catalog := preload("res://ff27/scripts/roads/rochester_signal_catalog.gd")
+const Clearance := preload("res://ff27/scripts/roads/rochester_fixture_clearance.gd")
 const Stops := preload("res://ff27/scripts/roads/rochester_stop_signs.gd")
 const Markings := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const Layout := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
@@ -28,6 +29,7 @@ var sites: Dictionary = {}
 var loaded: Dictionary = {}
 var controllers: Dictionary = {}
 var _routing_controls: Dictionary = {}
+var _pending_stop_tiles: Dictionary={}
 var _signals_by_source: Dictionary = {}
 var _broken_masts: Dictionary = {}
 var _elapsed := 0.0
@@ -36,6 +38,9 @@ var _paint: ShaderMaterial
 var valid_catalog := false
 var bicycle:=Bicycle.new()
 var stop_signs:=Stops.new()
+## Only production's streamed Rochester scene owns physical parcel geometry.
+## A reusable plan/test controller can run without a scenery residency map.
+var fixture_map:Node3D
 
 
 func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
@@ -50,6 +55,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 	_routing_controls.clear()
 	_signals_by_source.clear()
 	_broken_masts.clear()
+	_pending_stop_tiles.clear()
 	valid_catalog=FileAccess.get_sha256(GIS)==Catalog.PACK_SHA256
 	set_process(valid_catalog)
 	if not valid_catalog:
@@ -308,7 +314,12 @@ static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,samp
 
 
 func mount_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void:
-	stop_signs.mount_tile(root,tile,origin,sampler)
+	if not is_instance_valid(fixture_map) or stop_signs.tile_guard_ready(tile,
+			func(base:Vector3)->bool: return Clearance.ready(fixture_map,base,root)):
+		_mount_stop_tile(root,tile,origin,sampler)
+	else:
+		_pending_stop_tiles[tile]={"root":weakref(root),"origin":origin,
+			"sample":sampler,"sampler_owner":sampler.get_object()}
 	var key:="%d,%d"%[tile.x,tile.y]
 	var in_tile: Array=sites_by_tile.get(key,[])
 	if _paint==null:
@@ -358,7 +369,39 @@ func _process(delta:float)->void:
 		refresh(camera.global_position)
 
 
+func _guard(root:Node3D,sampler:Callable)->Callable:
+	if not is_instance_valid(fixture_map):
+		return Callable()
+	return func(base:Vector3,out:Vector2,rad:float)->Vector3:
+		return Clearance.fit(fixture_map,base,out,rad,sampler,root)
+
+
+func _mount_stop_tile(root:Node3D,tile:Vector2i,origin:Vector2,sampler:Callable)->void:
+	stop_signs.mount_tile(root,tile,origin,sampler,_guard(root,sampler))
+
+
+func _foot_stamp(base:Vector3)->String:
+	return Clearance.neighborhood_stamp(fixture_map,base,23.0) if is_instance_valid(fixture_map) else ""
+
+
+func _refresh_stop_tiles()->void:
+	var mounted:=0
+	for tile:Vector2i in _pending_stop_tiles.keys():
+		var job:Dictionary=_pending_stop_tiles[tile]
+		var root:Node3D=job.root.get_ref()
+		if not is_instance_valid(root) or root.is_queued_for_deletion():
+			_pending_stop_tiles.erase(tile)
+			continue
+		if mounted>=2 or not root.is_inside_tree() or not stop_signs.tile_guard_ready(tile,
+				func(base:Vector3)->bool: return Clearance.ready(fixture_map,base,root)):
+			continue
+		_mount_stop_tile(root,tile,job.origin,job.sample)
+		_pending_stop_tiles.erase(tile)
+		mounted+=1
+
+
 func refresh(eye:Vector3)->void:
+	_refresh_stop_tiles()
 	var by_distance: Array=[]
 	for id: String in loaded.keys():
 		var root_node: Node3D=loaded[id].root.get_ref() as Node3D
@@ -373,22 +416,25 @@ func refresh(eye:Vector3)->void:
 	by_distance.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		return a.d<b.d if a.d!=b.d else a.id<b.id)
 	var desired: Dictionary={}
+	var retiring:Dictionary={}
 	for i in mini(MAX_VISUAL,by_distance.size()):
 		desired[by_distance[i].id]=true
 	for id: String in controllers.keys():
 		var instance: Dictionary=controllers[id]
-		if not desired.has(id) or not is_instance_valid(instance.visual) or not is_instance_valid(instance.control):
+		if not desired.has(id) or not is_instance_valid(instance.visual) or not is_instance_valid(instance.control) \
+				or instance.get("foot_stamp","")!=_foot_stamp(sites[id].center):
 			if is_instance_valid(instance.visual):
 				instance.visual.hide()
 				instance.visual.queue_free()
 			if is_instance_valid(instance.control):
 				instance.control.queue_free()
 			controllers.erase(id)
+			retiring[id]=true # Allow the old visual name to leave the tree before reuse.
 		else:
 			instance.control.advance(_elapsed-float(instance.synced))
 			instance.synced=_elapsed
 	for id: String in desired:
-		if not controllers.has(id):
+		if not controllers.has(id) and not retiring.has(id):
 			_spawn(id)
 
 
@@ -408,8 +454,10 @@ func _spawn(id:String)->void:
 		control.approaches[key].stop_to=state.stops[key][1]
 	control.track_mast_damage(_broken_masts.get_or_add(id,{}))
 	control.mount_visuals(root_node,container.origin,container.sample,
-		func(base:Vector3)->Vector3: return _clear_vehicle_mast(base,state.plan.crossings,root_node,container.sample))
-	controllers[id]={"control":control,"visual":root_node.get_node_or_null(state.plan.visual_name),"synced":_elapsed}
+		func(base:Vector3)->Vector3: return _clear_vehicle_mast(base,state.plan.crossings,root_node,container.sample),
+		_guard(root_node,container.sample))
+	controllers[id]={"control":control,"visual":root_node.get_node_or_null(state.plan.visual_name),
+		"synced":_elapsed,"foot_stamp":_foot_stamp(state.center)}
 
 
 func _clear_vehicle_mast(base:Vector3,crossings:Array,root_node:Node3D,sampler:Callable)->Vector3:

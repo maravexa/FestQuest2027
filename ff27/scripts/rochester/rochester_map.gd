@@ -46,6 +46,7 @@ const NoiseWalls = preload("res://ff27/scripts/roads/rochester_noise_walls.gd")
 const HighwayDividers := preload("res://ff27/scripts/roads/rochester_highway_dividers.gd")
 const BridgeFraming := preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
 const CurbRamps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
+const FixtureClearance := preload("res://ff27/scripts/roads/rochester_fixture_clearance.gd")
 const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
@@ -346,6 +347,7 @@ func _initialize_map() -> void:
 	_initial_phase = "traffic_signals"
 	_boot_activity("Installing traffic signals and road markings")
 	_signal_network=SignalNetwork.new()
+	_signal_network.fixture_map=self
 	add_child(_signal_network)
 	_stream_slice_start = Time.get_ticks_usec()
 	var tick := Callable(self,"_yield_if_budget") if _pace_initial_load else Callable()
@@ -1371,7 +1373,8 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 			_make_streetscape(root,origin)
 		if is_instance_valid(_west_main_signals):
 			_west_main_signals.mount_visuals(root,origin,ground_sampler.sample,
-				func(base:Vector3)->Vector3: return Streetscape.clear_fixture(_west_main_streetscape,base))
+				func(base:Vector3)->Vector3: return Streetscape.clear_fixture(_west_main_streetscape,base),
+				func(base:Vector3,out:Vector2,rad:float)->Vector3: return FixtureClearance.fit(self,base,out,rad,ground_sampler.sample,root))
 	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
 	_noise_walls.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0

@@ -41,8 +41,10 @@ func _exercise()->void:
 			var pads:Array=map._west_main_streetscape.tactile
 			var nearest:=INF
 			var pole_count:=0
-			for f:Dictionary in lighting._fixtures:
-				var base:Vector3=f.base
+			lighting._refresh(MapContext.instance.player.global_position)
+			for id:int in lighting._fitted_lamp_bases:
+				var f:Dictionary=lighting._fixtures[id]
+				var base:Vector3=lighting._fitted_lamp_bases[id]
 				var p:=Vector2(base.x,base.z)
 				if p.distance_to(Vector2(-95.8,-274.5))>30.0:
 					continue

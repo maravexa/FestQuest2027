@@ -81,7 +81,7 @@ func state(id:String,phase:Dictionary,elapsed:float)->Dictionary:
 		"provenance":crossing.provenance,"clearance_s":clear_s}
 
 
-func mount(parent:Node3D,origin:Vector2)->void:
+func mount(parent:Node3D,origin:Vector2,fixture_guard:Callable=Callable())->void:
 	if crossings.is_empty():
 		return
 	_prepare_library()
@@ -96,7 +96,7 @@ func mount(parent:Node3D,origin:Vector2)->void:
 	_face_ids.clear()
 	for id:String in crossings:
 		var crossing:Dictionary=crossings[id]
-		for ends:Array in [[crossing.a,crossing.b,crossing.out_a],[crossing.b,crossing.a,crossing.out_b]]:
+		for ends:Array in [[crossing.a,crossing.b,crossing.out_a,0],[crossing.b,crossing.a,crossing.out_b,1]]:
 			var at:Vector3=ends[0]
 			var toward:Vector3=ends[1]-at
 			toward.y=0.0
@@ -106,12 +106,20 @@ func mount(parent:Node3D,origin:Vector2)->void:
 			var away:Vector2=ends[2]
 			var clearance:=float(crossing.half_depth_m)+0.25
 			var base:=at-toward*HEAD_OFFSET_M+Vector3(away.x*clearance,0.13,away.y*clearance)
+			if fixture_guard.is_valid():
+				var safe:Vector3=fixture_guard.call(base,Vector2(-toward.x,-toward.z),0.095)
+				if not safe.is_finite():
+					continue
+				base=safe
 			var pose:=Transform3D(Basis.looking_at(toward,Vector3.UP,true),base+Vector3.UP*HEAD_HEIGHT_M-shift)
 			housing.append(pose)
 			displays.append(pose.translated_local(Vector3(0.0,0.0,0.081)))
 			posts.append(Transform3D(Basis.IDENTITY,base+Vector3.UP*0.99-shift))
 			_face_ids.append(id)
-			heads.append({"source_id":id,"base":base,"face":pose.basis.z,"across":toward})
+			heads.append({"source_id":id,"base":base,"face":pose.basis.z,"across":toward,"side":ends[3]})
+	if heads.is_empty():
+		group.queue_free()
+		return
 	var columns := _batch(group,_mesh_cache.post,posts,"PedestrianPosts")
 	var housings := _batch(group,_mesh_cache.case,housing,"PedestrianHousings")
 	var faces := _batch(group,_mesh_cache.face,displays,"PedestrianDisplays",true)
@@ -130,7 +138,7 @@ func mount(parent:Node3D,origin:Vector2)->void:
 		hitboxes.add_child(pole)
 		var mount_pose := Transform3D(Basis.IDENTITY,base)
 		var fixture := hitboxes.own_fixture(pole,mount_pose,_broken,
-			_head_key(_face_ids[i],i%2),Breakaway.SIGN,_on_head_break)
+			_head_key(_face_ids[i],int(heads[i].side)),Breakaway.SIGN,_on_head_break)
 		Breakaway.register_batched(fixture,columns,i,posts[i])
 		Breakaway.register_batched(fixture,housings,i,housing[i])
 		Breakaway.register_batched(fixture,faces,i,displays[i],true)

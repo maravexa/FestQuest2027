@@ -11,6 +11,7 @@ case "${1:-}" in
   --curb-ramps) capture=tools/verify_rochester_curb_ramps.gd; required=network-crosswalk-fit.png ;;
   --stop-sign) capture=tools/verify_rochester_stop_signs.gd; required=result.json ;;
   --cold-release) export FQ_LOADING_COLD_ONLY=1; capture=tools/verify_festquest_loading_veil.gd; required=run.log ;;
+  --fixture-clearance) export FQ_FIXTURE_CAPTURE=1; capture=tools/verify_rochester_fixture_clearance.gd; required=result.json ;;
   --waypoints) export FQ_ROCHESTER_CAPTURE=1; capture=tools/verify_festquest_rochester_waypoints.gd; required=map-fast-travel-prompt.png ;;
   --movement-hud) export FQ_NATIVE_MOVEMENT_HUD=1; capture=tools/verify_rochester_movement_hud.gd; required=cruise.png ;;
   --corridor-drive) export FQ_BROAD_NATIVE=1; capture=tools/verify_rochester_broad_south.gd; required=result.json ;;
@@ -28,7 +29,7 @@ case "${1:-}" in
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--curb-ramps|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--curb-ramps|--fixture-clearance|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac

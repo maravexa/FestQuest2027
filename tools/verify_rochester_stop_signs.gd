@@ -95,7 +95,16 @@ func _exercise()->void:
 	_check("a real loaded Rochester tile mounts the stop-sign prototype", is_instance_valid(fixture))
 	if is_instance_valid(fixture):
 		var face_y:float=NAN
+		var render_post:=post
 		var face_count:=0
+		var expected_key:="%s:%s"%[row[10],row[8]]
+		var baked_forms:Array=fixture.get_meta(&"source_forms",[])
+		for placed:Dictionary in baked_forms:
+			if placed.key==expected_key:
+				var local:Transform3D=placed.form
+				var at:Vector3=fixture.to_global(local.origin)
+				render_post=Vector2(at.x,at.z)
+				break
 		# Headless RenderingServer is a dummy and cannot read back MultiMesh
 		# transforms. Check placement math there; the native fixture reads RID.
 		if DisplayServer.get_name()=="headless":
@@ -105,18 +114,18 @@ func _exercise()->void:
 		else:
 			for i in fixture.multimesh.instance_count:
 				var form:=fixture.global_transform*fixture.multimesh.get_instance_transform(i)
-				if Vector2(form.origin.x,form.origin.z).distance_to(post)<0.07:
+				if Vector2(form.origin.x,form.origin.z).distance_to(render_post)<0.07:
 					face_count+=int(form.basis.z.dot(-heading)>0.98)
 					face_y=form.origin.y+Stops.SIGN_BOTTOM_M+Stops.SIGN_WIDTH_M*0.5
 		_check("mapped sign is on the driver's right, physically oriented towards the incoming lane",
-			face_count==1 and (post-point).dot(right)>float(row[12]) and is_finite(face_y))
+			face_count==1 and (render_post-point).dot(right)>float(row[12]) and is_finite(face_y))
 		if DisplayServer.get_name()!="headless" and is_finite(face_y):
 			var camera:=Camera3D.new()
 			map.add_child(camera)
 			var view:=lane-head*9.5
 			camera.global_position=Vector3(view.x,y+1.53,view.y)
 			camera.fov=52.0
-			camera.look_at(Vector3(post.x,face_y-0.25,post.y),Vector3.UP)
+			camera.look_at(Vector3(render_post.x,face_y-0.25,render_post.y),Vector3.UP)
 			camera.make_current()
 			tree.paused=true
 			for sample in 4:
