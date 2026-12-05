@@ -20,6 +20,10 @@ signal map_load_completed(map_id: StringName)
 
 ## The shipped Overworld target is also prefetched by the loading screen.
 const ROCHESTER_SCENE := "res://ff27/scenes/maps/map_fq_rochester.tscn"
+const ROAD_LAB_ID := &"fq_road_lab"
+const ROAD_LAB_SCENE := "res://ff27/scenes/maps/map_fq_road_lab.tscn"
+const WorldPackStore := preload("res://ff27/scripts/world_packs/world_pack_store.gd")
+var last_world_pack_error := ""
 
 ## map_id -> scene path. Author additional maps here, or call register_map_scene() at runtime.
 @export var map_scenes: Dictionary = {
@@ -72,10 +76,21 @@ func register_map_scene(map_id: StringName, scene_path: String) -> void:
 ## Resolves a map_id to its scene path: authored ids first, then the procedural prefix
 ## fallback. Empty string when the id is unknown either way.
 func _scene_path_for(map_id: StringName) -> String:
+	if map_id==ROAD_LAB_ID:
+		return ROAD_LAB_SCENE if can_author_road_lab() or world_pack_available() else ""
 	if map_scenes.has(map_id):
 		return map_scenes[map_id]
 	var prefix: StringName = StringName(String(map_id).get_slice("_", 0))
 	return PROCEDURAL_SCENES.get(prefix, "")
+
+
+static func can_author_road_lab() -> bool:
+	return OS.has_feature("editor") and DevTools.is_dev_tools_enabled()
+
+
+static func world_pack_available() -> bool:
+	var result:=WorldPackStore.new().enabled_ids_for(str(ROAD_LAB_ID))
+	return result.ok and not result.pack_ids.is_empty()
 
 
 ## Swaps to map_id, seating the player at spawn_name (or the map's default spawn). Safe to
@@ -139,6 +154,15 @@ func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName,
 			instance.free()
 		push_warning("MapRouter: '%s' is not an overworld map" % map_id)
 		return false
+	if map_id==ROAD_LAB_ID:
+		last_world_pack_error=""
+		if not can_author_road_lab() and (not world_pack_available() or not new_map.prepare_world_for_entry()):
+			last_world_pack_error=str(new_map._pack_error)
+			if last_world_pack_error.is_empty():
+				last_world_pack_error="No readable World Pack is enabled for Road Lab."
+			new_map.free()
+			push_warning("MapRouter: "+last_world_pack_error)
+			return false
 
 	var ctx := MapContext.instance
 	var previous: StringName = current_map_id

@@ -2671,6 +2671,11 @@ func _open_maps_panel() -> void:
 	if router:
 		for id: Variant in router.map_scenes:
 			_add_map_entry(StringName(id), String(id).capitalize(), current)
+		if OS.has_feature("editor") and DevTools.is_dev_tools_enabled():
+			if current==MapRouter.ROAD_LAB_ID:
+				_add_action_entry("Reload Road Lab (apply saved roads)", _travel_to.bind(MapRouter.ROAD_LAB_ID))
+			else:
+				_add_map_entry(MapRouter.ROAD_LAB_ID,"Road Lab (flat test world)",current)
 	if ProceduralMapRegistry.is_procedural_id(current) and not ProceduralMapRegistry.is_dungeon_id(current):
 		_add_map_entry(current, "%s (current)" % String(current), current)
 		if not ProceduralMapRegistry.is_blank_id(current):

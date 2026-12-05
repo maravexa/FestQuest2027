@@ -17,6 +17,7 @@ signal main_menu_requested
 signal quit_requested
 signal vr_requested(map_id: StringName)
 signal leave_vr_requested
+signal world_pack_requested
 
 ## Set true by the controller while the quit confirmation is showing on top, so this menu stops
 ## acting on Esc (the confirmation dialog owns the key then).
@@ -34,6 +35,8 @@ var _performance_panel: OverworldPerformancePanel = null
 var _resume_button: Button = null
 var _vr_launch_buttons: Array[Button] = []
 var _leave_vr_button: Button = null
+var _pack_button: Button
+var _pack_problem: Label
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -89,6 +92,17 @@ func _build_ui() -> void:
 	MenuStyle.style_menu_button(_leave_vr_button, 18, 280, 48)
 	_leave_vr_button.pressed.connect(func() -> void: leave_vr_requested.emit())
 	vbox.add_child(_leave_vr_button)
+
+	_pack_button=Button.new()
+	MenuStyle.style_menu_button(_pack_button, 18, 280, 48)
+	_pack_button.pressed.connect(func() -> void: world_pack_requested.emit())
+	vbox.add_child(_pack_button)
+	_pack_problem=Label.new()
+	_pack_problem.custom_minimum_size.x=260
+	_pack_problem.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(_pack_problem,UITextStandard.Role.CAPTION)
+	vbox.add_child(_pack_problem)
+	_pack_problem.hide()
 
 	var controls_button := Button.new()
 	controls_button.text = "Controls"
@@ -155,15 +169,18 @@ func _add_vr_button(vbox: VBoxContainer, text: String, map_id: StringName) -> vo
 	vbox.add_child(button)
 
 
-func popup(in_overworld: bool = false, in_hosted_vr: bool = false) -> void:
+func popup(in_overworld: bool = false, in_hosted_vr: bool = false, pack_mode: int = 0) -> void:
 	if _is_overworld_accent != in_overworld:
 		_is_overworld_accent = in_overworld
 		var accent := OVERWORLD_ACCENT if in_overworld else MenuStyle.POPUP_BORDER_GOLD
 		MenuStyle.apply_popup_panel(_frame, accent)
 		UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"color": accent})
 	for button: Button in _vr_launch_buttons:
-		button.visible = in_overworld
-	_leave_vr_button.visible = in_hosted_vr
+		button.visible = in_overworld and pack_mode!=2
+	_leave_vr_button.visible = in_hosted_vr and pack_mode!=2
+	_pack_button.visible=pack_mode!=0
+	_pack_button.text="Return from Road Lab" if pack_mode==2 else "Play World Pack · Road Lab"
+	_pack_problem.hide()
 	input_blocked = false
 	visible = true
 	_controls_panel.visible = false
@@ -171,6 +188,11 @@ func popup(in_overworld: bool = false, in_hosted_vr: bool = false) -> void:
 	_performance_panel.close()
 	_menu_root.visible = true
 	_resume_button.grab_focus.call_deferred()
+
+func report_world_pack_problem(message: String) -> void:
+	_pack_problem.text=message
+	_pack_problem.show()
+
 
 func _on_controls() -> void:
 	_menu_root.visible = false

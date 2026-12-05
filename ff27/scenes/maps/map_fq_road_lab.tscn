@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ff27/scripts/roads/road_lab_map.gd" id="1"]
+
+[node name="RoadLab" type="Node3D"]
+script = ExtResource("1")
+map_id = &"fq_road_lab"
+display_name = "Road Lab"
+default_spawn_path = NodePath("Spawn")
+[node name="Spawn" type="Marker3D" parent="."]
+position = Vector3(-307, 1.7, -81)

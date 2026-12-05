@@ -13,7 +13,7 @@ const VAMPIRATES_ENTRY: StringName = &"island_27_crimson"
 
 static func for_map(map_id: StringName) -> Kind:
 	match map_id:
-		APARTMENT, ROCHESTER:
+		APARTMENT, ROCHESTER, &"fq_road_lab":
 			return Kind.OVERWORLD
 		&"festival", &"plaza":
 			return Kind.YOUNGER_SCROLLS

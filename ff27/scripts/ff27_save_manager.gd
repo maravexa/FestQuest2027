@@ -121,6 +121,11 @@ func _unhandled_input(event: InputEvent) -> void:
 ## ---- SAVE ----
 
 func save_game(slot: String) -> bool:
+	var ctx := _map_context()
+	if ctx != null and is_instance_valid(ctx.active_map) and ctx.active_map.has_method("allow_game_save") \
+			and not ctx.active_map.call("allow_game_save"):
+		save_failed.emit(slot, "Leave the Road Lab before saving your game. Road drafts save separately in Roads.")
+		return false
 	if _hosted_vr:
 		save_failed.emit(slot, "Exit VR before saving your Overworld game.")
 		return false

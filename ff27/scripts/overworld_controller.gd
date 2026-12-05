@@ -29,6 +29,8 @@ var _loading_screen: LoadingScreen = null
 # StyledConfirmDialog as a final confirmation before exiting.
 var _pause_layer: CanvasLayer = null
 var _pause_menu: OverworldPauseMenu = null
+var _pack_return_map: StringName = &""
+var _pack_return_pose := Transform3D.IDENTITY
 var _quit_dialog: StyledConfirmDialog = null
 var _paused: bool = false
 var _vr_transitioning: bool = false
@@ -572,6 +574,7 @@ func _open_pause() -> void:
 		_pause_menu.quit_requested.connect(_on_pause_quit_requested)
 		_pause_menu.vr_requested.connect(_on_launch_vr)
 		_pause_menu.leave_vr_requested.connect(_on_leave_vr)
+		_pause_menu.world_pack_requested.connect(_on_world_pack)
 		_pause_layer.add_child(_pause_menu)
 
 	# Free the cursor so the menu is clickable, then pause the tree.
@@ -580,7 +583,45 @@ func _open_pause() -> void:
 	get_tree().paused = true
 	var ctx := MapContext.instance
 	var in_overworld := ctx != null and ctx.active_map != null and FestQuestMapLayer.for_map(ctx.active_map.map_id) == FestQuestMapLayer.Kind.OVERWORLD
-	_pause_menu.popup(in_overworld, FF27SaveManager.is_hosted_vr())
+	var pack_mode:=0
+	if in_overworld:
+		if ctx.active_map.map_id==MapRouter.ROAD_LAB_ID:
+			pack_mode=2
+		elif MapRouter.world_pack_available() and (not ctx.active_map.has_method("is_driving") or not ctx.active_map.call("is_driving")):
+			pack_mode=1
+	_pause_menu.popup(in_overworld, FF27SaveManager.is_hosted_vr(),pack_mode)
+
+
+func _on_world_pack() -> void:
+	var router:=get_node_or_null("../MapRouter") as MapRouter
+	var ctx:=MapContext.instance
+	if _vr_transitioning or router==null or ctx==null or not is_instance_valid(ctx.player):
+		return
+	_vr_transitioning=true
+	if router.current_map_id==MapRouter.ROAD_LAB_ID:
+		var target:=_pack_return_map if _pack_return_map!=&"" else FestQuestMapLayer.ROCHESTER
+		var restore_pose:=_pack_return_map!=&""
+		_on_pause_resume()
+		await router.transition_to(target)
+		if router.current_map_id==target:
+			if restore_pose:
+				ctx.player.global_transform=_pack_return_pose
+				ctx.player.velocity=Vector3.ZERO
+				ctx.player.reset_physics_interpolation()
+			_pack_return_map=&""
+	else:
+		_pack_return_map=router.current_map_id
+		_pack_return_pose=ctx.player.global_transform
+		_on_pause_resume()
+		await router.transition_to(MapRouter.ROAD_LAB_ID)
+		if router.current_map_id!=MapRouter.ROAD_LAB_ID:
+			_pack_return_map=&""
+			_vr_transitioning=false
+			_open_pause()
+			_pause_menu.report_world_pack_problem(router.last_world_pack_error if not router.last_world_pack_error.is_empty()
+				else "No readable World Pack is enabled for Road Lab.")
+			return
+	_vr_transitioning=false
 
 
 ## Ignore zone-triggered writes from the temporary startup map.
