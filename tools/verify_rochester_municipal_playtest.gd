@@ -52,6 +52,8 @@ func _exercise() -> void:
 		await tree.process_frame
 	_check("far-only road art builds asynchronously from production street data",map._distant_roads_ribbons>34000)
 	var sampled:=selected.size()
+	if sampled==POINTS.size():
+		_check_cross_city_route(map)
 	if sampled==POINTS.size() and not OS.get_cmdline_user_args().has("only-probes"):
 		await _drive_municipal_corridor(map,player,"Campbell Street",[
 			Vector2(-2530.0,-589.42),Vector2(-2561.94,-589.89),Vector2(-2663.42,-592.65),
@@ -200,3 +202,14 @@ func _drive_municipal_corridor(map:Node3D,player:CharacterBody3D,street:String,p
 	_check("%s full production drive %d/%d legs, %d tiles, %.2f m max drift, %d/%d grounded" %
 		[street,leg,points.size(),tiles.size(),error,grounded,frames],
 		leg==points.size() and tiles.size()>=2 and error<4.1 and grounded>frames*0.95 and interruptions<5)
+
+func _check_cross_city_route(map:Node3D) -> void:
+	var from:=Vector2(-2703.38,-594.08)
+	var to:=Vector2(3294.11,-1330.50)
+	var h:float=map._deck_height(from,0.0,"Campbell Street")
+	var route:Dictionary=map.route_to_waypoint(Vector3(from.x,h,from.y),to)
+	var labels:PackedStringArray=route.get("road_names",PackedStringArray())
+	var metres:=float(route.get("length_m",0.0))
+	_check("ordinary GPS connects the previously missing east and west streets (%.0f m)" % metres,
+		route.get("status","")=="ok" and metres>=from.distance_to(to)-0.2
+		and metres<from.distance_to(to)*1.80 and labels.has("Campbell Street") and labels.has("Parsells Avenue"))
