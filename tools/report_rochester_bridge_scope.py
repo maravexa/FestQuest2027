@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Join the official structures bounding-box export, Rochester city boundary
-and *native* grade verification. Emit one reviewable CSV record per NYSDOT BIN.
-Usage: report_rochester_bridge_scope.py inventory.json city-26918.json native.json OUTPUT.csv
+and *native* grade verification. Emit one reviewable TSV record per NYSDOT BIN.
+Usage: report_rochester_bridge_scope.py inventory.json city-26918.json native.json OUTPUT.tsv
 """
 import csv,json,sys,collections
 from bake_rochester_bridge_framing import KNOWN,FAMILIES,signatures
@@ -15,7 +15,7 @@ def main():
     src,city,native,output=sys.argv[1:];obs=json.load(open(native)); rings=[ring for f in json.load(open(city))['features'] for ring in f['geometry']['rings']]
     totals=collections.defaultdict(collections.Counter)
     with open(output,'w',newline='') as f:
-        w=csv.writer(f,lineterminator='\n')
+        w=csv.writer(f,delimiter='\t',lineterminator='\n')
         w.writerow('bin in_city carried crossed disposition grade_before_pct_4m grade_after_pct_4m grade_after_pct_1m median_abs_evidence_error_m split_steps'.split())
         for fea in sorted(json.load(open(src))['features'],key=lambda f:str(f['attributes']['BIN'])):
             a=fea['attributes'];pt=fea['geometry'];bi=str(a['BIN']);v=obs.get(bi,{})
@@ -27,6 +27,7 @@ def main():
             elif not (7.5<=float(a.get('BridgeLengthft') or 0)*.3048<=340 and 1<=int(a.get('NumberOfSpans') or 0)<=12):kind='outside supported span dimensions'
             else:kind='eligible carrier not securely matched'
             for region in (['regional','city'] if inc else ['regional']):totals[region][kind]+=1
-            w.writerow([bi,'yes' if inc else 'no',a.get('Carried'),a.get('Crossed'),kind]+[v.get(k,'') for k in ['before_4m_pc','after_4m_pc','after_pc','deck_p50_error_m','port_steps']])
+            fields=[bi,'yes' if inc else 'no',a.get('Carried'),a.get('Crossed'),kind]+[v.get(k) for k in ['before_4m_pc','after_4m_pc','after_pc','deck_p50_error_m','port_steps']]
+            w.writerow(['-' if value is None else (str(value).strip() or '-') for value in fields])
     print(dict(totals))
 if __name__=='__main__':main()
