@@ -38,6 +38,7 @@ var include_profile_pack := true
 var _panel: PanelContainer = null
 var _title_label: Label = null
 var _list: VBoxContainer = null
+var _scroll: ScrollContainer
 var _preview_file: String = ""
 var _title_text: String = "Save to Modpack"
 
@@ -78,6 +79,8 @@ func _build_ui() -> void:
 
 	# Scrolled: a player may have many packs, and the dialog must not grow past the screen.
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
+	scroll.follow_focus = true
 	scroll.custom_minimum_size = Vector2(PANEL_WIDTH - 40, ROW_HEIGHT * 5)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -108,6 +111,28 @@ func setup(title_text: String, file_name: String = "") -> void:
 func popup() -> void:
 	_rebuild()
 	visible = true
+	_layout.call_deferred()
+	if _list.get_child_count() > 0 and _list.get_child(0) is Button:
+		(_list.get_child(0) as Button).grab_focus.call_deferred()
+
+
+func _ready() -> void:
+	resized.connect(_layout)
+
+
+func _layout() -> void:
+	if not visible:
+		return
+	var safe := preload("res://shared/ui/design/safe_region.gd").insets(self)
+	var room := size - Vector2(safe.x + safe.z, safe.y + safe.w)
+	var width := maxf(220, minf(PANEL_WIDTH, room.x - 48))
+	_panel.custom_minimum_size.x = width
+	_scroll.custom_minimum_size = Vector2(width - 40, minf(ROW_HEIGHT * 5, maxf(64, room.y - 220)))
+	var center := _panel.get_parent() as CenterContainer
+	center.offset_left = safe.x
+	center.offset_right = -safe.z
+	center.offset_top = safe.y
+	center.offset_bottom = -safe.w
 
 
 func _rebuild() -> void:
@@ -146,6 +171,7 @@ func _add_row(mod_id: String, display_name: String, dir: String, note: String) -
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.clip_text = true
 	btn.text = ""
+	btn.accessibility_name = display_name
 	btn.pressed.connect(func() -> void: chosen.emit(mod_id, dir))
 	_list.add_child(btn)
 
@@ -192,7 +218,7 @@ func _preview_path(dir: String) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or not preload("res://shared/ui/overlay_host.gd").is_active(self):
 		return
 	if event.is_action_pressed(&"ui_cancel"):
 		accept_event()

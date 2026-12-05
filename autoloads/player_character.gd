@@ -143,6 +143,10 @@ func get_selected_cosmetics() -> Dictionary:
 	return get_cosmetics(get_selected_id())
 
 
+func has_cosmetics_override(id: StringName) -> bool:
+	return _cosmetics.has(String(id))
+
+
 ## Stores `cosmetics` for `id`, persists, and signals cosmetics_changed. No-op for a non-playable id.
 func set_cosmetics(id: StringName, cosmetics: Dictionary) -> void:
 	if not CharacterRoster.is_playable(id):

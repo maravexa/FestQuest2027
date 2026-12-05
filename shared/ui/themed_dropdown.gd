@@ -297,14 +297,21 @@ func _refresh_custom_face_color() -> void:
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		add_theme_color_override(state, col)
 
+## Opt into normal arrow traversal on the closed face. The list still uses up/down.
+var arrows_open_popup := true
+var prefer_selected_match := false
+
 func _gui_input(event: InputEvent) -> void:
 	if disabled or not use_custom_popup:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
 		_toggle_custom_popup()
+	elif event is InputEventJoypadButton and event.is_action_pressed(&"ui_accept"):
+		accept_event()
+		_show_custom_popup()
 	elif event is InputEventKey and event.pressed:
-		if event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_DOWN, KEY_UP]:
+		if event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER] or arrows_open_popup and event.keycode in [KEY_DOWN, KEY_UP]:
 			accept_event()
 			_show_custom_popup()
 		elif event.unicode >= 32 and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
@@ -317,15 +324,24 @@ func _input(event: InputEvent) -> void:
 		if _custom_panel.get_global_rect().has_point(event.position) or _search.get_global_rect().has_point(event.position):
 			_scroll.scroll_vertical += (-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)*maxi(48,_custom_list_font_size()*3)
 			get_viewport().set_input_as_handled();return
+	if _custom_popup_open and (event is InputEventJoypadButton or event is InputEventJoypadMotion or event is InputEventAction):
+		if event.is_action_pressed(&"ui_cancel"):
+			_hide_custom_popup()
+		elif event.is_action_pressed(&"ui_up") or event.is_action_pressed(&"ui_down"):
+			_step_match(-1 if event.is_action_pressed(&"ui_up") else 1)
+		elif event.is_action_pressed(&"ui_accept") and _active_match >= 0 and _active_match < _matches.size():
+			_choose_item(_matches[_active_match])
+		else:
+			return
+		get_viewport().set_input_as_handled()
+		return
 	if not _custom_popup_open or not event is InputEventKey or not event.pressed:
 		return
 	match event.keycode:
 		KEY_ESCAPE:
 			_hide_custom_popup()
 		KEY_DOWN, KEY_UP:
-			if not _matches.is_empty():
-				_active_match = posmod(_active_match + (1 if event.keycode == KEY_DOWN else -1), _matches.size())
-				_mark_active_match()
+			_step_match(1 if event.keycode == KEY_DOWN else -1)
 		KEY_ENTER, KEY_KP_ENTER:
 			if _active_match >= 0 and _active_match < _matches.size():
 				_choose_item(_matches[_active_match])
@@ -335,6 +351,12 @@ func _input(event: InputEvent) -> void:
 		_:
 			return
 	get_viewport().set_input_as_handled()
+
+func _step_match(direction: int) -> void:
+	if not _matches.is_empty():
+		_active_match = posmod(_active_match + direction, _matches.size())
+		_mark_active_match()
+
 
 func _toggle_custom_popup() -> void:
 	if _custom_popup_open:
@@ -466,6 +488,10 @@ func _populate_custom_panel() -> void:
 		if not is_item_disabled(i) and not get_popup().is_item_separator(i):
 			_matches.append(i)
 	_active_match = 0 if not _matches.is_empty() else -1
+	if prefer_selected_match and query.is_empty():
+		var selected_match := _matches.find(selected)
+		if selected_match >= 0:
+			_active_match = selected_match
 	if _custom_rows.get_child_count() == 0:
 		var empty := Label.new()
 		empty.text = "No matches"

@@ -27,6 +27,8 @@ class_name PlayerAvatar
 
 ## The toon material the humanoid skin uses (shared, never mutated). Equipment colours are
 ## duplicates of it via _toon().
+const APPLIED_TATTOO := &"player_avatar_tattoo"
+
 const _SKIN_MAT: ShaderMaterial = preload("res://ff27/materials/toon_player.tres")
 
 ## Name given to each equipment mesh subtree so apply_loadout can find and clear it.
@@ -394,6 +396,9 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	# hairstyle (Surface-Deform-wrapped to the MakeHuman skull) instead of the raw UE asset, so it sits flush;
 	# the conform binds to body_v1's own Head, so no fit offset is needed.
 	var is_mh_body: bool = _has_region_body(model_root)
+	if model_root.has_meta(APPLIED_TATTOO):
+		HumanoidSkin.clear_tattoo(model_root)
+		model_root.remove_meta(APPLIED_TATTOO)
 	var hair_path: String = CosmeticsCatalog.hair_path(cos["hair"])
 	if is_mh_body:
 		hair_path = CosmeticsCatalog.fitted_cosmetic_path(hair_path)
@@ -440,6 +445,11 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
 	# the shim read its legacy keys; neutral (0.5) sliders leave the body untouched, so defaults are safe.
 	HumanoidBodyShape.attach(model_root, cos)
+	if is_mh_body and cos.has("tattoo"):
+		var design := TattooDesign.from_json(cos["tattoo"])
+		if design != null and not design.is_empty():
+			HumanoidSkin.apply_tattoo(model_root, TattooBaker.bake(design, 512))
+			model_root.set_meta(APPLIED_TATTOO, true)
 
 
 ## Re-applies ONLY the hair / eye / skin colour tints to an already-built, already-cosmeticked model —

@@ -12,12 +12,17 @@ signal item_picked(item_id: String)
 signal dismissed
 
 const TILE_PX: int = 96
-const COLUMNS: int = 3
+const OVERLAYS := preload("res://shared/ui/overlay_host.gd")
+const SAFE := preload("res://shared/ui/design/safe_region.gd")
 
 var _renderer: OutfitThumbnailRenderer = null
 var _entries: Array = []          # Array of { "id": String, "name": String, "color": Color }
 var _equipped_id: String = ""
 var _grid: GridContainer = null
+var _panel: PanelContainer
+var _close: Button
+var _scroll: ScrollContainer
+var _initial_tile: Control
 
 
 ## Configures and builds the popup. `entries` is the slot's items ({id,name,color}); `equipped_id` the worn
@@ -27,6 +32,9 @@ func setup(title: String, entries: Array, equipped_id: String, renderer: OutfitT
 	_equipped_id = equipped_id
 	_renderer = renderer
 	_build(title)
+	resized.connect(_layout)
+	_layout()
+	_focus_equipped.call_deferred()
 	_fill_thumbnails()
 
 
@@ -52,7 +60,7 @@ func _build(title: String) -> void:
 	var panel := PanelContainer.new()
 	MenuStyle.apply_popup_panel(panel)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.custom_minimum_size = Vector2(COLUMNS * (TILE_PX + 18) + 36, 480)
+	_panel = panel
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -67,10 +75,8 @@ func _build(title: String) -> void:
 	title_lbl.add_theme_font_size_override("font_size", 20)
 	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	header.add_child(title_lbl)
-	var close_btn := Button.new()
-	close_btn.text = "Close"
-	MenuStyle.style_menu_button(close_btn, 15, 0, 34)
-	close_btn.pressed.connect(func() -> void: dismissed.emit())
+	var close_btn := MenuActionButton.make("Close", func() -> void: dismissed.emit(), {"context": &"main_title", "compact": true})
+	_close = close_btn
 	header.add_child(close_btn)
 
 	var scroll := ScrollContainer.new()
@@ -80,7 +86,8 @@ func _build(title: String) -> void:
 	vbox.add_child(scroll)
 
 	_grid = GridContainer.new()
-	_grid.columns = COLUMNS
+	_scroll = scroll
+	scroll.follow_focus = true
 	_grid.add_theme_constant_override("h_separation", 10)
 	_grid.add_theme_constant_override("v_separation", 10)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -88,6 +95,33 @@ func _build(title: String) -> void:
 
 	for entry: Dictionary in _entries:
 		_grid.add_child(_make_tile(entry))
+
+
+func _layout() -> void:
+	var inset := SAFE.insets(self)
+	var available := size - Vector2(inset.x + inset.z, inset.y + inset.w)
+	var width := minf(660, available.x - 64)
+	_panel.custom_minimum_size = Vector2(width, minf(690, available.y - 64))
+	_grid.columns = clampi(floori((width - 56) / (TILE_PX + 20)), 1, 5)
+	var center := _panel.get_parent() as CenterContainer
+	center.offset_left = inset.x
+	center.offset_right = -inset.z
+	center.offset_top = inset.y
+	center.offset_bottom = -inset.w
+
+
+func _focus_equipped() -> void:
+	if _initial_tile != null:
+		_initial_tile.grab_focus()
+		_scroll.ensure_control_visible.call_deferred(_initial_tile)
+	else:
+		_close.grab_focus()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if OVERLAYS.is_active(self) and event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		dismissed.emit()
 
 
 ## One tile: a thumbnail TextureButton over the item name. Picking it emits item_picked + closes.
@@ -101,6 +135,10 @@ func _make_tile(entry: Dictionary) -> Control:
 	btn.ignore_texture_size = true
 	btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	btn.set_meta("item_id", id)
+	btn.accessibility_name = str(entry.get("name", id))
+	if id == _equipped_id:
+		_initial_tile = btn
+		btn.accessibility_name += ", equipped"
 	# Framed background; gold border on the equipped item.
 	var frame := StyleBoxFlat.new()
 	frame.bg_color = Color(0.12, 0.12, 0.16, 0.95)
@@ -111,17 +149,25 @@ func _make_tile(entry: Dictionary) -> Control:
 	panel.add_theme_stylebox_override("panel", frame)
 	panel.custom_minimum_size = Vector2(TILE_PX, TILE_PX)
 	panel.add_child(btn)
+	var focus := ReferenceRect.new()
+	focus.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	focus.border_color = PanelButtonFocus.RING_COLOR
+	focus.border_width = PanelButtonFocus.RING_WIDTH
+	focus.editor_only = false
+	focus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus.hide()
+	btn.add_child(focus)
+	btn.focus_entered.connect(focus.show)
+	btn.focus_exited.connect(focus.hide)
 	btn.pressed.connect(func() -> void: item_picked.emit(id))
 	col.add_child(panel)
 
 	var name_lbl := Label.new()
-	name_lbl.text = str(entry.get("name", id))
+	name_lbl.text = str(entry.get("name", id)) + ("\nEquipped" if id == _equipped_id and id != "" else "")
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_lbl.custom_minimum_size = Vector2(TILE_PX + 6, 0)
-	name_lbl.add_theme_font_size_override("font_size", 12)
-	var name_col: Color = entry.get("color", Color.WHITE)
-	name_lbl.add_theme_color_override("font_color", name_col)
+	UITextStandard.attach(name_lbl, UITextStandard.Role.CAPTION, {"context": &"main_title"})
 	col.add_child(name_lbl)
 	return col
 

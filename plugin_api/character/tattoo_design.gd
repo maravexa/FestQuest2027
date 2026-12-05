@@ -96,3 +96,44 @@ static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 		_:
 			push_warning("TattooDesign.migrate: unknown from_version %d; passing data through." % from_version)
 			return data.duplicate(true)
+
+## JSON-safe version of the design for player settings and portable mod characters.
+func to_json() -> Dictionary:
+	var encoded: Array[Dictionary] = []
+	for stroke: Dictionary in strokes:
+		if not is_valid_stroke(stroke):
+			continue
+		var path: Array = []
+		for point: Vector2 in stroke.uv_path:
+			path.append([point.x, point.y])
+		encoded.append({"brush": String(stroke.brush), "uv_path": path, "size": stroke.size,
+			"color": stroke.color.to_html(), "layer": stroke.get("layer", 0),
+			"blend_mode": stroke.get("blend_mode", BlendMode.NORMAL)})
+	return {"schema_version": schema_version, "target_body_version": String(target_body_version), "strokes": encoded}
+
+
+static func from_json(raw: Variant) -> TattooDesign:
+	if not raw is Dictionary or raw.get("schema_version") != SCHEMA_VERSION or not raw.get("strokes") is Array:
+		return null
+	var design := TattooDesign.new()
+	design.target_body_version = StringName(str(raw.get("target_body_version", "")))
+	if not design.fits_current_body():
+		return null
+	for stroke: Variant in raw.strokes:
+		if not stroke is Dictionary or not stroke.get("uv_path") is Array:
+			continue
+		var brush := StringName(str(stroke.get("brush", "")))
+		var color := str(stroke.get("color", ""))
+		var size: Variant = stroke.get("size")
+		if brush not in [BRUSH_PEN, BRUSH_MARKER, BRUSH_SPRAY, BRUSH_STAMP] or not Color.html_is_valid(color) or not (size is float or size is int):
+			continue
+		var path := PackedVector2Array()
+		for point: Variant in stroke.uv_path:
+			if point is Array and point.size() == 2 and (point[0] is float or point[0] is int) and (point[1] is float or point[1] is int):
+				path.append(Vector2(float(point[0]), float(point[1])).clamp(Vector2.ZERO, Vector2.ONE))
+		var layer: Variant = stroke.get("layer", 0)
+		var blend: Variant = stroke.get("blend_mode", BlendMode.NORMAL)
+		if not path.is_empty() and (layer is float or layer is int) and (blend is float or blend is int):
+			design.add_stroke(brush, path, clampf(float(size), 0.001, 1.0), Color.html(color), int(layer),
+				clampi(int(blend), BlendMode.NORMAL, BlendMode.ERASE))
+	return design

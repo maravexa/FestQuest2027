@@ -34,12 +34,19 @@ func _ready() -> void:
 func render_thumbnail(item_id: String, px: int = DEFAULT_PX) -> Texture2D:
 	if _cache.has(item_id):
 		return _cache[item_id]
+	if DisplayServer.get_name() == "headless":
+		return _fallback_tile(item_id, px)
+	if not is_inside_tree():
+		return null
 	if _viewport == null:
 		_build_viewport()
+	var tree := get_tree()
 	# Take a turn: wait until the shared viewport is free, then claim it (no await between the check and the
 	# claim, so cooperative coroutines can't both pass). A cached result may appear while we waited.
 	while _busy:
-		await get_tree().process_frame
+		await tree.process_frame
+		if not is_inside_tree():
+			return null
 		if _cache.has(item_id):
 			return _cache[item_id]
 	_busy = true
@@ -52,7 +59,7 @@ func render_thumbnail(item_id: String, px: int = DEFAULT_PX) -> Texture2D:
 	var any: bool = false
 	for path: String in paths:
 		var added: bool = await _add_model(path)
-		if not is_instance_valid(_viewport):
+		if not is_inside_tree() or not is_instance_valid(_viewport):
 			_busy = false
 			return null  # the owning screen freed the renderer while a model loaded
 		any = added or any
@@ -67,6 +74,8 @@ func render_thumbnail(item_id: String, px: int = DEFAULT_PX) -> Texture2D:
 	# item's render can reuse the viewport without overwriting this tile.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
+	if not is_inside_tree():
+		return null
 	var img: Image = _viewport.get_texture().get_image()
 	if img == null or img.is_empty():
 		return _cache_and_return(item_id, _fallback_tile(item_id, px))

@@ -35,7 +35,9 @@ const DECK_BUILDER_SCENE: String = "res://icons_tcg/scenes/deck_builder.tscn"
 ## CyberGIRL menu button so both read in the layer manager's brand colour.
 const CYBERGIRL_CYAN: Color = Color(0.0, 1.0, 1.0)
 
+static var creator_return_focus: String = ""
 var _seed_input: LineEdit = null
+var _creator_route_buttons: Dictionary = {}
 
 ## The currently-open card-tooling overlay (Card Editor / Deck Builder), or null when none is open.
 var _card_tool_overlay: Control = null
@@ -63,7 +65,11 @@ func _ready() -> void:
 	if BuildProfile.is_icons_mini():
 		_redirect_to(MINI_MAIN_SCENE)
 		return
+	preload("res://shared/ui/menu_input_defaults.gd").ensure_pad_defaults()
 	_build_ui()
+	var initial: Button = _creator_route_buttons.get(creator_return_focus, _creator_route_buttons["Enter the Overworld"])
+	creator_return_focus = ""
+	initial.grab_focus.call_deferred()
 	# The title screen is where menu music starts. play_music() no-ops on the track already
 	# playing, so quitting a mini-game back to here rejoins the loop instead of restarting it.
 	AudioMgr.play_music(&"menu")
@@ -147,12 +153,14 @@ func _build_left_column(column: VBoxContainer) -> void:
 		MenuStyle.style_disabled_button(continue_btn)
 
 	var new_game_btn := _add_button(column, "New Game")
-	new_game_btn.pressed.connect(_on_new_game_pressed)
+	new_game_btn.pressed.connect(_on_new_game_pressed.bind("New Game"))
+	_creator_route_buttons["New Game"] = new_game_btn
 	_plain_buttons.append(new_game_btn)
 
 	var overworld_btn: Button = _add_button(column, "Enter the Overworld")
 	MenuStyle.style_start_button(overworld_btn)
 	overworld_btn.pressed.connect(_on_enter_overworld_pressed)
+	_creator_route_buttons["Enter the Overworld"] = overworld_btn
 
 	var procgen_btn: Button = _add_button(column, "Procedural Map Test")
 	procgen_btn.pressed.connect(_on_procedural_pressed)
@@ -261,6 +269,7 @@ func _build_editors_column(column: VBoxContainer) -> void:
 
 	var character_btn: Button = _add_button(column, "Character Creator")
 	character_btn.pressed.connect(_on_character_creator_pressed)
+	_creator_route_buttons["Character Creator"] = character_btn
 	_plain_buttons.append(character_btn)
 
 	var clothing_btn: Button = _add_button(column, "Clothing Editor")
@@ -382,16 +391,18 @@ func _on_continue_pressed() -> void:
 	_start_overworld()
 
 
-func _on_new_game_pressed() -> void:
+func _on_new_game_pressed(origin: String = "New Game") -> void:
+	creator_return_focus = origin
 	OverworldBootParams.creator_starts_overworld = true
 	var result := get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
 	if result != OK:
 		OverworldBootParams.creator_starts_overworld = false
+		creator_return_focus = ""
 
 
 func _on_enter_overworld_pressed() -> void:
 	if not FileAccess.file_exists(PlayerCharacter.SETTINGS_FILE):
-		_on_new_game_pressed()
+		_on_new_game_pressed("Enter the Overworld")
 		return
 	OverworldBootParams.initial_map_id = FestQuestMapLayer.START_MAP
 	_start_overworld()
@@ -405,7 +416,9 @@ func _on_festquest_pressed() -> void:
 
 
 func _on_character_creator_pressed() -> void:
-	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+	creator_return_focus = "Character Creator"
+	if get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE) != OK:
+		creator_return_focus = ""
 
 
 ## Opens the Clothing Editor (dev tool) as an overlay on the title screen — load a base garment, dye it

@@ -420,6 +420,9 @@ static func normalize(cosm: Dictionary) -> Dictionary:
 			out["body_arm"] = limb
 		if not cosm.has("body_leg"):
 			out["body_leg"] = limb
+	# Keep the versioned payload portable, including designs authored for a different body version.
+	if cosm.get("tattoo") is Dictionary:
+		out["tattoo"] = cosm["tattoo"].duplicate(true)
 	return out
 
 
