@@ -70,7 +70,7 @@ func _exercise() -> void:
 		clearance, not overlaps and clearance >= 0.0)
 	_check("separate existing landmarks remain, reserving space from local massing",
 		map.has_node("Gannett Building") and map.has_node("Innovation Square")
-		and Buildings.reserved_for_landmark(Vector2(109, -72), Vector2(2, 2), map.LANDMARKS))
+		and Buildings.reserved_for_landmark(Vector2(36.77, -117.64), Vector2(2, 2), map.LANDMARKS))
 	await tree.physics_frame
 	await tree.physics_frame
 	var downtown_cell: Node3D = map._loaded.get(WestMain.TILE)
@@ -123,7 +123,7 @@ func _exercise() -> void:
 	var returned: Node3D = map._loaded.get(WestMain.TILE)
 	_check("returning recreates the same stable building IDs in one owner, with no duplicate physics",
 		is_instance_valid(returned) and _check_tile_hulls(map, returned)
-		and tree.get_nodes_in_group("rochester_building_surface").size() <= 3
+		and tree.get_nodes_in_group("rochester_building_surface").filter(func(n:Node)->bool: return not n.is_in_group("rochester_skyline_surface")).size() <= 3
 		and snapshots == returned.get_meta("building_kit_counts", {}))
 	tree.quit(0 if _fail == 0 else 1)
 

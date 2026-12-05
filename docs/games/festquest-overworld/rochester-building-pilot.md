@@ -136,3 +136,36 @@ rotation, missing/mismatched data, real building collision and overlap against
 the streamed road and sidewalk collision triangles. The checked pilot placed 16 lots; 18 candidates were omitted for clearance,
 slope, or bounds. The generated stock intentionally covers a few blocks, with no doorway interiors, owner data,
 permit claims or citywide densification.
+
+## Downtown skyline road clearance
+
+The hand-authored skyline is separate from procedural footprints. Legacy Tower's
+old anchor at world (442, −208) put its facade across *both* divided NY‑31/East
+Broad Street carriageways, immediately east of South Avenue. This was not the
+aqueduct structure, a random building seed, or a road elevation problem. Two
+other authored anchors intruded on Stone Street and the S‑383 corridor.
+The skyline registry now uses projected **building centers**; road labels,
+navigation, reserved infill and scene geometry reference the same entries.
+Simple landmark shells now have a static body aligned to the rendered bounds.
+
+| Landmark | Reference point (lat, lon) | Game X, Z (m) |
+|---|---|---:|
+| [Legacy Tower](https://en.wikipedia.org/wiki/Legacy_Tower_(Rochester,_New_York)), [owner's address](https://buckprop.com/properties/) | 43.154778, −77.605830 | 582.18, −199.36 |
+| [The Metropolitan](https://en.wikipedia.org/wiki/The_Metropolitan_(Rochester,_New_York)), [owner's location](https://www.gallinadev.com/property/the-metropolitan/) | 43.156550, −77.606863 | 504.31, −398.77 |
+| [Gannett Building](https://en.wikipedia.org/wiki/Gannett_Building), [city's 55 Exchange address](https://www.cityofrochester.gov/sites/default/files/2026-01/2023%20Final_0.pdf#page=28) | 43.153890, −77.612500 | 36.77, −117.64 |
+
+These are approximate position controls converted with the existing building
+importer's UTM projection, not a survey or new licensed footprint geometry.
+The existing skyline silhouettes, including orientation and dimensions, are
+unchanged. No nearby neighborhoods or landmarks were turned off.
+
+![Street-level and overhead S-31 comparison; same cameras before and after moving Legacy Tower](rochester-s31-skyline-comparison.jpg)
+
+Regression: `tools/verify_rochester_skyline_clearance.tscn` boots the real game,
+screens all named skyline envelopes against the final road sections/junctions,
+and reenacts the former transform as a negative control. It screens the **whole
+S‑31** building corridor and tests physical vehicle-height volumes in both
+affected lanes. This fixture tests building clearance, not road grade or a
+whole-city claim of zero overlap. To recapture the matched views on Linux,
+set `FQ_ROAD_AUDIT_LANDMARKS=1` and run
+`tools/capture_rochester_road_audit.sh --aerial`.

@@ -87,12 +87,14 @@ const DISTRICTS := [
 const KrocLayout := preload("res://ff27/airports/kroc/layout.gd")
 var _airport := preload("res://ff27/airports/kroc/world_airport.gd").new()
 
+# Skyline coordinates are building centers, not road addresses. The same rows
+# reserve infill sites and feed landmark rendering, navigation and landing checks.
 const LANDMARKS := [
 	[Vector2(667, -187), Vector3(32, 135, 32), "Innovation Square"],
-	[Vector2(442, -208), Vector3(25, 122, 38), "Legacy Tower"],
-	[Vector2(466, -338), Vector3(38, 119, 32), "The Metropolitan"],
+	[Vector2(582.18, -199.36), Vector3(25, 122, 38), "Legacy Tower"],
+	[Vector2(504.31, -398.77), Vector3(38, 119, 32), "The Metropolitan"],
 	[Vector2(-533, -956), Vector3(32, 103, 36), "Kodak Tower"],
-	[Vector2(109, -72), Vector3(34, 64, 24), "Gannett Building"],
+	[Vector2(36.77, -117.64), Vector3(34, 64, 24), "Gannett Building"],
 	[TimesSquare.CENTER, TimesSquare.BASE, TimesSquare.TITLE],
 ]
 

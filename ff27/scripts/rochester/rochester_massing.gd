@@ -61,6 +61,22 @@ static func landmark(size: Vector3, center: Vector3, label: StringName) -> MeshI
 	result.position = center
 	result.mesh = tool.commit()
 	result.material_override = material()
+	# The static skyline previously had only render meshes, so an ordinary
+	# physics-only road audit could drive right through the obstructing tower.
+	var body := StaticBody3D.new()
+	body.name = "LandmarkCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.add_to_group("rochester_building_surface")
+	body.add_to_group("rochester_skyline_surface")
+	var bounds := result.mesh.get_aabb()
+	var box := BoxShape3D.new()
+	box.size = bounds.size
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	shape.position = bounds.get_center()
+	body.add_child(shape)
+	result.add_child(body)
 	return result
 
 

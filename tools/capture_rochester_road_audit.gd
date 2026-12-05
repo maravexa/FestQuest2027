@@ -196,6 +196,13 @@ func _run() -> void:
 				["aerial-custom-plan",point,point,"",-1,250.0,-250.0,"noon",220.0],
 				["aerial-custom-oblique",point+Vector2(-116.0,-106.0),point,"",-1,69.0,0.0,"noon",0.0],
 			]
+	# Fixed cameras through the same NY-31 lane and block before/after the
+	# skyline correction; aerial mode keeps the residency anchor on the site.
+	if OS.get_environment("FQ_ROAD_AUDIT_LANDMARKS")=="1" and aerial:
+		shots=[
+			["legacy-tower-road",Vector2(423.0,-204.5),Vector2(505.0,-221.95),"S-31",0.0,1.9,0.0,"noon",0.0],
+			["legacy-tower-block",Vector2(500.0,-214.0),Vector2(500.0,-214.0),"",-1,340.0,-340.0,"noon",300.0],
+		]
 	if OS.get_environment("FQ_ROAD_AUDIT_NORTH_CLEARANCE") == "1":
 		# Exact fixed camera from the player-reported shoulder occlusion;
 		# the extra deck height is absolute so A/B stays aligned after cuts.
