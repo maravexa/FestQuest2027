@@ -4,9 +4,39 @@ extends RefCounted
 
 const Kit=preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Walk=preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
+const Steel=preload("res://ff27/scripts/roads/rochester_highway_divider_mesh.gd")
 const HEIGHT:=1.08 # 42.5 in; game scale, not a physical crash-test assertion.
 const TINT:=Color(.67,.66,.60)
 const TOP:=Color(.73,.71,.65)
+# NYSDOT bridge detail BD-RS2 is a visual reference, not surveyed hardware.
+# Chosen deck IDs are in-game art assignments, never inferred from girder metal.
+const STEEL_GAMEPLAY_BINS := {
+	"1014820":true, # NY-104 over Kodak Park railroad
+	"1023021":true, "1023022":true, # I-490 over NY-33
+	"1023101":true, "1023102":true, # I-390 over NY-33A
+	"1025841":true, "1025842":true, # I-390 over Rochester & Southern RR
+	"1052221":true, "1052222":true, # NY-104 over Culver Road
+	"1070881":true, "1070882":true, # I-590 over South Winton Road
+}
+const ZINC:=Color(.66,.70,.72)
+const POST_ZINC:=Color(.48,.52,.55)
+const RAIL_LEVELS := [.33,.57,.80,1.025]
+const POST_STEP:=2.20
+const RAIL_HALF_W:=.060
+const RAIL_HALF_H:=.055
+
+
+static func steel_style(id:String,wrapped_walk:bool)->bool:
+	return not wrapped_walk and STEEL_GAMEPLAY_BINS.has(id)
+
+
+static func steel_material()->StandardMaterial3D:
+	var m:=StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo=true
+	m.vertex_color_is_srgb=true
+	m.metallic=.42
+	m.roughness=.48
+	return m
 
 
 static func anchor(section:Dictionary,side:int,row:Array)->Vector3:
@@ -60,6 +90,42 @@ static func emit(art:SurfaceTool,collision:SurfaceTool,shift:Vector3,r:Dictionar
 	_quad(collision,a_in+low,b_in+low,b_in+up,a_in+up,-aa,TINT)
 	_quad(collision,a_out+low,b_out+low,b_out+up,a_out+up,aa,TINT)
 	_quad(collision,a_in+up,b_in+up,b_out+up,a_out+up,Vector3.UP,TINT)
+
+
+## Four closed box profiles on slim anchored uprights. Emit the same member
+## envelopes into physics so gaps below / between rails are real, not hidden
+## concrete walls. No stand-alone rail instances or per-post physics bodies.
+static func emit_steel(art:SurfaceTool,collision:SurfaceTool,shift:Vector3,r:Dictionary)->int:
+	var a:Vector3=r.a
+	var b:Vector3=r.b
+	var sta0:=float(r.sta0)
+	var sta1:=float(r.sta1)
+	var fa:={"p":a,"n":r.out_a,"station":sta0}
+	var fb:={"p":b,"n":r.out_b,"station":sta1}
+	for level:float in RAIL_LEVELS:
+		var profile:=[Vector2(-RAIL_HALF_W,level-RAIL_HALF_H),Vector2(-RAIL_HALF_W,level+RAIL_HALF_H),
+			Vector2(RAIL_HALF_W,level+RAIL_HALF_H),Vector2(RAIL_HALF_W,level-RAIL_HALF_H)]
+		Steel.append_steel_member(art,fa,fb,profile,ZINC,shift)
+		Steel.append_steel_member(collision,fa,fb,profile,ZINC,shift)
+	var direction:=b-a
+	direction.y=0.0
+	direction=direction.normalized()
+	if absf(sta1-sta0)<.00001 or direction==Vector3.ZERO:
+		return 0
+	var low:=minf(sta0,sta1)
+	var high:=maxf(sta0,sta1)
+	# Stable bridge-relative phase. Own [low,high), independent of the
+	# segment/tile orientation; contiguous fragments never double a post.
+	var first:=ceili((low-.00001)/POST_STEP)
+	var last:=ceili((high-.00001)/POST_STEP)
+	for id in range(first,last):
+		var t:=clampf((id*POST_STEP-sta0)/(sta1-sta0),0.0,1.0)
+		var n:=Vector3(r.out_a).lerp(r.out_b,t).normalized()
+		var at:=a.lerp(b,t)-shift
+		for target:SurfaceTool in [art,collision]:
+			Steel.append_steel_post(target,at+n*.081-Vector3.UP*.008,n,direction,Vector3(.106,1.074,.12),POST_ZINC)
+			Steel.append_steel_post(target,at+n*.061-Vector3.UP*.012,n,direction,Vector3(.211,.047,.214),POST_ZINC)
+	return last-first
 
 
 static func _quad(mesh:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3,tint:Color)->void:

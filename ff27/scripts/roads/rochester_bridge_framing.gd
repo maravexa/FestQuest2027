@@ -96,7 +96,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			# Keep intersections and merges clear at the ends of the strip.
 			if not (bool(frames[0].get("opening_a",false)) and (float(lo.t)-edge_start)*a.distance_to(b)<2.75
 					or bool(frames[-1].get("opening_b",false)) and (edge_end-float(hi.t))*a.distance_to(b)<2.75):
-				_add_edge_rails(edge_rails,lo,hi,row,index,sampler,ready,bin_)
+				_add_edge_rails(edge_rails,lo,hi,row,index,sampler,ready,bin_,span)
 			var family:=int(datum[2]) if explicit else (1 if width>8.0 else 0)
 			var soffit_depth:=MeshKit.depth(family)
 			var worst:=minf(_foot(lo),_foot(hi))
@@ -313,8 +313,17 @@ static func _frame_between(a:Dictionary,b:Dictionary,t:float,dist:float)->Dictio
 ## A road edge shares the same cross-sections on both streaming tiles. Keep
 ## both sides if they are outside all distinct same-height travel surfaces.
 static func _add_edge_rails(out:Array,lo:Dictionary,hi:Dictionary,row:Array,index:Dictionary,
-		sampler:Callable,cache:Dictionary,bin_:String)->void:
+		sampler:Callable,cache:Dictionary,bin_:String,span:Array)->void:
 	var walk:=SurfaceKit.eligible_walk(row)
+	var steel:=Rails.steel_style(bin_,walk)
+	var sta0:=float(lo.station)
+	var sta1:=float(hi.station)
+	if steel:
+		# Use the continuous BIN axis the bearing planner already fitted.
+		# It survives row resets and tile seams and is not random per tile.
+		var range_:=maxf(.000001,float(span[1])-float(span[0]))
+		sta0=lerpf(float(span[2]),float(span[3]),clampf((float(lo.t)-float(span[0]))/range_,0.0,1.0))
+		sta1=lerpf(float(span[2]),float(span[3]),clampf((float(hi.t)-float(span[0]))/range_,0.0,1.0))
 	for side:int in [-1,1]:
 		var a:=Rails.anchor(lo,side,row)
 		var b:=Rails.anchor(hi,side,row)
@@ -327,7 +336,7 @@ static func _add_edge_rails(out:Array,lo:Dictionary,hi:Dictionary,row:Array,inde
 		var out_a:=Vector3(lo.left)-Vector3(lo.right);out_a.y=0
 		var out_b:=Vector3(hi.left)-Vector3(hi.right);out_b.y=0
 		out.append({"a":a,"b":b,"out_a":out_a.normalized()*side,"out_b":out_b.normalized()*side,
-			"wrapped_walk":walk,"id":bin_,"row":row})
+			"wrapped_walk":walk,"steel":steel,"sta0":sta0,"sta1":sta1,"id":bin_,"row":row})
 
 
 static func _rail_strikes(q:Vector3,row:Array,index:Dictionary,sampler:Callable,cache:Dictionary)->bool:

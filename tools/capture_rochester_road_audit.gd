@@ -150,6 +150,14 @@ func _run() -> void:
 			["ames-surveyed-deck",Vector2(-2964.87,-563.41),Vector2(-3095,-565.25),"I-490",1,2.8,-.5,"noon"],
 			["genesee-surveyed-deck",Vector2(-2826.91,3364.94),Vector2(-2670,3454),"I-390",.37,2.8,-.5,"noon"],
 			["ridge-surveyed-deck",Vector2(5391.59,-5605.88),Vector2(5391,-5510),"S-590",0,2.1,-.5,"noon"]])
+	if OS.get_environment("FQ_ROAD_AUDIT_STEEL")=="1":
+		var near_eye:=Vector2(-4415.0,1472.0)
+		var out_eye:=Vector2(-4429.2,1448.8)
+		var here_y:float=map.elevation_at(out_eye.x,out_eye.y)
+		shots=[
+			["gates-steel-underdeck",near_eye,Vector2(-4434.5,1475.2),"I-390",0,2.0,-1.35,"noon"],
+			["gates-steel-outside",out_eye,Vector2(-4423.7,1476.0),"",-1,180.0-here_y,-3.0,"noon"],
+		]
 	var aerial := OS.get_environment("FQ_ROAD_AUDIT_AERIAL") == "1"
 	if aerial:
 		# Clouds/weather can sit between an inspection camera and the road.

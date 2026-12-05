@@ -1,6 +1,7 @@
 extends Node3D
 
 const Bridge=preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
+const Rails=preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
 const Frames=preload("res://ff27/scripts/roads/rochester_bridge_frame_mesh.gd")
 const Inventory=preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
 const LoadData=preload("res://ff27/scripts/rochester/rochester_load_data.gd")
@@ -34,6 +35,13 @@ func _ready()->void:
 	var rail_lanes_seen:Dictionary={}
 	var seam_rail:Dictionary={}
 	var rail_length:=0.0
+	var steel_length:=0.0
+	var steel_ids:Dictionary={}
+	var steel_candidates:Array=[]
+	var steel_walks:=0
+	var steel_period_error:=0
+	var style_mismatches:=0
+	var steel_welds:=0
 	var broad_piers:=0
 	var sites_for_render:Array=[]
 	var barrier_sample:Dictionary={}
@@ -65,10 +73,17 @@ func _ready()->void:
 			rail_length+=Vector3(rail.a).distance_to(rail.b)
 			if not str(rail.id).is_empty():rail_ids[rail.id]=true
 			if rail.wrapped_walk:rail_lanes_seen[rail.row[9]]=true
+			if rail.steel:
+				steel_length+=Vector3(rail.a).distance_to(rail.b)
+				steel_ids[rail.id]=true
+				if rail.wrapped_walk:steel_walks+=1
+				if absf(float(rail.sta0)-float(rail.sta1))<.00001:steel_period_error+=1
+				if steel_candidates.size()<14 and rail.id in ["1025841","1023021","1070881","1014820"] and Vector3(rail.a).distance_to(rail.b)>2.4:
+					steel_candidates.append({"origin":origin,"plan":plan,"rail":rail})
 			for q:Vector3 in [rail.a,rail.b]:
 				var key:=Vector2i(roundi(q.x*500),roundi(q.z*500))
 				var v:Array=seam_rail.get_or_add(key,[])
-				v.append([tile,q.y])
+				v.append([tile,q.y,rail.steel,rail.id])
 			if barrier_sample.is_empty() and rail.id=="1050060":
 				barrier_sample={"origin":origin,"plan":plan,"rail":rail}
 		if plan.beams.is_empty():
@@ -152,9 +167,21 @@ func _ready()->void:
 				if overlap[i][0]==overlap[j][0]:continue
 				welded_rail_ports+=1
 				max_rail_step=maxf(max_rail_step,absf(float(overlap[i][1])-float(overlap[j][1])))
+				if overlap[i][3]==overlap[j][3]:
+					if overlap[i][2]!=overlap[j][2]:style_mismatches+=1
+					if overlap[i][2] and overlap[j][2]:steel_welds+=1
 	print("BRIDGE_EDGE_BATCH bins=",rail_ids.size()," metres=",rail_length," tiles=",rail_tiles,
 		" walks=",rail_lanes_seen.size()," heavy_footings=",broad_piers,
 		" welded_rail_ports=",welded_rail_ports," max_step=",max_rail_step)
+	print("BRIDGE_STEEL_BATCH bins=",steel_ids.keys()," edge_m=",steel_length," matched_steel_tile_ports=",steel_welds,
+		" style_mismatches=",style_mismatches," station_errors=",steel_period_error)
+	check(steel_ids.size()>=7 and steel_length>450.0 and steel_length<rail_length*.25 and steel_walks==0,
+		"galvanized box rails replace concrete on a real subset and keep all pedestrian shelves concrete")
+	check(steel_welds>=4 and steel_period_error==0 and style_mismatches==0,"steel guards retain phase and type across inventory sections")
+	for sample:Dictionary in steel_candidates:
+		var rr:Dictionary=sample.rail
+		print("BRIDGE_STEEL_CAPTURE ",rr.id," road=",rr.row[7]," a=",rr.a," b=",rr.b," out=",rr.out_a)
+	await _steel_collision_gate(steel_candidates)
 	print("BRIDGE_HEAVY_CAPTURE ",sites_for_render)
 	check(rail_ids.size()>=100 and rail_length>7500.0 and rail_tiles>100,
 		"physical outside edge barriers across the mapped regional bridges")
@@ -245,6 +272,44 @@ func _ready()->void:
 	else:
 		check(false,"no physically testable bearing")
 	get_tree().quit(1 if failed else 0)
+
+
+func _steel_collision_gate(samples:Array)->void:
+	if samples.is_empty():
+		check(false,"a real highway steel guardrail is physically testable")
+		return
+	var r:Dictionary=samples[0].rail
+	var root:=Node3D.new()
+	var origin:Vector2=samples[0].origin
+	root.position=Vector3(origin.x,0.0,origin.y)
+	add_child(root)
+	var stats:=Frames.mount(root,origin,samples[0].plan,Frames.material())
+	var batch:MeshInstance3D=root.get_node("RochesterProceduralBridgeFraming")
+	check(root.get_child_count()==2 and batch.mesh.get_surface_count()==2 and int(stats.steel_posts)>0,
+		"steel has one material surface in the bridge batch and no per-piece nodes")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var sta0:=float(r.sta0)
+	var sta1:=float(r.sta1)
+	var noon:=(floorf(minf(sta0,sta1)/Rails.POST_STEP)+1.5)*Rails.POST_STEP
+	if noon>maxf(sta0,sta1):noon-=Rails.POST_STEP
+	var t:=clampf((noon-sta0)/(sta1-sta0),.08,.92)
+	var pivot:Vector3=Vector3(r.a).lerp(r.b,t)
+	var outward:Vector3=Vector3(r.out_a).lerp(r.out_b,t).normalized()
+	var tube_hits:=0
+	for y:float in Rails.RAIL_LEVELS:
+		var p:=pivot+Vector3.UP*y
+		var hit:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p-outward,p+outward))
+		if not hit.is_empty() and hit.collider.is_in_group("rochester_bridge_edge_barrier"):
+			var part:Node=hit.collider.shape_owner_get_owner(hit.collider.shape_find_owner(hit.shape))
+			if part.name=="SteelDeckEdgeRails":tube_hits+=1
+	check(tube_hits==Rails.RAIL_LEVELS.size(),"physical rays hit the four steel tubes along a native deck")
+	var gap:=pivot+Vector3.UP*.445
+	var open:=get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(gap-outward,gap+outward))
+	check(open.is_empty(),"a ray between the tubes passes through the visible steel gaps")
+	root.queue_free()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 
 
 func _synthetic_guards()->void:

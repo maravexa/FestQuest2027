@@ -119,6 +119,39 @@ routes, lower-road clearance and reflow of piers after editing either road.
 Reject invalid ties or inadequate clearance instead of making every
 imported bridge flat or changing the lower road silently.
 
+## Galvanized deck rails
+
+A deliberately selected set of 11 structure IDs uses open, four-rail
+galvanized steel instead of the solid concrete edge profile. It includes
+both I-390 decks over the Rochester & Southern Railroad, the I-390–NY-33A,
+I-490–NY-33 and I-590–Winton crossings, and two NY-104 crossings. These
+are **game art assignments**, not as-built inventories. Do not infer
+railing from the structural girder material. NYSDOT's
+[bridge detailing index](https://www.dot.ny.gov/main/business-center/engineering/cadd-info/drawings/bridge-detail-sheets-usc/rs-steel-bridge-railing-usc)
+lists the BD-RS2 four-rail bridge form and separately catalogs transitions
+to highway guide rail. The modeled box sections and footplates use that
+form for reference rather than representing crash-tested hardware.
+Footwalks, all other structure IDs and inferred spans keep the concrete
+style; bespoke assets are untouched.
+
+The steel members reuse the highway divider extruder, with a steel-only
+material surface in the existing bridge mesh rather than new instances
+or a physics body per piece. Their post lattice follows the continuous
+inventory bearing axis across source sections; individual steel tubes
+and posts collide while the spaces between them remain open. The unchanged
+bridge fixture confirms coverage (974 m combined edge length on the 11
+IDs), four welded steel cross-tile ports, the concrete rail at North
+Street, and preserved protected lower-road clearance. A dedicated ray
+crosses the visible space between two steel rails without hitting an
+invisible parapet. On Xena, the native 1920×1080 Compatibility capture
+shows the rails above the grounded piers and viewed close alongside the
+upper deck; the traffic car scale and the baseplates are visible together.
+To repeat that inspection with a disposable profile:
+
+```sh
+FQ_ROAD_AUDIT_STEEL=1 FQ_ROAD_AUDIT_SKIP_DRIVE=1 tools/capture_rochester_road_audit.sh
+```
+
 ## Next detailing pass
 
 The native Xena High I-490/West Main underpass check confirmed that the

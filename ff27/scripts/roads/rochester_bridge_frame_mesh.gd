@@ -12,6 +12,8 @@ const WEB:=Color(0.38,0.39,0.35)
 const BOX:=Color(0.57,0.55,0.48)
 const SUBSTRUCTURE:=Color(0.52,0.51,0.47)
 
+static var _steel_finish:StandardMaterial3D
+
 
 static func material()->StandardMaterial3D:
 	var m:=StandardMaterial3D.new()
@@ -39,12 +41,26 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	physical.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var length:=0.0
 	var barrier_length:=0.0
+	var steel_length:=0.0
+	var steel_posts:=0
+	var steel:SurfaceTool=null
+	var steel_collision:SurfaceTool=null
 	var heavy_feet:=0
 	var rail_collision:=SurfaceTool.new()
 	rail_collision.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for run:Dictionary in plan.get("edge_rails",[]):
-		Rails.emit(visual,rail_collision,shift,run)
-		barrier_length+=Vector3(run.a).distance_to(run.b)
+		var run_length:=Vector3(run.a).distance_to(run.b)
+		if run.get("steel",false):
+			if steel==null:
+				steel=SurfaceTool.new()
+				steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+				steel_collision=SurfaceTool.new()
+				steel_collision.begin(Mesh.PRIMITIVE_TRIANGLES)
+			steel_posts+=Rails.emit_steel(steel,steel_collision,shift,run)
+			steel_length+=run_length
+		else:
+			Rails.emit(visual,rail_collision,shift,run)
+		barrier_length+=run_length
 	for run:Dictionary in plan.beams:
 		_beam(visual,shift,run)
 		length+=Vector3(run.a.mid).distance_to(run.b.mid)
@@ -52,11 +68,20 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 		_support(visual,physical,shift,support)
 		for foot:Array in support.feet:
 			if foot.size()>3 and Vector2(foot[3])!=Vector2.ZERO:heavy_feet+=1
-	visual.index()
+	var batch:=ArrayMesh.new()
+	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty():
+		visual.set_material(m)
+		visual.index()
+		visual.commit(batch)
+	if steel!=null:
+		if _steel_finish==null:
+			_steel_finish=Rails.steel_material()
+		steel.set_material(_steel_finish)
+		steel.index()
+		steel.commit(batch)
 	var mesh:=MeshInstance3D.new()
 	mesh.name="RochesterProceduralBridgeFraming"
-	mesh.mesh=visual.commit()
-	mesh.material_override=m
+	mesh.mesh=batch
 	# Below-grade details have no new shadow pass or draw-per-pier.
 	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mesh)
@@ -67,10 +92,13 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 		if not plan.supports.is_empty():
 			_add_collision(body,physical,"GroundedSupports")
 		if barrier_length>0.0:
-			_add_collision(body,rail_collision,"DeckEdgeBarriers")
+			if barrier_length-steel_length>.0001:
+				_add_collision(body,rail_collision,"DeckEdgeBarriers")
+			if steel_collision!=null:
+				_add_collision(body,steel_collision,"SteelDeckEdgeRails")
 			body.add_to_group("rochester_bridge_edge_barrier")
 		root.add_child(body)
-	return {"metres":length,"edge_barrier_m":barrier_length,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
+	return {"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
 
 

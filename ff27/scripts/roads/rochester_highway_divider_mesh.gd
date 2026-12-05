@@ -110,6 +110,20 @@ static func mount(root:Node3D,origin:Vector2,runs:Array,finish:Material)->Dictio
 	return stats
 
 
+## A rectangular or folded constant-profile steel member using the same mesh
+## emission (winding, station UV, indexing) as the highway hardware. Symmetric
+## contours may also be reused as simple collision instead of hull proxies.
+static func append_steel_member(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,tint:Color,
+		offset:Vector3)->void:
+	_ribbon(st,a,b,profile,tint,offset)
+
+
+## Feet are seated by the caller; do not emit a hidden downward spike.
+static func append_steel_post(st:SurfaceTool,p:Vector3,normal:Vector3,direction:Vector3,
+		dims:Vector3,tint:Color)->void:
+	_box(st,p,normal,direction,dims,tint)
+
+
 static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color:Color,offset:Vector3)->void:
 	var contour:=0.0
 	for j in profile.size():
