@@ -1,0 +1,142 @@
+{
+  "city_source": "https://maps.cityofrochester.gov/arcssl/rest/services/NBD/Building_Blocks_Code_Enforcement/FeatureServer/10",
+  "epsg": 26918,
+  "faa_source": "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Digital_Obstacle_File/FeatureServer/0",
+  "origin": [
+    287550,
+    4781100
+  ],
+  "purpose": "Public point/height facts and reviewed cellular use; no permit documents or private camera data",
+  "reviewed_date": "2026-12-05",
+  "schema": 1,
+  "sites": [
+    {
+      "city_permits": [
+        "B-1114854",
+        "B-1185197"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-025612",
+      "height_ft_agl": 108,
+      "height_m": 32.9,
+      "id": "faa-36-025612",
+      "kind": "monopole",
+      "label": "Ridgeway Avenue",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -3950.16,
+      "z": -4519.52
+    },
+    {
+      "city_permits": [
+        "B-1145035"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-025665",
+      "height_ft_agl": 180,
+      "height_m": 54.9,
+      "id": "faa-36-025665",
+      "kind": "tower",
+      "label": "Lakeshore Boulevard",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": 3241.26,
+      "z": -8957.74
+    },
+    {
+      "city_permits": [
+        "B-24-0129"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-025767",
+      "height_ft_agl": 138,
+      "height_m": 42.1,
+      "id": "faa-36-025767",
+      "kind": "monopole",
+      "label": "Clifford Avenue",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": 3841.15,
+      "z": -2542.4
+    },
+    {
+      "city_permits": [
+        "B-1152001",
+        "B-25-5804"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-029978",
+      "height_ft_agl": 129,
+      "height_m": 39.3,
+      "id": "faa-36-029978",
+      "kind": "monopole",
+      "label": "Craig Street",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -3101.0,
+      "z": -99.13
+    },
+    {
+      "city_permits": [
+        "B-1204012"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-159521",
+      "height_ft_agl": 103,
+      "height_m": 31.4,
+      "id": "faa-36-159521",
+      "kind": "tower",
+      "label": "Hart Street",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -437.94,
+      "z": -2113.91
+    },
+    {
+      "city_permits": [
+        "B-1193021"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-197680",
+      "height_ft_agl": 84,
+      "height_m": 25.6,
+      "id": "faa-36-197680",
+      "kind": "monopole",
+      "label": "Chili Avenue",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -4075.2,
+      "z": 1001.43
+    },
+    {
+      "city_permits": [
+        "B-1171786"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-222010",
+      "height_ft_agl": 105,
+      "height_m": 32.0,
+      "id": "faa-36-222010",
+      "kind": "tower",
+      "label": "Dewey Avenue",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -1893.1,
+      "z": -1897.13
+    },
+    {
+      "city_permits": [
+        "B-25-4247"
+      ],
+      "coordinate_source": "FAA obstacle point",
+      "faa_obstacle": "36-227107",
+      "height_ft_agl": 88,
+      "height_m": 26.8,
+      "id": "faa-36-227107",
+      "kind": "tower",
+      "label": "Brooks Avenue",
+      "source": "Rochester completed permit + FAA obstacle",
+      "x": -3760.81,
+      "z": 2096.26
+    }
+  ],
+  "source_projected_bounds": [
+    278334,
+    4774956,
+    296766,
+    4794412
+  ]
+}

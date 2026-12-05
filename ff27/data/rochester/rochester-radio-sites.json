@@ -1,0 +1,111 @@
+{
+  "dataset": "https://catalog.data.gov/dataset/cellular-towers",
+  "epsg": 26918,
+  "license": "U.S. government work, per Data.gov catalog",
+  "origin": [
+    287550,
+    4781100
+  ],
+  "schema": 1,
+  "sites": [
+    {
+      "id": "hifld-10771",
+      "license_status_at_snapshot": "A",
+      "locality": "Webster",
+      "location_number": 43,
+      "overall_height_m": 48.2,
+      "registered_asr": null,
+      "structure": "GTOWER",
+      "support_height_m": 45.7,
+      "system_id": 12494,
+      "x": 7992.7,
+      "z": -5915.66
+    },
+    {
+      "id": "hifld-10783",
+      "license_status_at_snapshot": "A",
+      "locality": "Rochester",
+      "location_number": 8,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 31.1,
+      "system_id": 12496,
+      "x": -6614.56,
+      "z": -6293.79
+    },
+    {
+      "id": "hifld-10788",
+      "license_status_at_snapshot": "A",
+      "locality": "Greece",
+      "location_number": 13,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 91.4,
+      "system_id": 12496,
+      "x": -3486.49,
+      "z": -12308.14
+    },
+    {
+      "id": "hifld-10795",
+      "license_status_at_snapshot": "A",
+      "locality": "Rochester",
+      "location_number": 21,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 31.1,
+      "system_id": 12496,
+      "x": -1563.55,
+      "z": -265.51
+    },
+    {
+      "id": "hifld-10799",
+      "license_status_at_snapshot": "A",
+      "locality": "Rochester",
+      "location_number": 25,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 24.7,
+      "system_id": 12496,
+      "x": 1985.63,
+      "z": 1203.85
+    },
+    {
+      "id": "hifld-10800",
+      "license_status_at_snapshot": "A",
+      "locality": "Irondequoit",
+      "location_number": 26,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 14.3,
+      "system_id": 12496,
+      "x": 5702.18,
+      "z": -2789.08
+    },
+    {
+      "id": "hifld-10803",
+      "license_status_at_snapshot": "A",
+      "locality": "Greece",
+      "location_number": 29,
+      "overall_height_m": null,
+      "registered_asr": null,
+      "structure": null,
+      "support_height_m": 30.5,
+      "system_id": 12496,
+      "x": -3280.68,
+      "z": -8132.61
+    }
+  ],
+  "snapshot_metadata_date": "2022-10-24",
+  "source": "https://services.arcgis.com/0ZRg6WRC7mxSLyKX/ArcGIS/rest/services/Cellular_Towers/FeatureServer/0",
+  "source_projected_bounds": [
+    278334,
+    4774956,
+    296766,
+    4794412
+  ]
+}

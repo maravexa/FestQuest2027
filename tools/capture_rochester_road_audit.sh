@@ -24,10 +24,11 @@ case "${1:-}" in
   --aerial) export FQ_ROAD_AUDIT_AERIAL=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --corridor) export FQ_ROAD_AUDIT_CORRIDOR=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --noise-walls) export FQ_ROCHESTER_CAPTURE=1; capture=tools/verify_rochester_noise_walls.gd; required=i490-sound-walls-at-road.png ;;
+  --radio-cameras) export FQ_ROCHESTER_CAPTURE=1; capture=tools/verify_rochester_tower_cameras.gd; required=radio-camera-regional.png ;;
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--curb-ramps|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--curb-ramps|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac

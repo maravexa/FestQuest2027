@@ -20,6 +20,7 @@ const DRIVER_MAX_ABOVE_SEAT := 0.55
 const CIVILIAN_SEAT := Vector3(-0.392,0.702,-0.410)
 const CIVILIAN_MAX_ABOVE_SEAT := 0.630
 const MAX_ACTORS := 68
+const MAX_OBSERVED_ACTORS := 12
 const MAX_CRASH_BODIES := 8
 const PEDESTRIAN_HITBOX_LAYER := 1 << 10
 const FALLING_FIXTURE_LAYER := 1 << 12
@@ -119,6 +120,8 @@ var _budget := 0.0
 var _spawn_budget := 1.0
 var _previous_eye := Vector3.INF
 var _interest := Vector3.INF
+var _observation := Vector3.INF
+var _observation_budget := 0.0
 var _player_obstacle := Vector3.INF
 var _serial := 0
 var _first_tick_usec:=-1
@@ -144,7 +147,7 @@ func configure(router: RefCounted, signals: Node, limits: RefCounted, loaded: Ca
 
 ## Called only while the Rochester world is active. Do not pay for build
 ## meshes, map-wide demand compilation or population during cold load.
-func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
+func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null, observation := Vector3.INF) -> void:
 	if _router==null or not eye.is_finite() or not is_finite(delta) or delta<0.0:
 		return
 	var begin_usec:=Time.get_ticks_usec() if _first_tick_usec<0 else -1
@@ -158,6 +161,10 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 	var teleport:=not _previous_eye.is_finite() or eye.distance_to(_previous_eye)>RESEED_M
 	_previous_eye=eye
 	_interest=eye
+	# An observation camera changes render interest, never the player's
+	# continuity anchor or the teleport/vehicle contact tests.
+	var opened:bool=observation.is_finite() and (not _observation.is_finite() or observation.distance_squared_to(_observation)>12.0*12.0)
+	_observation=observation
 	_player_obstacle=player_vehicle.global_position if is_instance_valid(player_vehicle) else eye
 	if teleport:
 		for body: RigidBody3D in _crash_bodies.values():
@@ -184,12 +191,22 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 		if day_index>=1 and day_index<=5:
 			commute=maxf(exp(-pow((hour-8.0)/1.5,2)),exp(-pow((hour-17.0)/1.65,2)))
 		var target:=44+roundi(24.0*commute)-int(hour<5.0 or hour>=23.0)*16
-		if _actors.size()<target:
+		if _actors_within(eye,KEEP_M)<target:
 			# The next tile ring is warm before an actor reaches the visible
 			# ring. Late-loaded tiles hide render only, never reset trip state.
 			_seed(eye,DRAW_M+15.0,KEEP_M-40.0,2)
+	if _observation.is_finite():
+		_observation_budget+=delta
+		if opened or _observation_budget>=0.45:
+			_observation_budget=0.0
+			var missing:=MAX_OBSERVED_ACTORS-_actors_within(_observation,DRAW_M)
+			if missing>0 and opened:
+				_seed(_observation,17.0,160.0,mini(missing,6),true)
+				missing=MAX_OBSERVED_ACTORS-_actors_within(_observation,DRAW_M)
+			if missing>0:
+				_seed(_observation,28.0,DRAW_M-28.0,mini(missing,4 if opened else 2),true)
 	if not _layout.is_empty():
-		_render(clampf(_budget/STEP_S,0.0,1.0),eye)
+		_render(clampf(_budget/STEP_S,0.0,1.0),_observation if _observation.is_finite() else eye)
 	if begin_usec>=0:
 		_first_tick_usec=Time.get_ticks_usec()-begin_usec
 
@@ -452,6 +469,8 @@ func _step(dt:float)->void:
 	for i in range(_actors.size()-1,-1,-1):
 		var actor:=_actors[i]
 		var d:=_horizontal_distance(actor.pose,_interest)
+		if _observation.is_finite():
+			d=minf(d,_horizontal_distance(actor.pose,_observation))
 		# Dead ends can turn around after stopping; never disappear in front
 		# of a player inspecting a short public road terminal.
 		if not _crash_bodies.has(int(actor.id)) and actor.next.is_empty() and float(actor.stall)>3.0:
@@ -540,7 +559,16 @@ func _time()->Vector2:
 	return Vector2(0,12*60)
 
 
-func _seed(eye:Vector3,min_m:float,max_m:float,count:int)->void:
+func _actors_within(eye:Vector3,radius:float)->int:
+	var count:=0
+	for actor:Dictionary in _actors:
+		if _horizontal_distance(actor.pose,eye)<=radius:
+			count+=1
+	return count
+
+
+func _seed(eye:Vector3,min_m:float,max_m:float,count:int,observed:=false)->void:
+	var capacity:=MAX_ACTORS+(MAX_OBSERVED_ACTORS if observed or _observation.is_finite() else 0)
 	var choices:PackedInt32Array=_router.traffic_arcs_near(Vector2(eye.x,eye.z),min_m,max_m)
 	if choices.is_empty():
 		return
@@ -548,7 +576,7 @@ func _seed(eye:Vector3,min_m:float,max_m:float,count:int)->void:
 	var added:=0
 	for attempt in mini(144,count*10):
 		var arc:Dictionary=_router.traffic_arc(choices[_rng.randi_range(0,choices.size()-1)])
-		if float(arc.length)<9.0 or not _traffic_road(arc) or _actors.size()>=MAX_ACTORS:
+		if float(arc.length)<9.0 or not _traffic_road(arc) or _actors.size()>=capacity:
 			continue
 		var pressure:=Demand.activity_for(arc.row,int(now.x),now.y)
 		if _rng.randf()>clampf(pressure*1.65,0.35,1.0):
@@ -679,7 +707,7 @@ func _mount_visual_pack(pack:PackedScene,prefix:String="")->bool:
 		meshes.append(part.mesh)
 	template.free()
 	for i in GROUPS.size():
-		_batch(prefix+GROUPS[i],meshes[i],NEAR_MAX if i<4 else MAX_ACTORS)
+		_batch(prefix+GROUPS[i],meshes[i],NEAR_MAX if i<4 else MAX_ACTORS+MAX_OBSERVED_ACTORS)
 	return true
 
 
@@ -846,14 +874,18 @@ func _render(t:float,eye:Vector3)->void:
 		var physical := is_instance_valid(crash)
 		var at:=crash.global_position if physical else Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
 		var dist:=_horizontal_distance(at,eye)
-		if dist>DRAW_M:
+		var player_dist:=_horizontal_distance(at,_interest)
+		var contact:=_contacts_enabled and not physical and player_dist<DETAIL_M+16.0
+		if dist>DRAW_M and not contact:
 			continue
 		var resident:=not _loaded.is_valid() or bool(_loaded.call(at))
-		if not resident and (physical or dist<PROXY_MIN_M or not _visual_support.is_valid()
-				or not bool(_visual_support.call(at,actor.arc))):
-			continue
 		var f:=Vector3(actor.prev_heading).lerp(Vector3(actor.heading),t).normalized()
 		var basis:=crash.global_basis if physical else Basis.looking_at(f,Vector3.UP)
+		if contact and resident:
+			contact_forms[int(actor.id)]={"transform":Transform3D(basis,at),"distance":player_dist}
+		if dist>DRAW_M or (not resident and (physical or dist<PROXY_MIN_M or not _visual_support.is_valid()
+				or not bool(_visual_support.call(at,actor.arc)))):
+			continue
 		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id,
 			"civilian":civilian and _civilian_base>=0}
 		if not resident:
@@ -866,8 +898,6 @@ func _render(t:float,eye:Vector3)->void:
 		if dist<(NEAR_EXIT_M if was_near else NEAR_ENTER_M):
 			entry.quality=dist*(0.78 if was_near else 1.0)
 			near.append(entry)
-		if _contacts_enabled and not physical and dist<DETAIL_M+16.0:
-			contact_forms[int(actor.id)]={"transform":Transform3D(basis,at),"distance":dist}
 	near.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		return float(a.quality)<float(b.quality) if a.quality!=b.quality else int(a.id)<int(b.id))
 	_near_ids.clear()
@@ -1001,5 +1031,6 @@ func debug_snapshot()->Dictionary:
 		"drivers":driver_count,"near_civilian":near_civ,"far_civilian":far_civ,
 		"near_spectral":near_count,"far_spectral":far_count,
 		"visible_triangles":drawn,"triangles_by_mesh":_triangles.duplicate(),
+		"observer_actors":_actors_within(_observation,DRAW_M) if _observation.is_finite() else 0,
 		"park_proxy_ids":_proxy_seen.duplicate(true),"park_proxy_triangles":_proxy_triangles,
 		"park_proxy_batches":_proxy_batches.size()*2}

@@ -391,7 +391,8 @@ func _process(_delta: float) -> void:
 		return
 
 	var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
-	if map != null and map.has_method("is_driving") and map.is_driving():
+	if map != null and ((map.has_method("is_driving") and map.is_driving()) or
+			(map.has_method("viewing_rochester_cameras") and map.viewing_rochester_cameras())):
 		return
 
 	# P key opens the Character Level menu (level + skill trees) from anywhere in the overworld.
@@ -409,6 +410,9 @@ func _process(_delta: float) -> void:
 ## marked handled so the PlayerController's Esc → mouse-capture toggle never also fires on
 ## the same press — in the overworld, Escape means "pause".
 func _input(event: InputEvent) -> void:
+	var observing_map:OverworldMap=MapContext.instance.active_map if MapContext.instance else null
+	if observing_map!=null and observing_map.has_method("viewing_rochester_cameras") and observing_map.viewing_rochester_cameras():
+		return # The active camera overlay owns Escape and M.
 	if event.is_action_pressed("toggle_map"):
 		var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
 		if map != null and map.has_method("open_rochester_map"):

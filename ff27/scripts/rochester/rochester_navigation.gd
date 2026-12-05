@@ -29,6 +29,7 @@ var _map_status: VBoxContainer
 var _map_tools: HBoxContainer
 var _map_guidance: VBoxContainer
 var _map_actions: HBoxContainer
+var _camera_button: Button
 var _traffic_toggle: Button
 var _traffic_key: PanelContainer
 var _traffic_key_title: Label
@@ -177,6 +178,10 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_traffic_toggle.toggle_mode = true
 	_traffic_toggle.toggled.connect(func(_checked: bool) -> void: _toggle_traffic())
 	_map_actions.add_child(_traffic_toggle)
+	_camera_button=_map_button("Cameras","Watch live simulated Rochester traffic. Open while standing on foot.",_open_cameras,44.0)
+	_camera_button.visible=get_parent().has_method("has_rochester_cameras") \
+		and bool(get_parent().call("has_rochester_cameras"))
+	_map_actions.add_child(_camera_button)
 	_traffic_key = _make_traffic_key()
 	_traffic_key.hide()
 	_overlay.add_child(_traffic_key)
@@ -781,6 +786,17 @@ func is_map_open() -> bool:
 	return _open
 
 
+func set_camera_view(active:bool) -> void:
+	visible=not active
+
+
+func _open_cameras() -> void:
+	var map:=get_parent()
+	close_map()
+	if not bool(map.call("open_rochester_cameras")):
+		open_map()
+
+
 func open_map() -> bool:
 	if _open or get_tree().paused:
 		return false
@@ -788,6 +804,7 @@ func open_map() -> bool:
 	_prior_pause = get_tree().paused
 	_open = true
 	_overlay.show()
+	_camera_button.disabled=not _camera_button.visible or not bool(get_parent().call("can_open_rochester_cameras"))
 	_toggle_traffic()
 	_minimap.hide()
 	_drive_hint.hide()

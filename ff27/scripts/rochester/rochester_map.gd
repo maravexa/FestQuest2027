@@ -176,6 +176,9 @@ var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
 const RoadTraffic = preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
+const TowerCameras := preload("res://ff27/scripts/rochester/rochester_tower_cameras.gd")
+var _tower_cameras := TowerCameras.new()
+var _tower_center := TowerCameras.INVALID_TILE
 var _street_traffic: Node3D
 const Parking := preload("res://ff27/scripts/rochester/rochester_parking.gd")
 var _parking := Parking.new()
@@ -358,6 +361,11 @@ func _initialize_map() -> void:
 		await get_tree().process_frame
 	_initial_phase = "site_templates"
 	_boot_activity("Preparing building and streetscape models")
+	_tower_cameras.name="RochesterTowerCameras"
+	add_child(_tower_cameras)
+	_tower_cameras.configure(_roads,elevation_at,func(tile:Vector2i)->bool:
+		return not _in_bounds(tile) or _loaded.has(tile),_deck_height)
+	_tower_cameras.view_changed.connect(_tower_view_changed)
 	_pilot_river.setup(_vertical_alignment.pilot_manifest())
 	if not _boot_data.corridor_lots.is_empty():
 		_building_pilot.add_corridor_lots(_boot_data.corridor_lots)
@@ -617,7 +625,7 @@ func _street_match(feet: Vector3, previous: String = "") -> Dictionary:
 
 
 func open_rochester_map() -> bool:
-	if _travel_pending or not is_instance_valid(_navigation) or not is_content_ready():
+	if _travel_pending or viewing_rochester_cameras() or not is_instance_valid(_navigation) or not is_content_ready():
 		return false
 	var player: CharacterBody3D = MapContext.instance.player
 	if not is_instance_valid(player) or (not is_driving() and not player.is_input_enabled()):
@@ -627,6 +635,27 @@ func open_rochester_map() -> bool:
 	if opened:
 		_drive_readout.hide()
 	return opened
+
+
+func has_rochester_cameras() -> bool:
+	return is_instance_valid(_tower_cameras) and _tower_cameras.available()
+
+
+func can_open_rochester_cameras() -> bool:
+	var ctx := MapContext.instance
+	return has_rochester_cameras() and is_content_ready() and not _travel_pending and not is_driving() \
+		and not _airport.observing() and ctx!=null and is_instance_valid(ctx.player) \
+		and ctx.player.is_input_enabled() and ctx.player.is_on_floor()
+
+
+func open_rochester_cameras() -> bool:
+	if not can_open_rochester_cameras():
+		return false
+	return _tower_cameras.open(MapContext.instance.player)
+
+
+func viewing_rochester_cameras() -> bool:
+	return is_instance_valid(_tower_cameras) and _tower_cameras.viewing()
 
 
 func valid_rochester_map_target(point: Vector2) -> bool:
@@ -969,7 +998,8 @@ func _process(delta: float) -> void:
 			_posted_limits,_west_main_signals,_street_traffic_clock,_traffic_visual_support)
 		_ensure_walkers()
 		_street_traffic.crossing_occupied=_ambient_walkers.occupied
-	_street_traffic.tick(delta,player_pos,_occupied if is_instance_valid(_occupied) else null)
+	_street_traffic.tick(delta,player_pos,_occupied if is_instance_valid(_occupied) else null,
+		_tower_cameras.traffic_anchor())
 	_parking.tick(delta,player_pos)
 	if is_instance_valid(_ambient_walkers):
 		_ambient_walkers.tick(delta,player_pos)
@@ -989,7 +1019,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _initially_published or _travel_pending:
+	if not _initially_published or _travel_pending or viewing_rochester_cameras():
 		return
 	if is_driving() and event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -1046,6 +1076,8 @@ func is_driving() -> bool:
 
 
 func prepare_for_map_exit() -> void:
+	if viewing_rochester_cameras():
+		_tower_cameras.close(false)
 	_airport.leave_observatory()
 	if is_instance_valid(_navigation):
 		_navigation.close_map()
@@ -1078,7 +1110,21 @@ func _build_drive_hud() -> void:
 	layer.add_child(_drive_readout)
 
 
+func _tower_view_changed(active:bool)->void:
+	if is_instance_valid(_navigation):
+		_navigation.set_camera_view(active)
+	if active:
+		_drive_readout.hide()
+		_drive_prompt.hide()
+		return
+	var context:=MapContext.instance
+	if context!=null and is_instance_valid(context.player):
+		_update_drive_hud(context.player)
+
+
 func _update_drive_hud(player: CharacterBody3D) -> void:
+	if viewing_rochester_cameras():
+		return
 	var feet := player.global_position
 	feet.y = player.world_feet_y()
 	var camera := get_viewport().get_camera_3d()
@@ -1136,16 +1182,18 @@ func _street_display(info: Dictionary) -> String:
 
 func _requeue(p: Vector2, velocity := Vector2.ZERO) -> void:
 	var center := _tile_for(p)
+	var new_tower_center:=_tower_cameras.camera_tile() if viewing_rochester_cameras() else TowerCameras.INVALID_TILE
 	var heading := velocity.normalized() if velocity.length_squared()>GroundStream.MOTION_M_S*GroundStream.MOTION_M_S else Vector2.ZERO
-	if center==_center and heading.distance_squared_to(_ground_heading)<0.12 and p.distance_squared_to(_ground_point)<48.0*48.0:
+	if center==_center and new_tower_center==_tower_center and heading.distance_squared_to(_ground_heading)<0.12 and p.distance_squared_to(_ground_point)<48.0*48.0:
 		return
 	_center=center
+	_tower_center=new_tower_center
 	_ground_point=p
 	_ground_heading=heading
 	_queue.clear()
 	for old: Vector2i in _loaded.keys():
 		var delta := old - _center
-		if maxi(absi(delta.x), absi(delta.y)) > RETAIN_RING:
+		if maxi(absi(delta.x), absi(delta.y)) > RETAIN_RING and not _tower_retains(old):
 			_loaded[old].queue_free()
 			_loaded.erase(old)
 			_ground_cover.set_pixel(old.x+36,old.y+_north_tiles,Color.BLACK)
@@ -1155,14 +1203,36 @@ func _requeue(p: Vector2, velocity := Vector2.ZERO) -> void:
 			var id := _center + Vector2i(x, z)
 			if _in_bounds(id) and not _loaded.has(id) and id!=_stream_tile:
 				_queue.append(id)
+	if _in_bounds(_tower_center):
+		for x in range(-TowerCameras.DETAILED_RING,TowerCameras.DETAILED_RING+1):
+			for z in range(-TowerCameras.DETAILED_RING,TowerCameras.DETAILED_RING+1):
+				var id:=_tower_center+Vector2i(x,z)
+				if _in_bounds(id) and not _loaded.has(id) and id!=_stream_tile and not _queue.has(id):
+					_queue.append(id)
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var lhs := GroundStream.sort_key(a,_center,p,velocity)
-		var rhs := GroundStream.sort_key(b,_center,p,velocity)
+		var lhs := _tile_interest_rank(a,p,velocity)
+		var rhs := _tile_interest_rank(b,p,velocity)
 		return a.x<b.x if lhs==rhs and a.x!=b.x else (a.y<b.y if lhs==rhs else lhs<rhs))
 	var interested: Array[Vector2i] = _queue.duplicate()
-	if is_instance_valid(_stream_stage) and not _loaded.has(_stream_tile) and (_stream_tile-_center).abs().length_squared()<=2*RETAIN_RING*RETAIN_RING:
+	if is_instance_valid(_stream_stage) and not _loaded.has(_stream_tile) and \
+			((_stream_tile-_center).abs().length_squared()<=2*RETAIN_RING*RETAIN_RING or _tower_retains(_stream_tile)):
 		interested.append(_stream_tile)
 	_ground_stream.set_interest(interested)
+
+
+func _tower_retains(tile:Vector2i)->bool:
+	var d:Vector2i=(tile-_tower_center).abs()
+	return maxi(d.x,d.y)<=TowerCameras.DETAILED_RING
+
+
+func _tile_interest_rank(tile:Vector2i,p:Vector2,velocity:Vector2)->float:
+	# Keep the player and their safety ring ahead of any camera. Reserve at
+	# most nine extra tile slots; ordinary scenery outside the feed is last.
+	var key:=GroundStream.sort_key(tile,_center,p,velocity)
+	if _tower_retains(tile):
+		var d:=Vector2(tile-_tower_center)
+		return minf(key,15000000.0+d.length_squared()*TILE*TILE)
+	return key
 
 
 func _prefetch_ground() -> void:
@@ -1220,7 +1290,7 @@ func _allow_stream_publish(tile: Vector2i, travel_build: bool = false) -> bool:
 	if travel_build:
 		return _travel_pending and not _loaded.has(tile)
 	var d := (tile-_center).abs()
-	return not _travel_pending and not _loaded.has(tile) and maxi(d.x,d.y)<=RETAIN_RING
+	return not _travel_pending and not _loaded.has(tile) and (maxi(d.x,d.y)<=RETAIN_RING or _tower_retains(tile))
 
 
 func _yield_if_budget() -> void:
@@ -1236,7 +1306,7 @@ func _finish_stream_stage(tile: Vector2i, root: Node3D) -> void:
 	if is_instance_valid(root):
 		root.free()
 	var d := (tile-_center).abs()
-	if is_inside_tree() and not _loaded.has(tile) and maxi(d.x,d.y)<=RING and not _queue.has(tile):
+	if is_inside_tree() and not _loaded.has(tile) and (maxi(d.x,d.y)<=RING or _tower_retains(tile)) and not _queue.has(tile):
 		# A travel can supersede the single staged tile. Rebuild interests when
 		# ordinary streaming resumes, instead of leaving it in a stale queue.
 		_ground_point=Vector2.INF
@@ -1305,6 +1375,7 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
 	_noise_walls.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
+	_tower_cameras.mount_tile(root,tile,ground_sampler.sample)
 	_high_falls.mount_tile(root,tile,ground_sampler.sample)
 	if _terrace_trail!=null:
 		_terrace_trail.mount_tile(root,tile,_high_falls,ground_sampler.sample)

@@ -601,7 +601,7 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 		earlier=bounds
 		visible_count+=1
 	_check("all normal map actions stay inside the compact 720-wide layout and no buttons overlap",
-		viewport.size.x<=724 and visible_count==3 and right
+		viewport.size.x<=724 and visible_count==3+int(nav._camera_button.visible) and right
 		and actions.size.y<=52.0
 		and viewport.encloses(tools_row.get_global_rect())
 		and not actions.get_global_rect().intersects(nav._map_guidance.get_global_rect())
