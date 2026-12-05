@@ -1,6 +1,8 @@
 ## Production-menu smoke for the adapted motorcycle, distinct from its collision rig.
 extends "res://tools/verify_festquest_rochester.gd"
 
+const Vehicle := preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
+
 func _exercise() -> void:
 	var tree := get_tree()
 	var boot := Time.get_ticks_msec()
@@ -45,8 +47,7 @@ func _exercise() -> void:
 	for i in 6:
 		await tree.physics_frame
 	await _key(KEY_E)
-	for i in 6:
-		await tree.physics_frame
+	await _settle_access(bike)
 	_check("real E mounts motorcycle and leaves existing chase camera and lights active",
 		bike.driver == player and map._occupied == bike and map.is_driving()
 		and bike._camera.current and not bike.has_cockpit_view() and player.visible
@@ -93,19 +94,38 @@ func _exercise() -> void:
 	if raster:
 		clock.skip_to_phase(&"midnight")
 		await _night_photo(map, bike)
+	# Allow both the physical stop and the controller's intentionally filtered
+	# speed to settle. A fixed delay can send E before the animated access
+	# threshold even though the commanded speed already reads zero.
 	Input.action_press("jump")
-	for i in 95:
+	var stationary:=false
+	for i in 180:
 		await tree.physics_frame
+		stationary=bike.is_on_floor() and absf(bike._forward_speed)<=Vehicle.ACCESS_STOP_MPS \
+			and bike._actual_speed<=Vehicle.ACCESS_STOP_MPS
+		if stationary:
+			break
 	Input.action_release("jump")
+	_check("bike settles below the animated dismount speed threshold",stationary)
 	await _key(KEY_E)
-	for i in 6:
-		await tree.physics_frame
+	await _settle_access(bike)
 	_check("real E on a stopped bike restores on-foot play and disables both road lights",
 		bike.driver == null and player.visible and player.is_input_enabled()
 		and not bike._headlight.visible and not bike._tail_light.visible
 		and model.get_parent() == player and model.transform.is_equal_approx(original_model_pose)
 		and not is_instance_valid(bike._rider) and player.collision_mask != 0)
 	tree.quit(0 if _fail == 0 else 1)
+
+
+## Entry/exit are now animated; check seated/dismounted state after handoff.
+func _settle_access(bike: CharacterBody3D) -> void:
+	await get_tree().physics_frame
+	for i in range(180):
+		if not bike.is_access_transition():
+			break
+		await get_tree().physics_frame
+	for i in range(6):
+		await get_tree().physics_frame
 
 
 func _check_rider(player: CharacterBody3D, bike: CharacterBody3D, model: Node3D,
