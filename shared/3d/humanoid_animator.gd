@@ -330,6 +330,18 @@ func set_dead(on: bool) -> void:
 		_current_clip = ""   # force locomotion re-selection next tick
 
 
+## Resume after an external pose driver (e.g. a temporary physics reaction).
+## Force the actual player back to the current ground clip after that driver
+## has borrowed the AnimationPlayer, without overriding the death latch.
+func begin_ground_locomotion() -> void:
+	if _dead:
+		return
+	_current_clip=""
+	_action_lock=false
+	_action_state=&""
+	_drive_locomotion(0.0,true,0.0)
+
+
 # ── Context setters (call before tick when the mode changes; cheap to call every frame) ──────────
 
 func set_crouching(on: bool) -> void:

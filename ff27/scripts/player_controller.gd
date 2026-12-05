@@ -2568,6 +2568,17 @@ func _rochester_foot_contact() -> bool:
 	return _normal_foot_controls() and visible and (collision_layer & 1)!=0 and _is_rochester_world()
 
 
+## Standing Rochester locals can defend themselves only against a normal
+## on-foot player. Health and existing block/armor/roll modifiers are unchanged.
+func can_receive_rochester_melee() -> bool:
+	return _rochester_foot_contact() and PlayerVitals.current_health>0
+
+
+func receive_rochester_melee(amount: int) -> void:
+	if can_receive_rochester_melee():
+		PlayerVitals.damage(amount)
+
+
 ## Ambient traffic and breakaway props may touch the real Rochester foot capsule.
 ## Existing player death/health/regen handling remains the single authority.
 func receive_rochester_impact(world_point: Vector3, impact_velocity: Vector3, severity: float) -> bool:

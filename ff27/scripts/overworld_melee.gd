@@ -122,6 +122,9 @@ const WORLD_MASK: int = 1 << 0   # physics layer 1 (the world body layer; see Ta
 
 ## Hit-scan mask: the DAMAGEABLE physics layer (must match TargetDummy.DAMAGEABLE_LAYER).
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3
+# The ambient physical-capsule layer also answers player melee. Don't move
+# those capsules to the damageable layer used by spells or projectile queries.
+const AMBIENT_MELEE_MASK: int = 1 << 10
 ## Torso height the hit-sphere centres on, above the player's feet.
 const HIT_HEIGHT: float = 0.9
 
@@ -522,12 +525,14 @@ func _do_hit_scan() -> void:
 		if HITBOX_DEBUG_DRAW and WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped() and is_geom:
 			OverworldHitFx.spawn_marker(fx_world, center, OverworldHitFx.HITBOX_FAINT, radius, 0.06)
 		# Damageable layer (enemies + harvestables = the "has a health bar" set).
-		params.collision_mask = DAMAGEABLE_MASK
+		params.collision_mask = DAMAGEABLE_MASK | AMBIENT_MELEE_MASK
 		for hit: Dictionary in space.intersect_shape(params, 8):
 			var col: Object = hit.get("collider")
 			if col == null or not is_instance_valid(col):
 				continue
 			if _hit_this_swing.has(col.get_instance_id()):
+				continue
+			if col.has_method(&"can_receive_overworld_melee") and not col.can_receive_overworld_melee(_body,fwd):
 				continue
 			_apply_hit_to(col, center, fwd, flat_hit_damage, harvest_amount, stone_amount,
 				harvest_blunt_power, fx_world)

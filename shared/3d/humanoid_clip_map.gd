@@ -77,6 +77,8 @@ const PUNCH_CROSS: StringName = &"punch_cross"
 const MELEE_HOOK: StringName = &"melee_hook"
 const MELEE_HOOK_REC: StringName = &"melee_hook_rec"
 const HIT_CHEST: StringName = &"hit_chest"
+## Ground recovery (UAL2 LayToIdle). No fallback to an unrelated attack or idle clip.
+const GET_UP: StringName = &"get_up"
 # Sword combo (RPG-style A → B → C chain) + the held shield-block stance. These resolve to the
 # Quaternius "Universal Animation Library" UAL2 clips the UE-Mannequin characters carry
 # (`Sword_Regular_A/B/C` with `Sword_Regular_A_Rec`/`_B_Rec` recoveries, `Idle_Shield_Loop`). A rig
@@ -113,7 +115,7 @@ const ALL_STATES: Array[StringName] = [
 	SWIM, SWIM_IDLE, SIT, BOAT,
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
 	THROW, CHOP, GATHER, BUILD, CARRY,
-	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST,
+	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST, GET_UP,
 	SWORD_A, SWORD_B, SWORD_C, SWORD_A_REC, SWORD_B_REC, BLOCK_IDLE,
 	SPELL_CHARGE, SPELL_ENTER, SPELL_EXIT,
 	AIM_GUN, GUN_SHOOT, GUN_RELOAD,
@@ -180,6 +182,7 @@ const _CANDIDATES: Dictionary = {
 	&"melee_hook":     ["melee hook", "melee_hook", "hook punch", "hook"],
 	&"melee_hook_rec": ["melee hook rec", "melee_hook_rec", "melee hook recovery", "hook recovery", "hook rec"],
 	&"hit_chest":      ["hit chest", "hit_chest", "hitchest", "chest hit"],
+	&"get_up":         ["laytoidle", "lay_to_idle", "get_up", "getup", "stand_up"],
 	# Sword combo chain (UAL2 "Sword_Regular_*") + the shield-block idle stance ("Idle_Shield_Loop").
 	# The exact base-name pass pins each combo clip before any substring match (so "sword_regular_c"
 	# never grabs "Sword_Regular_Combo").

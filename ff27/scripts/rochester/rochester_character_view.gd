@@ -26,6 +26,7 @@ static var _driver: Mesh = null
 var _animation: AnimationPlayer
 var _previous_clip: StringName
 var _animation_debt := 0.0
+var _street_action_left := 0.0
 
 
 static func driver_mesh() -> Mesh:
@@ -50,7 +51,8 @@ func build_from_creator(style_index: int) -> bool:
 	var animator := PlayerAvatar.build_entry(self, entry, _gaits == null)
 	if _gaits == null and animator != null:
 		var library := AnimationLibrary.new()
-		for clip_id: StringName in [&"idle",&"walk",&"sit"]:
+		for clip_id: StringName in [&"idle",&"walk",&"sit", HumanoidClipMap.PUNCH_JAB,
+				HumanoidClipMap.PUNCH_CROSS,HumanoidClipMap.HIT_CHEST,HumanoidClipMap.GET_UP]:
 			var source := animator.clip_for(clip_id)
 			if source.is_empty() or not animator.get_player().has_animation(source):
 				continue
@@ -122,15 +124,36 @@ func restart_pose(salt: int) -> void:
 		return
 	_previous_clip = &"idle"
 	_animation_debt = 0.0
+	_street_action_left = 0.0
+	_animation.speed_scale = 1.0
 	_animation.play(_previous_clip)
 	var clip := _animation.get_animation(_previous_clip)
 	_animation.seek(float(posmod(salt,120))*clip.length/120.0,true)
+
+
+## Reuse the animator's resolved, retargeted clips, not an invented rig or
+## per-person library. The attack telegraph and its animation use one duration.
+func play_street_action(clip: StringName, duration: float) -> bool:
+	if _animation==null or duration<=0.0 or not _animation.has_animation(clip):
+		return false
+	_street_action_left=duration
+	_previous_clip=clip
+	_animation_debt=0.0
+	_animation.speed_scale=_animation.get_animation(clip).length/duration
+	_animation.play(clip,0.05)
+	return true
 
 
 ## Manual ticking bounds bone-pose work at distance; walking simulation remains full rate.
 func update_gait(walking: bool, dt: float, distance_squared: float) -> void:
 	if _animation == null:
 		return
+	if _street_action_left>0.0:
+		_street_action_left=maxf(0.0,_street_action_left-dt)
+		_animation.advance(dt)
+		if _street_action_left>0.0:
+			return
+		_animation.speed_scale=1.0
 	_animation_debt += dt
 	var step := 1.0/30.0 if distance_squared < 24.0*24.0 else (1.0/15.0 if distance_squared < 56.0*56.0 else 1.0/8.0)
 	var clip: StringName = &"walk" if walking else &"idle"

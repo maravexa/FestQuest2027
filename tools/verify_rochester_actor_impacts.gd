@@ -117,9 +117,34 @@ func _run() -> void:
 	print("NPC torso first=%s settled=%s articulation=%.3f min_y=%.3f" % [first,last,pose_motion,minimum])
 	_check("impact travels forward and articulated body stays above the physical surface",
 		last.z>first.z+0.12 and last.y<first.y-0.28 and minimum>-0.08 and pose_motion>0.05)
-	for i in 246:
+	var npc_rising:=0
+	var npc_still_disabled:=true
+	var npc_used_clip:=false
+	var npc_previous:=last
+	var npc_max_step:=0.0
+	var npc_pose_events:=0
+	var npc_min_pelvis:=INF
+	var npc_max_pelvis:=-INF
+	for i in 360:
 		walkers.tick(1.0/60.0,Vector3.ZERO)
 		await get_tree().physics_frame
+		if not is_instance_valid(rag):
+			break
+		if rag.getting_up():
+			npc_rising+=1
+			npc_still_disabled=npc_still_disabled and not a.hitbox.impact_enabled
+			npc_used_clip=npc_used_clip or a.view.get_node("StreetAnimation").assigned_animation==HumanoidClipMap.GET_UP
+			var body_now:Vector3=actor.global_position
+			if npc_pose_events>1:
+				npc_max_step=maxf(npc_max_step,body_now.distance_to(npc_previous))
+			npc_previous=body_now
+			var up_pos:float=a.view.get_node("StreetAnimation").current_animation_position
+			npc_min_pelvis=minf(npc_min_pelvis,up_pos)
+			npc_max_pelvis=maxf(npc_max_pelvis,up_pos)
+			npc_pose_events+=1
+	print("FQ_GET_UP_NPC ticks=",npc_rising," clip_span=",npc_max_pelvis-npc_min_pelvis," max_root_step=",npc_max_step)
+	_check("NPC visibly plays the retargeted get-up before rearming standing collision",
+		npc_rising>=50 and npc_used_clip and npc_still_disabled and npc_max_pelvis-npc_min_pelvis>0.5 and npc_max_step<0.27)
 	_check("existing avatar and route resume, health damage remains, and contact is rearmed",
 		not a.has("ragdoll") and a.hitbox.impact_enabled and a.health<100.0 and a.view.get_parent()==actor)
 
@@ -145,7 +170,31 @@ func _run() -> void:
 		and rider.collision_layer==0 and rider.collision_mask==0)
 	await _step(24)
 	_check("player root follows the ejected avatar without keeping the bike attached",rider.global_position.x>-3.65)
-	await _step(255)
+	var rider_rising:=0
+	var rider_used_clip:=false
+	var rider_still_disabled:=true
+	var rider_max_step:=0.0
+	var rider_previous:=rider.global_position
+	var rider_clip_min:=INF
+	var rider_clip_max:=-INF
+	for i in 345:
+		await _step(1)
+		var recovery:=rider.get_node_or_null("RochesterImpactRecovery")
+		if not is_instance_valid(recovery):
+			break
+		if recovery.getting_up():
+			rider_rising+=1
+			rider_still_disabled=rider_still_disabled and rider.collision_layer==0 and rider.collision_mask==0
+			rider_used_clip=rider_used_clip or String(animator.get_player().assigned_animation).to_lower().contains("laytoidle")
+			var at:Vector3=rider.global_position
+			rider_max_step=maxf(rider_max_step,at.distance_to(rider_previous))
+			var clip_pos:=animator.get_player().current_animation_position
+			rider_clip_min=minf(rider_clip_min,clip_pos)
+			rider_clip_max=maxf(rider_clip_max,clip_pos)
+		rider_previous=rider.global_position
+	print("FQ_GET_UP_RIDER ticks=",rider_rising," clip_span=",rider_clip_max-rider_clip_min," max_root_step=",rider_max_step)
+	_check("rider visibly plays the same get-up with no single-frame reposition or early collision",
+		rider_rising>=50 and rider_used_clip and rider_still_disabled and rider_clip_max-rider_clip_min>0.5 and rider_max_step<0.27)
 	print("Rider final ",rider.global_position," layer ",rider.collision_layer," fitted pieces ",clothes.size())
 	_check("rider returns to a valid standing rest point with the same capsule and wardrobe",
 		not rider.has_node("RochesterImpactRecovery") and rider.collision_layer==1 and rider.collision_mask==1
