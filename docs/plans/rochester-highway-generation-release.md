@@ -80,3 +80,39 @@ work item with a reproduction, not a request for the player to find more defects
 The existing fixes and four verified cul-de-sacs are incremental improvements,
 not certification of this corridor gate. Ordinary-street winding work proceeds
 against the same compiled surface without weakening the highway checks.
+
+## Astra audit of the current generator
+
+- The imported road rows have already been cut into tiles when
+  `rochester_load_data.gd` applies inventory and fork rules. The few certified
+  horizontal paths are then loaded separately. In `rochester_highway_lanes.gd`,
+  a seam blend is limited to half the current row, and the three-leg port can
+  fall back to its old symmetric width. A 14 cm fragment therefore tries to
+  accomplish a 3–4 m width change. Fixing its triangles leaves the pinch.
+- `rochester_router.gd` connects road arcs rather than incoming and outgoing
+  lanes, and creates lane centers from an equally divided painted span. The
+  road shader also computes lines from that span. A surface can look welded
+  in plan view and have a valid route while starving through lanes or moving
+  the cars away from the painted centers. Borrow the explicit lane-to-ramp
+  connection demonstrated in the [Cities: Skylines II road tools diary](https://www.paradoxinteractive.com/games/cities-skylines-ii/features/road-tools).
+  That reference describes visible behavior, not the game's internal geometry.
+- The baseline painted-width census covers approximately 52.88 directional km
+  of **mainline**, not all ramps. At a 20 cm screening tolerance (not a DOT
+  rule), 39.99 km agree with the matched inventory, 3.00 km show ordinary
+  painted-width discrepancies, 3.13 km need separate auxiliary-lane
+  reconciliation, and 6.76 km have no matched directional inventory. Those
+  last three buckets cannot be counted as passing or replaced by a citywide
+  triangle score.
+- The next code artifact is a versioned, deterministic corridor ledger:
+  effective input hashes, ordered centerline stations, signed/grade-aware
+  ports, widths and boundary IDs for each lane, lane successors at each ramp,
+  and measured/estimated provenance. Start by emitting it in review-only
+  mode and compare against independent source evidence. Consumers can then
+  cut tiles and build their existing mesh/material/routing representations
+  from that one reviewed revision.
+- The census tool is a diagnostic, not yet a release gate. Make the gate
+  enumerate connected ramps regardless of source name, fail on blocked
+  routes or unexplained uncovered/discrepant intervals, and produce one
+  machine report and annotated atlas for the corridor. Stamp the effective
+  geometry digest into both terrain and road derivatives; an original GIS
+  hash alone allows an old, otherwise valid pack to seat a new road.
