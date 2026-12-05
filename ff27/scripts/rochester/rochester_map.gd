@@ -163,6 +163,9 @@ var _occupied: CharacterBody3D
 var _drive_prompt: Label
 const RoadTraffic = preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
 var _street_traffic: Node3D
+const Parking := preload("res://ff27/scripts/rochester/rochester_parking.gd")
+var _parking := Parking.new()
+var _parking_paint: StandardMaterial3D
 const AmbientWalkers = preload("res://ff27/scripts/rochester/rochester_ambient_pedestrians.gd")
 var _ambient_walkers: Node3D
 var _drive_readout: PanelContainer
@@ -310,6 +313,9 @@ func _initialize_map() -> void:
 	_curb_material.set_shader_parameter("curb",true)
 	_road_material = RoadSurfaceKit.asphalt()
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
+	_parking_paint=_material(Color("#dad7cb"))
+	_parking.name="RochesterParking"
+	add_child(_parking)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "traffic_signals"
@@ -914,6 +920,7 @@ func _process(delta: float) -> void:
 		_ensure_walkers()
 		_street_traffic.crossing_occupied=_ambient_walkers.occupied
 	_street_traffic.tick(delta,player_pos,_occupied if is_instance_valid(_occupied) else null)
+	_parking.tick(delta,player_pos)
 	if is_instance_valid(_ambient_walkers):
 		_ambient_walkers.tick(delta,player_pos)
 	_requeue(Vector2(player_pos.x, player_pos.z))
@@ -947,8 +954,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_occupied.try_exit(true)
 		get_viewport().set_input_as_handled()
 		return
-	var ride := _nearest_vehicle(ctx.player.global_position)
-	if ride != null and ride.try_enter(ctx.player,true):
+	var eye:=ctx.player.global_position
+	var ride := _nearest_vehicle(eye)
+	var bay := _parking.near_candidate(eye)
+	if not bay.is_empty() and (ride==null or float(bay.distance_sq)<eye.distance_squared_to(ride.global_position)):
+		ride=_parking.try_enter(bay.id,ctx.player)
+	elif ride!=null and not ride.try_enter(ctx.player,true):
+		ride=null
+	if is_instance_valid(ride):
 		_occupied = ride
 		var released := _on_ride_released.bind(ride)
 		if not ride.driver_released.is_connected(released):
@@ -1023,7 +1036,8 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		var on_road := bool(road.get("on_road",false))
 		var effective_mph := int(road.get("speed_mph",0))
 		_occupied.set_cruise_road_limit(on_road,effective_mph)
-		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),on_road,effective_mph,str(road.get("speed_source","")))
+		var ride_name:="Sedan" if _occupied.has_meta("rochester_parking_id") else str(_occupied.name)
+		_drive_readout.update_speed(_occupied.road_speed_mph(),ride_name,on_road,effective_mph,str(road.get("speed_source","")))
 		_drive_readout.update_cruise(_occupied.cruise_cap_status())
 		_drive_readout.update_autopilot(_occupied.autopilot_status())
 		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
@@ -1031,8 +1045,13 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_drive_readout.visible = map_closed and player.is_on_foot_speed_available() and not player.favorites_open()
 		if _drive_readout.visible:
 			_drive_readout.update_on_foot(player.on_foot_speed_mps(),player.on_foot_gait_name())
-		var ride := _nearest_vehicle(player.global_position)
-		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
+		var eye:=player.global_position
+		var ride := _nearest_vehicle(eye)
+		var bay := _parking.near_candidate(eye)
+		if not bay.is_empty() and (ride==null or float(bay.distance_sq)<eye.distance_squared_to(ride.global_position)):
+			_drive_prompt.text="E  ·  Drive Sedan"
+		else:
+			_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
 		if _airport.observing():
 			_drive_prompt.text = "E  ·  Leave observatory"
 		elif _airport.at_door(player.global_position):
@@ -1200,8 +1219,15 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 		if not _allow_stream_publish(tile,travel_build):
 			_finish_stream_stage(tile,root)
 			return
+	var parking_slots:Array[Dictionary]=root.get_meta("parking_slots",[] as Array[Dictionary])
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-		return -INF if (_airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),_valid_landmarks)
+		if _airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p) or _parking.reserves_plant(p):
+			return -INF
+		for slot:Dictionary in parking_slots:
+			var pos:Vector3=slot.position
+			if p.distance_squared_to(Vector2(pos.x,pos.z))<17.0:
+				return -INF
+		return ground_sampler.sample(p),_valid_landmarks)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
 	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
 	var t_before_attach := Time.get_ticks_usec() if sample_perf else 0
@@ -1222,6 +1248,7 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 			" road=",(t2-t1)*0.001," buildings=",(t3-t2)*0.001,
 			" plants=",(t4-t3)*0.001," attach=",(Time.get_ticks_usec()-t4)*0.001)
 	_loaded[tile] = root
+	_parking.register_tile(root,parking_slots)
 	_ground_cover.set_pixel(tile.x+36,tile.y+_north_tiles,Color.WHITE)
 	_ground_cover_dirty = true
 
@@ -1421,6 +1448,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	var edge_runs: Array = []
 	var divider_sections: Dictionary = {}
 	var bridge_sections: Dictionary = {}
+	var parking:=_parking.begin_tile()
 	for row_index in rows.size():
 		if paced:
 			await _yield_if_budget()
@@ -1437,9 +1465,16 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		if BridgeFraming.needs_sections(row) or not measured_bands.is_empty():
 			bridge_sections[row]=sections
 		TurnMarkings.limit_stripes(row,sections,_road_topology)
+		# Parking is fitted outside the unchanged travel cross-section.
+		# Only the walk/bank edge moves; route, stripe and bridge consumers
+		# continue to receive the approved through road.
+		var parking_edge:Array=[]
+		if cut.is_empty() and measured_bands.is_empty():
+			parking_edge=parking.extend(row,sections,origin,bank_sampler.sample,_parking_site_blocked,_bridge_wet)
+		var lot_pad:=str(row[7])=="Parking Lot" and not parking_edge.is_empty()
 		var paint := RoadSurfaceKit.paint_code(row)
 		var previous_fill: Array=[]
-		var ribbon_walk:=RoadSurfaceKit.eligible_walk(row) and cut.is_empty()
+		var ribbon_walk:=RoadSurfaceKit.eligible_walk(row) and cut.is_empty() and not lot_pad
 		var ribbon_banks:Array[bool]=[]
 		for k in range(1,sections.size()):
 			var old: Dictionary=NetRoadSections.for_strip(sections[k-1],sections[k])
@@ -1459,7 +1494,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			NetRoadSections.emit_strip(asphalt,fascia,old,fresh,shift,paint,0.65 if raised else 0.38)
 			if ribbon_walk:
 				ribbon_banks.append(not raised)
-			if raised or ribbon_walk:
+			if raised or ribbon_walk or lot_pad:
 				previous_fill.clear()
 			else:
 				if previous_fill.is_empty():
@@ -1470,11 +1505,21 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				bank_emits=true
 				previous_fill=next_fill
 			count+=1
-		if RoadSurfaceKit.eligible_walk(row):
+		if lot_pad:
+			for i in range(1,parking_edge.size()):
+				var a:Dictionary=parking_edge[i-1]
+				var b:Dictionary=parking_edge[i]
+				for rim in ["left","right"]:
+					bank_sampler.emit(banks,bank_sampler.edge_section(a[rim],a.mid),
+						bank_sampler.edge_section(b[rim],b.mid),shift)
+			bank_emits=true
+		if RoadSurfaceKit.eligible_walk(row) and not lot_pad:
+			var walk_sections:=sections if parking_edge.is_empty() else parking_edge
 			var junction_cuts: Dictionary=_network_junctions.endpoints.get(row,{})
-			edge_runs.append({"row":row,"sections":sections,"west_main":not cut.is_empty(),
+			edge_runs.append({"row":row,"sections":walk_sections,"west_main":not cut.is_empty(),
 				"opening_a":sections[0].opening_a,"opening_b":sections[-1].opening_b,
-				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,"banks":ribbon_banks,
+				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,
+				"banks":ribbon_banks if parking_edge.is_empty() else [],
 				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})
 	if count==0:
 		return
@@ -1483,6 +1528,12 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	pavement.name="RochesterRoadDeck"
 	pavement.set_meta("junctions",patches.size())
 	TurnMarkings.mount(root,rows,cuts,_sample_production_sections,_road_topology)
+	var bays:Dictionary=parking.finish()
+	if not bays.is_empty():
+		_add_mesh(root,bays.surface,_road_material,true,true).name="RochesterParkingApron"
+		(root.get_child(-1) as StaticBody3D).add_to_group("rochester_parking_surface")
+		_add_mesh(root,bays.paint,_parking_paint,false).name="RochesterParkingPaint"
+		root.set_meta("parking_slots",bays.slots)
 	if paced:
 		await _yield_if_budget()
 		if not is_instance_valid(root):
@@ -1672,6 +1723,11 @@ func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
 	return _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
 		or BuildingPilot.reserved_for_landmark(center,extent,_valid_landmarks) \
 		or _high_falls.reserves(center,extent)
+
+
+func _parking_site_blocked(p:Vector2,extent:Vector2)->bool:
+	return _airport.reserves(p,extent) or BuildingPilot.reserved_for_pilot(p,extent) \
+		or BuildingPilot.reserved_for_landmark(p,extent,_valid_landmarks) or _high_falls.reserves(p,extent)
 
 
 func _bridge_wet(p:Vector2)->bool:

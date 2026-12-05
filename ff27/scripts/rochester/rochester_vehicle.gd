@@ -11,6 +11,8 @@ const HumanoidRagdoll = preload("res://ff27/scripts/rochester/rochester_humanoid
 
 var world_map: Node3D
 var motorcycle: bool = false
+## An issued parking car keeps the same paint as its pooled exterior.
+var parking_paint := Color.TRANSPARENT
 var driver: CharacterBody3D
 var _forward_speed: float = 0.0
 var _motion := Vector3.ZERO
@@ -1458,6 +1460,8 @@ func _cross_road_join(dt: float) -> bool:
 
 func _make_chassis() -> void:
 	var paint := Color(0.05,0.56,0.65) if motorcycle else Color(0.55,0.18,0.34)
+	if parking_paint.a>0.0:
+		paint=parking_paint
 	var silver := Color(0.28,0.37,0.45)
 	var rubber := Color(0.028,0.030,0.034)
 	if motorcycle:
@@ -1535,6 +1539,20 @@ func _mount_optional_sedan_asset() -> bool:
 		push_warning("Rochester sedan visual is missing CockpitEye; using the drivable cockpit fallback.")
 		return false
 	_chassis.add_child(visual)
+	if parking_paint.a>0.0:
+		var colors:Dictionary={}
+		for part:MeshInstance3D in visual.find_children("*","MeshInstance3D",true,false):
+			if part.mesh==null:
+				continue
+			for i in part.mesh.get_surface_count():
+				var base:=part.mesh.surface_get_material(i) as StandardMaterial3D
+				if base==null or not base.resource_name.begins_with("Spectral Blue"):
+					continue
+				if not colors.has(base):
+					var coat:=base.duplicate() as StandardMaterial3D
+					coat.albedo_color=parking_paint
+					colors[base]=coat
+				part.set_surface_override_material(i,colors[base])
 	_cockpit_eye = anchor
 	_driver_seat = visual.find_child("DriverSeat",true,false) as Marker3D
 	_doors[0] = visual.find_child("DoorLeft",true,false) as Node3D
