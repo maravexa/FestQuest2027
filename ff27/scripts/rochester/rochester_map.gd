@@ -1437,7 +1437,7 @@ func _ensure_walkers() -> void:
 func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array,
 		banks: SurfaceTool, sampler: RefCounted, paced: bool) -> bool:
 	var tick := Callable(self,"_yield_if_budget") if paced else Callable()
-	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick,_signal_network.curb_crossings)
+	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick,_signal_network.curb_crossings,_roads)
 	if result.is_empty() or not is_instance_valid(root):
 		return false
 	if result.get("bank_only",false):

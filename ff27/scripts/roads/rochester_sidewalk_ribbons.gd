@@ -3,6 +3,7 @@
 extends RefCounted
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Corners = preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
+const Space := preload("res://ff27/scripts/roads/rochester_footway_space.gd")
 const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const WALK_WIDTH := 1.85
 const CURB_RISE := 0.145
@@ -10,7 +11,7 @@ const END_SETBACK := 1.1
 const CLOSED_WALK_TAPER_M := 1.3
 
 
-static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}) -> Dictionary:
+static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}, roads:Dictionary = {}) -> Dictionary:
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var tactile:=SurfaceTool.new()
@@ -22,6 +23,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tactile.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var offset := Vector3(origin.x,0,origin.y)
+	var halo:=Space.neighborhood(roads,origin)
 	for run: Dictionary in runs:
 		if tick.is_valid():
 			await tick.call()
@@ -34,6 +36,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 			var delta:Vector3=_mid(sections[i])-_mid(sections[i-1])
 			station.append(station[-1]+Vector2(delta.x,delta.z).length())
 		var length:=float(station[-1])
+		var peers:=Space.peers(run.row,halo)
 		var crossing:Dictionary=curb_crossings.get(run.row,{})
 		# Positive source UV is the left mesh edge in _section, no matter
 		# which endpoint the crosswalk is measured from. Reuse each edge's
@@ -60,7 +63,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 				var hi:=minf(db,length-inset_b)
 				if length-inset_a-inset_b<0.30 or hi-lo<0.001:
 					if banked:
-						_bank(banks,sampler,a,b,0.0,1.0,side,offset)
+						_bank(banks,sampler,a,b,0.0,1.0,side,offset,peers)
 						bank_only=true
 					continue
 				var cuts:Array[float]=[lo,hi]
@@ -78,9 +81,9 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 							cuts.append(pos)
 				cuts.sort()
 				if banked and lo>da+0.001:
-					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset)
+					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset,peers)
 				if banked and hi<db-0.001:
-					_bank(banks,sampler,a,b,(hi-da)/(db-da),1.0,side,offset)
+					_bank(banks,sampler,a,b,(hi-da)/(db-da),1.0,side,offset,peers)
 				for k in range(1,cuts.size()):
 					var sa:=cuts[k-1]
 					var sb:=cuts[k]
@@ -104,30 +107,44 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					var taper_b:=_taper(sb,length,inset_a,inset_b)
 					var q0:=_section(a,b,ta,side,offset,lip_a,taper_a)
 					var q1:=_section(a,b,tb,side,offset,lip_b,taper_b)
+					var out_a:=_out(a,b,ta,side)
+					var out_b:=_out(a,b,tb,side)
+					var room_a:=Space.budget(Vector2(q0[0].x+origin.x,q0[0].z+origin.y),out_a,peers)
+					var room_b:=Space.budget(Vector2(q1[0].x+origin.x,q1[0].z+origin.y),out_b,peers)
+					q0=Space.fit(q0,room_a)
+					q1=Space.fit(q1,room_b)
 					var path:PackedVector3Array=paths[side]
+					# A tight source bend or short approach sometimes folds the offset
+					# back through its preceding section. Neither collision nor an NPC
+					# route may cross the rejected slice; the pavement remains untouched.
+					if not accepts_section(q0,q1,side):
+						_end_path(walk_paths,path)
+						paths[side]=PackedVector3Array()
+						continue
 					var center_a:=q0[1].lerp(q0[2],0.48)+offset
 					var center_b:=q1[1].lerp(q1[2],0.48)+offset
-					if path.is_empty():
-						path.append(center_a)
-					path.append(center_b)
+					if minf(_xz_length(q0[2]-q0[1]),_xz_length(q1[2]-q1[1]))>=1.0:
+						if path.is_empty():path.append(center_a)
+						path.append(center_b)
+					elif not path.is_empty():
+						_end_path(walk_paths,path)
+						path=PackedVector3Array()
 					paths[side]=path
 					var av:=lerpf(float(a.station),float(b.station),ta)
 					var bv:=lerpf(float(a.station),float(b.station),tb)
 					_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,WALK_WIDTH,Vector3.UP)
 					_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP)
-					if is_finite(pad_start) and minf(taper_a,taper_b)>.99:
+					if is_finite(pad_start) and minf(taper_a,taper_b)>.99 and minf(_xz_length(q0[2]-q0[1]),_xz_length(q1[2]-q1[1]))>=Ramps.PAD_DEPTH_M+Ramps.CURB_JOIN_M:
 						var p:=Ramps.pad(q0[1],q0[2],q1[1],q1[2])
 						_quad(tactile,p[0],p[1],p[2],p[3],sa-pad_start,sb-pad_start,0.0,Ramps.PAD_DEPTH_M,Vector3.UP)
 						tactile_count+=1
 					if banked:
-						var a_out:=Vector2(q0[2].x-q0[1].x,q0[2].z-q0[1].z)
-						var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
-						sampler.emit(banks,sampler.apron(q0[2]+offset,a_out if taper_a>.001 else _out(a,b,ta,side)),sampler.apron(q1[2]+offset,b_out if taper_b>.001 else _out(a,b,tb,side)),offset)
+						sampler.emit(banks,Space.apron(sampler,q0[2]+offset,out_a,room_a-_xz_length(q0[2]-q0[0])),
+							Space.apron(sampler,q1[2]+offset,out_b,room_b-_xz_length(q1[2]-q1[0])),offset)
 					cap+=1
 		for side: int in [1,-1]:
 			var path: PackedVector3Array=paths[side]
-			if path.size()>=2 and path[0].distance_to(path[-1])>=10.0:
-				walk_paths.append(path)
+			_end_path(walk_paths,path)
 	if tick.is_valid():
 		for patch: Dictionary in patches:
 			await tick.call()
@@ -146,6 +163,14 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		tactile.index()
 		result["tactile"]=tactile.commit()
 	return result
+
+
+static func _xz_length(v:Vector3)->float:
+	return Vector2(v.x,v.z).length()
+
+
+static func _end_path(out:Array,p:PackedVector3Array)->void:
+	if p.size()>=2 and p[0].distance_to(p[-1])>=10.0:out.append(p)
 
 
 static func _ramp_ranges(crossing:Dictionary,length:float,side:int)->Array[Vector2]:
@@ -187,10 +212,12 @@ static func _mid(frame:Dictionary)->Vector3:
 	return (frame.left+frame.right)*.5
 
 
-static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary,lo:float,hi:float,side:int,shift:Vector3)->void:
+static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary,lo:float,hi:float,side:int,shift:Vector3,peers:Array)->void:
 	var near:Vector3=(a.left as Vector3).lerp(b.left,lo) if side==1 else (a.right as Vector3).lerp(b.right,lo)
 	var far:Vector3=(a.left as Vector3).lerp(b.left,hi) if side==1 else (a.right as Vector3).lerp(b.right,hi)
-	sampler.emit(banks,sampler.edge_section(near,_mid(a).lerp(_mid(b),lo)),sampler.edge_section(far,_mid(a).lerp(_mid(b),hi)),shift)
+	var da:=_out(a,b,lo,side);var db:=_out(a,b,hi,side)
+	var ra:=Space.budget(Vector2(near.x,near.z),da,peers);var rb:=Space.budget(Vector2(far.x,far.z),db,peers)
+	sampler.emit(banks,Space.apron(sampler,near,da,ra),Space.apron(sampler,far,db,rb),shift)
 
 
 static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3,lip:float=CURB_RISE,taper:float=1.0) -> Array[Vector3]:
@@ -208,23 +235,35 @@ static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vecto
 	return [edge-shift,inner+outward*Corners.BEVEL_M,inner+outward*WALK_WIDTH+Vector3.UP*(0.012*taper)]
 
 
+## The two emitted faces must retain the side and clockwise order of the
+## underlying road. Zero area is permitted at a taper; _quad drops that face.
+static func accepts_section(a:Array[Vector3],b:Array[Vector3],side:int)->bool:
+	return _ordered(a[0],a[1],b[1],b[0],side) and _ordered(a[1],a[2],b[2],b[1],side)
+
+
+static func _ordered(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int)->bool:
+	var ab:=Vector2(b.x-a.x,b.z-a.z)
+	var ac:=Vector2(c.x-a.x,c.z-a.z)
+	var ad:=Vector2(d.x-a.x,d.z-a.z)
+	return maxf(ab.cross(ac)*side,ac.cross(ad)*side)<=.00001
+
+
 static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,
 		s0: float,s1: float,w0: float,w1: float,normal: Vector3) -> void:
 	var points := [a,b,c,d]
 	var uv := [Vector2(w0,s0),Vector2(w1,s0),Vector2(w1,s1),Vector2(w0,s1)]
-	var raw := (b-a).cross(d-a)
-	if raw.length_squared()<1e-12:
-		raw=(c-b).cross(d-b)
-	if raw.length_squared()<1e-12:
-		return
-	var n := raw.normalized()
-	if n.dot(normal) < 0.0:
-		n = -n
-	var winding := [0,2,1,0,3,2] if raw.dot(normal)>0.0 else [0,1,2,0,2,3]
-	for i: int in winding:
-		tool.set_normal(n)
-		tool.set_uv(uv[i])
-		tool.add_vertex(points[i])
+	# A curb/walk may close to a point at a merge. Never emit the zero-area
+	# half as a collider face. Retain the ordinary shared winding.
+	for ids:Array in [[0,1,2],[0,2,3]]:
+		var n:Vector3=(points[ids[1]]-points[ids[0]]).cross(points[ids[2]]-points[ids[0]])
+		if absf(n.dot(normal))<0.0000001:continue
+		n=n.normalized()
+		if n.dot(normal)>0.0:ids.reverse()
+		else:n=-n
+		for i:int in ids:
+			tool.set_normal(n)
+			tool.set_uv(uv[i])
+			tool.add_vertex(points[i])
 
 
 ## Choose one frame per TRIANGLE (including corner fans), not independently per vertex:
