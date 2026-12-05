@@ -71,10 +71,14 @@ func _exercise() -> void:
 	_check("street label is absent off its deck", map.street_at(street_above + Vector3.UP*9.0).is_empty())
 	_test_posted_limits(map)
 	for ride: CharacterBody3D in [sedan, motorcycle]:
-		player.global_position = ride.global_position + Vector3(2.3, 1.4, 0)
+		player.global_position = ride.to_global(Vector3(-1.55, 0.56, 0.18))
 		await tree.physics_frame
 		await _action("interact")
 		await tree.process_frame
+		for step in range(280):
+			if not ride.is_access_transition():
+				break
+			await tree.physics_frame
 		_check("actual E mounts " + str(ride.name), ride.driver == player and map._occupied == ride
 			and player.visible == ride.motorcycle and player.collision_mask == 0)
 		if ride.driver != player:
@@ -152,14 +156,22 @@ func _exercise() -> void:
 			await tree.physics_frame
 		_check(str(ride.name)+" releasing the brake returns to dim running light",
 			is_equal_approx(tail.light_energy,running_energy))
+		for step in range(100):
+			if absf(ride._forward_speed)<0.50 and ride._actual_speed<0.50:
+				break
+			await tree.physics_frame
 		await _action("interact")
 		await tree.process_frame
+		for step in range(110):
+			if not ride.is_access_transition():
+				break
+			await tree.physics_frame
 		_check("E dismount restores avatar, camera and collision", ride.driver == null and player.visible and player.collision_mask != 0 and player.is_input_enabled())
 		_check("dismount turns off front and rear world lights", not tail.visible
 			and headlights.all(func(light: SpotLight3D) -> bool: return not light.visible))
 		map._update_drive_hud(player)
 		_check("dismount returns to on-foot MPH with no map-limit panel",
-			map._drive_readout.visible and map._drive_readout.vehicle_name.text=="On Foot"
+			map._drive_readout.visible and map._drive_readout.vehicle_name.text==player.on_foot_gait_name()
 			and not map._drive_readout._signpost.visible)
 		if ride.driver == player:
 			ride.release_driver(true)
@@ -196,8 +208,13 @@ func _exercise() -> void:
 		player.global_position = sedan.global_position + Vector3(2.0,1.35,0)
 		player.velocity=Vector3.ZERO
 		await _action("interact")
-		await tree.process_frame
-		_check("real E mounts the sedan on I-490",sedan.driver==player and map._occupied==sedan)
+		Input.flush_buffered_events()
+		# Allow the approach from the passenger side as well as the door cycle.
+		for step in range(270):
+			await tree.physics_frame
+			if sedan.driver==player and not sedan.is_access_transition():
+				break
+		_check("real E mounts the sedan on I-490",sedan.driver==player and map._occupied==sedan and not sedan.is_access_transition())
 		var from := sedan.global_position
 		Input.action_press("move_forward")
 		for i in range(235):
@@ -209,6 +226,9 @@ func _exercise() -> void:
 		_check("bounded active collision tile footprint", map._loaded.size() <= 81)
 		sedan.release_driver(false)
 		map._occupied = null
+	if OS.get_cmdline_user_args().has("short-i490"):
+		tree.quit(0 if _fail==0 else 1)
+		return
 	for ride: CharacterBody3D in [sedan, motorcycle]:
 		await _drive_route(map, player, ride, RAMP_ROUTE, "South Plymouth ramp→I-490",
 			"to Interstate 490 Eastbound", 0.0, 13.0)
@@ -614,10 +634,12 @@ func _action(name: StringName) -> void:
 	event.action = name
 	event.pressed = true
 	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 	await get_tree().process_frame
 	var release := event.duplicate() as InputEventAction
 	release.pressed = false
 	Input.parse_input_event(release)
+	Input.flush_buffered_events()
 
 
 func _check(label: String, pass_check: bool) -> void:

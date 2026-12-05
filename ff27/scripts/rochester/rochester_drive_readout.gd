@@ -7,6 +7,7 @@ var limit_caption: Label
 var vehicle_name: Label
 var _help: Label
 var _cruise: Label
+var _autopilot: Label
 var _divider: VSeparator
 var _signpost: VBoxContainer
 var _foot_mode := false
@@ -63,6 +64,9 @@ func _ready() -> void:
 	_cruise.name = "CruiseSpeedCap"
 	_cruise.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cruise.hide()
+	_autopilot=_label(stack,"",UITextStandard.Role.CAPTION)
+	_autopilot.name="AutopilotStatus"
+	_autopilot.hide()
 	_help = _label(stack,"WASD drive  ·  Space brake  ·  E exit",UITextStandard.Role.CAPTION)
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hide()
@@ -74,7 +78,16 @@ func set_developer_controls(active: bool, has_cockpit: bool = false) -> void:
 		help += "  ·  %s view" % KeybindManager.get_key_label(&"toggle_camera_mode")
 	if KeybindManager.get_keycode(&"rochester_cruise_cap") != 0:
 		help += "  ·  %s cap" % KeybindManager.get_key_label(&"rochester_cruise_cap")
+	if KeybindManager.get_keycode(&"rochester_autopilot") != 0:
+		help += "  ·  %s autopilot" % KeybindManager.get_key_label(&"rochester_autopilot")
 	_help.text = help
+
+
+func update_autopilot(status: Dictionary) -> void:
+	var label_text:=str(status.get("text",""))
+	_autopilot.text=label_text
+	_autopilot.visible=not _foot_mode and not label_text.is_empty()
+	_autopilot.add_theme_color_override("font_color",Color("#75f5ef") if status.get("active",false) else Color("#efc87b"))
 
 
 func update_cruise(status: Dictionary) -> void:
@@ -109,6 +122,7 @@ func _set_foot_mode(enabled: bool) -> void:
 	_help.visible = not enabled
 	if enabled:
 		_cruise.hide()
+		_autopilot.hide()
 	offset_left = -244 if enabled else -396
 	# Re-apply the desired width after hiding a previous container's contents.
 	# Their cached minimum size otherwise keeps the old driver's width.

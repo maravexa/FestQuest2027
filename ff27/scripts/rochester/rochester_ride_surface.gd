@@ -8,19 +8,23 @@ const WALK := &"rochester_sidewalk_surface"
 const JUMP := &"rochester_jump_surface"
 
 
-static func below(body: CharacterBody3D, point: Vector3, above_m: float, below_m: float) -> Dictionary:
+static func below(body: CharacterBody3D, point: Vector3, above_m: float, below_m: float, include_walk := false, also_exclude := RID()) -> Dictionary:
 	var world := body.get_world_3d()
 	if world == null:
 		return {}
+	var ignored: Array[RID] = [body.get_rid()]
+	if also_exclude.is_valid():
+		ignored.append(also_exclude)
 	var query := PhysicsRayQueryParameters3D.create(point+Vector3.UP*above_m,
-		point-Vector3.UP*below_m,1,[body.get_rid()])
+		point-Vector3.UP*below_m,1,ignored)
 	query.hit_back_faces = false
 	var hit := world.direct_space_state.intersect_ray(query)
 	if hit.is_empty() or (hit.normal as Vector3).y < 0.66:
 		return {}
 	var floor_node := hit.collider as Node
 	if floor_node == null or not (floor_node.is_in_group(GROUND)
-			or floor_node.is_in_group(ROAD) or floor_node.is_in_group(JUMP)):
+			or floor_node.is_in_group(ROAD) or floor_node.is_in_group(JUMP)
+			or (include_walk and floor_node.is_in_group(WALK))):
 		return {}
 	return hit
 

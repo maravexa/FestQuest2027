@@ -19,6 +19,8 @@ const MotorwayForkSeat := preload("res://ff27/scripts/roads/rochester_motorway_f
 const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
 const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
 const Waterfront := preload("res://ff27/scripts/rochester/rochester_waterfront.gd")
+const SignalNetwork := preload("res://ff27/scripts/roads/rochester_signal_network.gd")
+const Bicycle := preload("res://ff27/scripts/roads/rochester_bicycle_markings.gd")
 const DotAudit := preload("res://ff27/scripts/roads/rochester_dot_audit.gd")
 const RoadSections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Parcels := preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
@@ -54,10 +56,16 @@ var speed_policy := SpeedPolicy.new()
 var building_coverage := BuildingCoverage.new()
 var cartography_cache: Dictionary
 var corridor_lots: Dictionary
+var bicycle: RefCounted
+var signal_layouts: Variant = null
+var _trace_started_us := 0
+var _trace_steps := {}
 
 
 func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: int,
-		landmarks: Array) -> RefCounted:
+		landmarks: Array, record_bicycle_bake := false, reference_bicycle := false, reference_signals := false) -> RefCounted:
+	if OS.get_environment("FQ_LOADING_TRACE")=="1":
+		_trace_started_us=Time.get_ticks_usec()
 	var packed := FileAccess.get_file_as_bytes(GIS_PATH)
 	var raw := packed.decompress_dynamic(MAX_GIS_BYTES, FileAccess.COMPRESSION_GZIP)
 	var data: Variant = JSON.parse_string(raw.get_string_from_utf8())
@@ -82,9 +90,11 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	HighwayLanes.apply(roads)
 	MotorwayFork.apply(roads)
 	genesee.load_pack(high_falls.crest_z_at)
+	_trace_step("unpack_and_sources")
 
 	grade.prepare_cut_transitions(roads)
 	vertical_alignment.prepare(roads,_imported_height)
+	_trace_step("vertical_alignment")
 	if proof_enabled:
 		road_core_store = supplied_store if supplied_store != null else RoadDocumentStore.new("fq_rochester",base_sha256)
 		var document: Dictionary = road_core_store.load_core()
@@ -95,18 +105,52 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	topology.build(roads)
 	junctions.build(roads,topology,_deck_height,JunctionPatch.CENTER if not west_main_patch.is_empty() else Vector2.INF)
 	stations = RoadSurfaceKit.stations_for(roads)
+	_trace_step("topology_and_stations")
 	grade.configure_detail(terrain_density,base_sha256,genesee.submerged_terrain)
 	grade.motorway_fork_seat=MotorwayForkSeat.new()
 	grade.motorway_fork_seat.build(roads,_sample_sections)
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
+	_trace_step("terrain_grade")
 	var manifest: Dictionary = vertical_alignment.pilot_manifest()
 	if not manifest.is_empty():
 		corridor_lots = Parcels.compile(manifest,base_sha256,roads,_sample_sections,
 			junctions.by_tile,landmarks,grade.sample)
 	road_router.build(roads,_deck_height,20.0)
+	_trace_step("parcels_and_route")
 	building_coverage.prepare(roads,false) # render templates are created only on the scene thread
+	_trace_step("building_coverage")
 	cartography_cache = MapView.create_cache(roads)
+	_trace_step("cartography")
+	# The reference benchmark leaves bicycle work to the old paced scene
+	# fallback. Normal runs consume the worker's validated result.
+	if not reference_bicycle:
+		# Mesh-free and independent of signal paint clearance: bicycle geometry
+		# uses the same surveyed cross sections, but no lighting normals.
+		bicycle = Bicycle.new()
+		var bike_sections := func(row: Array, cut: Dictionary) -> Array:
+			return _sample_sections(row,cut,false)
+		bicycle.prepare_static(roads,bike_sections,{
+			"tile_key":"%d,%d"%[JunctionPatch.TILE.x,JunctionPatch.TILE.y],
+			"cuts":west_main_patch.get("cuts",{})},record_bicycle_bake)
+		_trace_step("bicycle")
+	if not reference_signals:
+		var signal_sections := func(row:Array,cut:Dictionary)->Array:
+			return _sample_sections(row,cut,false)
+		signal_layouts=SignalNetwork.prepare_layouts(junctions,signal_sections,base_sha256)
+		_trace_step("signal_layouts")
+	if _trace_started_us!=0:
+		print("FQ_LOADING data_prepare_ms ",_trace_steps,
+			" bicycle_baked_tiles=",bicycle.baked_tiles if bicycle!=null else 0,
+			" bicycle_rebuilt_tiles=",bicycle.rebuilt_tiles if bicycle!=null else 0)
 	return self
+
+
+func _trace_step(stage: String) -> void:
+	if _trace_started_us==0:
+		return
+	var now:=Time.get_ticks_usec()
+	_trace_steps[stage]=float(now-_trace_started_us)*0.001
+	_trace_started_us=now
 
 
 ## Runs on a worker after the first Dev-map query, not during normal startup.

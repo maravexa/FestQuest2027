@@ -10,11 +10,10 @@ extends CharacterBody3D
 # gait from the live planar speed, so the footwork stays in step automatically.
 const MOVE_SPEED: float = 4.69
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
-# Rochester is a meter-scale city; keep the festival/VR arcade profile intact.
+# The meter-scale Overworld has deliberate paces; keep the festival/VR arcade profile intact.
+const OverworldFootGait := preload("res://ff27/scripts/overworld_foot_gait.gd")
 const ROCHESTER_MAP_ID: StringName = &"fq_rochester"
-const ROCHESTER_WALK_MPS: float = 1.35   # 3.02 MPH on level ground
-const ROCHESTER_RUN_MPS: float = 4.0     # 8.95 MPH, still Shift + stamina gated
-const ROCHESTER_RUN_GAIT_MPS: float = 2.40
+const OVERWORLD_SPRINT_FOV_THRESHOLD_MPS := 4.5
 
 # Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 6× while
 # sprinting (a fast gallop). The rider's model is lifted to sit on the horse's back, and the horse is
@@ -189,6 +188,8 @@ const SWIM_DRAIN_PER_SEC: float = 12.0
 enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, CLIMBING, LOCKED_ON, STANCE, BUILD }
 
 var _input_enabled: bool = true
+var _foot_gait := OverworldFootGait.new()
+var _foot_sprinting := false
 ## Coconut-to-the-head stun: while > 0 the player is frozen (input + movement) and plays the hit-react.
 var _stun_timer: float = 0.0
 ## E-to-auto-harvest a felled tree: the target being chopped + the per-swing cadence timer.
@@ -223,7 +224,7 @@ var _motor: CharacterMotor = null
 # for the procedural placeholder body (which renders unanimated). _ik is the optional IK rig (head
 # look-at + foot placement), off by default.
 var _animator: HumanoidAnimator = null
-var _rochester_profile_animator: HumanoidAnimator = null
+var _overworld_profile_animator: HumanoidAnimator = null
 var _ik: HumanoidIK = null
 # Shared upper-body stance overlay: holds the shield / spell pose on torso + arms while the legs keep
 # locomoting (half speed) + foot IK plants them. Driven each frame in _update_stance; used by BOTH the
@@ -476,6 +477,7 @@ func _ready() -> void:
 
 	_build_player_model()
 	_setup_motor()
+	KeybindManager.binding_changed.connect(_on_gait_binding_changed)
 
 	# Melee combat module: a child node owning the attack FSM + hit detection. Created after the body
 	# is built so it can drive the freshly-made animator (refreshed on a character rebuild below).
@@ -689,6 +691,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _stun_timer > 0.0:
 		return
 
+	if _overworld_gait_available():
+		if event.is_action_pressed(&"sprint"):
+			_foot_gait.begin(Time.get_ticks_msec())
+		elif event.is_action_released(&"sprint"):
+			_foot_gait.finish(Time.get_ticks_msec())
+			_foot_sprinting = false
+
 	# Cheat: godmode repurposes the jump key (space) as a FLY toggle — soar anywhere (R/F = up/down,
 	# camera-relative WASD, see _process_fly). Entering flight swallows the same-frame jump.
 	if CheatState.godmode and event.is_action_pressed("jump"):
@@ -846,6 +855,20 @@ func _notification(what: int) -> void:
 	# recaptures it (only if the menu is closed).
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+			or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_cancel_foot_gesture()
+
+
+func _on_gait_binding_changed(action: StringName) -> void:
+	if action == &"" or action == &"sprint":
+		_cancel_foot_gesture()
+
+
+func _cancel_foot_gesture() -> void:
+	_foot_gait.cancel_press()
+	_foot_sprinting = false
+
 
 func _physics_process(delta: float) -> void:
 	if _camera_rig.is_birds_eye():
@@ -859,6 +882,8 @@ func _physics_process(delta: float) -> void:
 		# former inline ordering.
 		_camera_rig.update_arm(delta, _aim_zoom_active)
 
+	if not _overworld_gait_available():
+		_cancel_foot_gesture()
 	if not _input_enabled:
 		return
 
@@ -942,6 +967,7 @@ func _physics_process(delta: float) -> void:
 	# mounted — the horse fords the water and the rider walks normally.
 	_evaluate_water()
 	if _swimming and _mounted_horse == null:
+		_cancel_foot_gesture()
 		if not _was_swimming:
 			_was_swimming = true
 			floor_snap_length = 0.0
@@ -1035,8 +1061,16 @@ func _physics_process(delta: float) -> void:
 	if _blocking or charging:
 		jump_pressed = false
 	# No sprinting while reloading a firearm (or guarding / charging) — the reload ties up the hands.
-	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking \
-		and not charging and not reloading
+	var use_foot_gait := _overworld_gait_available()
+	var sprint_down := Input.is_action_pressed(&"sprint")
+	var want_sprint: bool = sprint_down and not attacking and not _blocking and not charging and not reloading
+	if use_foot_gait:
+		# If a release was consumed upstream, do not turn it into a tap later.
+		if not sprint_down:
+			_cancel_foot_gesture()
+		want_sprint = want_sprint and _foot_gait.wants_sprint(Time.get_ticks_msec()) \
+			and not want_crouch and PlayerVitals.current_stamina > 0 and not _motor.is_rolling()
+		_foot_sprinting = want_sprint
 	# Lock-on: while a target is held, face it (AIM mode) so WASD strafes around it; else free movement
 	# facing. Validated here (clears when the target dies/leaves range).
 	var locked: bool = _update_lock_target()
@@ -1058,9 +1092,10 @@ func _physics_process(delta: float) -> void:
 	_push_felled_logs(move_dir)
 	# Sprint FOV kick (orbit only), and the hard-landing recovery clip + fall damage.
 	var sprint_camera := want_sprint and move_dir.length_squared() > 0.0 and is_on_floor()
-	# Stamina exhaustion and collision should not give Rochester a fake run-speed FOV.
-	if sprint_camera and is_on_foot_speed_available():
-		sprint_camera = on_foot_speed_mps() >= ROCHESTER_RUN_GAIT_MPS
+	# Jogging while a short tap is unresolved, stamina exhaustion, and a wall should not widen FOV.
+	if sprint_camera and use_foot_gait:
+		var moved := get_real_velocity()
+		sprint_camera = Vector2(moved.x, moved.z).length() >= OVERWORLD_SPRINT_FOV_THRESHOLD_MPS
 	_update_sprint_fov(sprint_camera, delta)
 	var landed: bool = is_on_floor() and not pre_on_floor
 	if landed and pre_fall_vy < LAND_HARD_VY and _animator != null:
@@ -1152,9 +1187,16 @@ func _configure_motor_for_context() -> void:
 		_motor.allow_crouch = false
 		_motor.sitting = true
 	else:
-		var rochester := _is_rochester_world()
-		_motor.move_speed = ROCHESTER_WALK_MPS if rochester else MOVE_SPEED
-		_motor.sprint_multiplier = ROCHESTER_RUN_MPS/ROCHESTER_WALK_MPS if rochester else SPRINT_MULTIPLIER
+		if _overworld_gait_available():
+			_motor.move_speed = _foot_gait.speed_mps()
+			_motor.sprint_multiplier = OverworldFootGait.SPRINT_MPS / _motor.move_speed
+		elif _is_rochester_world():
+			# Preserve the prior ground pace in Rochester's sandbox/editor input context.
+			_motor.move_speed = 1.35
+			_motor.sprint_multiplier = 4.0 / 1.35
+		else:
+			_motor.move_speed = MOVE_SPEED
+			_motor.sprint_multiplier = SPRINT_MULTIPLIER
 		_motor.sprint_stamina_drain = SPRINT_STAMINA_DRAIN
 		_motor.speed_mult = WADE_SPEED_MULT if _in_water else 1.0
 		_motor.allow_crouch = true
@@ -2173,15 +2215,15 @@ func _drive_animator(delta: float) -> void:
 	_motor.sitting = _mounted_horse != null
 	_motor.boating = _mounted_boat != null   # steering a ship → the lantern idle (see HumanoidAnimator)
 	if _animator != null:
-		if _is_rochester_world():
-			if _rochester_profile_animator != _animator:
-				_animator.configure_locomotion(ROCHESTER_RUN_GAIT_MPS,ROCHESTER_WALK_MPS,ROCHESTER_RUN_MPS)
-				_rochester_profile_animator = _animator
-		elif _rochester_profile_animator == _animator:
+		if _is_overworld_layer():
+			if _overworld_profile_animator != _animator:
+				_animator.configure_locomotion(2.4, OverworldFootGait.WALK_MPS, OverworldFootGait.JOG_MPS)
+				_overworld_profile_animator = _animator
+		elif _overworld_profile_animator == _animator:
 			# The shell keeps the same player across maps. Only restore an animator we changed.
 			_animator.configure_locomotion(HumanoidAnimator.WALK_RUN_THRESHOLD,
 				HumanoidAnimator.NOMINAL_WALK_SPEED,HumanoidAnimator.NOMINAL_RUN_SPEED)
-			_rochester_profile_animator = null
+			_overworld_profile_animator = null
 	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)
@@ -2518,11 +2560,31 @@ func _is_rochester_world() -> bool:
 	return is_instance_valid(world) and world.map_id == ROCHESTER_MAP_ID
 
 
-## True for normal player-controlled locomotion. Mounted, swimming, climbing,
-## developer and UI-owned paths have their own states, not a walking speed.
+## Only use tap/hold on normal Overworld foot transport. A VR game's Shift,
+## a vehicle's boost, and developer controls have no authority over the pace latch.
+func _overworld_gait_available() -> bool:
+	return _normal_foot_controls() and _stun_timer <= 0.0 and _auto_harvest_target == null \
+		and _is_overworld_layer()
+
+
+func _is_overworld_layer() -> bool:
+	var ctx := MapContext.instance
+	var world := ctx.active_map if ctx != null else null
+	return is_instance_valid(world) and FestQuestMapLayer.for_map(world.map_id) == FestQuestMapLayer.Kind.OVERWORLD
+
+
+func _normal_foot_controls() -> bool:
+	return _input_enabled and not (_dead or _build_mode or _fly_mode or _swimming
+		or _climbing or _mantle_timer > 0.0 or _mounted_horse != null or _mounted_boat != null)
+
+
+## Mounted, swimming, climbing, developer and UI-owned paths have no walking speed readout.
 func is_on_foot_speed_available() -> bool:
-	return _input_enabled and _is_rochester_world() and not (_dead or _build_mode or _fly_mode
-		or _swimming or _climbing or _mantle_timer > 0.0 or _mounted_horse != null or _mounted_boat != null)
+	return _normal_foot_controls() and _is_rochester_world()
+
+
+func on_foot_gait_name() -> String:
+	return _foot_gait.label(_foot_sprinting)
 
 
 ## True horizontal travel from the last physics step. Body.velocity is the
@@ -2553,6 +2615,7 @@ func set_input_enabled(enabled: bool) -> void:
 		return
 	_input_enabled = enabled
 	if not enabled:
+		_cancel_foot_gesture()
 		velocity = Vector3.ZERO
 		# Don't leave the breath drain's regen pause stuck on while a menu owns input.
 		PlayerVitals.set_regen_suppressed(false)
@@ -2595,6 +2658,8 @@ func set_favorites_open(open: bool) -> void:
 ## Space toggles fly mode (see _handle_build_input). Movement stays enabled so the player
 ## can reposition. Leaving build mode always drops fly mode and restores ground physics.
 func set_build_mode_active(enabled: bool) -> void:
+	if enabled:
+		_cancel_foot_gesture()
 	_build_mode = enabled
 	if not enabled and _fly_mode:
 		_fly_mode = false

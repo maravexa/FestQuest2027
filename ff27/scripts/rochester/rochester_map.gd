@@ -152,6 +152,10 @@ var _greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd").n
 var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
+const RoadTraffic = preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
+var _street_traffic: Node3D
+const AmbientWalkers = preload("res://ff27/scripts/rochester/rochester_ambient_pedestrians.gd")
+var _ambient_walkers: Node3D
 var _drive_readout: PanelContainer
 var _west_main_signals: Node
 var _road_router := RoadRouter.new()
@@ -200,8 +204,10 @@ func _initialize_map() -> void:
 	if _pace_initial_load:
 		var proof_enabled := enable_west_main_junction_proof
 		var core_store := _road_core_store
+		var reference_bicycle := LoadingScreen.reference_boot_fixture()
+		var reference_signals := LoadingScreen.reference_signal_fixture()
 		var compute := func() -> RefCounted:
-			return data.prepare(proof_enabled,core_store,terrain_density,LANDMARKS)
+			return data.prepare(proof_enabled,core_store,terrain_density,LANDMARKS,false,reference_bicycle,reference_signals)
 		JobSystem.submit_streaming(compute,_accept_boot_data,-1.0,true)
 		var tree := get_tree()
 		while not _boot_job_delivered:
@@ -261,7 +267,8 @@ func _initialize_map() -> void:
 	_stream_slice_start = Time.get_ticks_usec()
 	var tick := Callable(self,"_yield_if_budget") if _pace_initial_load else Callable()
 	await _signal_network.configure(_network_junctions,_deck_height,_sample_production_sections,tick,_roads,
-		{"tile_key":_key(JunctionPatch.TILE),"cuts":_west_main_patch.get("cuts",{})})
+		{"tile_key":_key(JunctionPatch.TILE),"cuts":_west_main_patch.get("cuts",{})},
+		_boot_data.bicycle,_boot_data.signal_layouts)
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "building_sites"
@@ -493,6 +500,44 @@ func valid_rochester_map_target(point: Vector2) -> bool:
 	return is_finite(point.x) and is_finite(point.y) and absf(point.x) < DX-0.75 and point.y < DZ-0.75 and point.y > -_north_tiles*TILE+0.75 and not _waterfront.open_lake(point)
 
 
+func player_autopilot_route(origin: Vector3) -> Dictionary:
+	if not is_instance_valid(_navigation) or _navigation.is_map_open():
+		return {"status":"no_waypoint"}
+	if not _navigation.waypoint_position().is_finite():
+		return {"status":"no_waypoint"}
+	if not _street_match(origin-Vector3.UP*0.18).get("on_road",false):
+		return {"status":"off_road_start"}
+	var result: Dictionary=_navigation.drive_route_from(origin)
+	var segments: PackedInt32Array=result.get("route_segments",PackedInt32Array())
+	if segments.is_empty():
+		return result
+	var limits:=PackedInt32Array()
+	var cache:Dictionary={}
+	for id in segments:
+		if not cache.has(id):
+			var row: Array=_road_router.route_segment_row(id)
+			cache[id]=int(_speed_policy.for_row(row,_posted_limits.mph_for(str(row[9]))).mph) if row.size()>9 else 0
+		limits.append(int(cache[id]))
+	result["speed_limits_mph"]=limits
+	return result
+
+
+func autopilot_waypoint_changed() -> void:
+	if is_instance_valid(_occupied):
+		_occupied.cancel_autopilot("Autopilot off: waypoint changed")
+
+
+func player_autopilot_constraints(origin: Vector3, heading: Vector3, speed_mps: float,
+		turn: StringName, source_id: StringName) -> Dictionary:
+	if not is_instance_valid(_street_traffic):
+		return {"speed_mps":0.0}
+	return _street_traffic.constraints(origin,heading,speed_mps,turn,source_id)
+
+
+func player_autopilot_limit(origin: Vector3) -> int:
+	return int(_street_match(origin).get("speed_mph",0))
+
+
 func route_to_waypoint(origin:Vector3,destination:Vector2,upper_deck:bool=false)->Dictionary:
 	if not valid_rochester_map_target(destination):
 		return {"status":"off_network"}
@@ -581,6 +626,8 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 	if not is_instance_valid(player):
 		return "No active player."
 	var ride := _occupied
+	if is_instance_valid(ride) and ride.is_access_transition():
+		return "Finish entering or leaving your vehicle before fast traveling."
 	if is_instance_valid(ride) and (not ride.is_on_floor() or ride.speed_kmh() > 9):
 		return "Land and stop your vehicle before fast traveling on foot."
 	if not is_instance_valid(ride) and not player.is_input_enabled():
@@ -693,6 +740,11 @@ func _in_bounds(tile: Vector2i) -> bool:
 	return tile.x >= -36 and tile.x < 36 and tile.y >= -_north_tiles and tile.y < 24
 
 
+func _street_traffic_clock() -> Dictionary:
+	var cycle:=get_tree().get_first_node_in_group("day_night") as DayNightCycle
+	return cycle.rochester_local_datetime() if is_instance_valid(cycle) else {}
+
+
 func _process(delta: float) -> void:
 	if not _initially_published or _travel_pending:
 		return
@@ -702,6 +754,17 @@ func _process(delta: float) -> void:
 		return
 	var player_pos := ctx.player.global_position
 	_airport.tick(player_pos)
+	if not is_instance_valid(_street_traffic):
+		_street_traffic=RoadTraffic.new()
+		_street_traffic.name="RochesterRoadTraffic"
+		add_child(_street_traffic)
+		_street_traffic.configure(_road_router,_signal_network,_speed_policy,ready_for_motion,
+			_posted_limits,_west_main_signals,_street_traffic_clock)
+		_ensure_walkers()
+		_street_traffic.crossing_occupied=_ambient_walkers.occupied
+	_street_traffic.tick(delta,player_pos,_occupied if is_instance_valid(_occupied) else null)
+	if is_instance_valid(_ambient_walkers):
+		_ambient_walkers.tick(delta,player_pos)
 	_requeue(Vector2(player_pos.x, player_pos.z))
 	if not _queue.is_empty() and not is_instance_valid(_stream_stage):
 		var tile: Vector2i = _queue.pop_front()
@@ -721,7 +784,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_occupied.adjust_drive_zoom(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 			get_viewport().set_input_as_handled()
 			return
-	if not event.is_action_pressed("interact"):
+	if not event.is_action_pressed("interact") or _navigation.is_map_open():
 		return
 	var ctx := MapContext.instance
 	if ctx == null or not is_instance_valid(ctx.player):
@@ -730,16 +793,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(_occupied):
-		if _occupied.try_exit():
-			_occupied = null
-			_update_drive_hud(ctx.player)
+		_occupied.try_exit(true)
 		get_viewport().set_input_as_handled()
 		return
 	var ride := _nearest_vehicle(ctx.player.global_position)
-	if ride != null and ride.try_enter(ctx.player):
+	if ride != null and ride.try_enter(ctx.player,true):
 		_occupied = ride
+		var released := _on_ride_released.bind(ride)
+		if not ride.driver_released.is_connected(released):
+			ride.driver_released.connect(released)
 		_update_drive_hud(ctx.player)
 		get_viewport().set_input_as_handled()
+
+
+func _on_ride_released(ride: CharacterBody3D) -> void:
+	if _occupied != ride:
+		return
+	_occupied = null
+	var ctx := MapContext.instance
+	if ctx != null and is_instance_valid(ctx.player):
+		_update_drive_hud(ctx.player)
 
 
 func is_driving() -> bool:
@@ -801,11 +874,12 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 		_occupied.set_cruise_road_limit(on_road,effective_mph)
 		_drive_readout.update_speed(_occupied.road_speed_mph(),str(_occupied.name),on_road,effective_mph,str(road.get("speed_source","")))
 		_drive_readout.update_cruise(_occupied.cruise_cap_status())
+		_drive_readout.update_autopilot(_occupied.autopilot_status())
 		_drive_readout.set_developer_controls(can_dev_fast_travel(),_occupied.has_cockpit_view())
 	else:
 		_drive_readout.visible = map_closed and player.is_on_foot_speed_available() and not player.favorites_open()
 		if _drive_readout.visible:
-			_drive_readout.update_on_foot(player.on_foot_speed_mps())
+			_drive_readout.update_on_foot(player.on_foot_speed_mps(),player.on_foot_gait_name())
 		var ride := _nearest_vehicle(player.global_position)
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
 		if _airport.observing():
@@ -933,7 +1007,11 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 	_vertical_alignment.repairs.mount_structures(root,tile,ground_sampler.sample,_roads)
 	if paced:
 		await _yield_if_budget()
-		if not is_instance_valid(root) or not _allow_stream_publish(tile):
+		# _exit_tree has already discarded the stage on a map change. Do
+		# not pass its freed node into the strongly typed cancellation hook.
+		if not is_instance_valid(root):
+			return
+		if not _allow_stream_publish(tile):
 			_finish_stream_stage(tile,root)
 			return
 	if tile == JunctionPatch.TILE and not _west_main_patch.is_empty():
@@ -955,7 +1033,11 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 	var t3 := Time.get_ticks_usec() if sample_perf else 0
 	if paced:
 		await _yield_if_budget()
-		if not is_instance_valid(root) or not _allow_stream_publish(tile):
+		# _exit_tree has already discarded the stage on a map change. Do
+		# not pass its freed node into the strongly typed cancellation hook.
+		if not is_instance_valid(root):
+			return
+		if not _allow_stream_publish(tile):
 			_finish_stream_stage(tile,root)
 			return
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
@@ -1245,12 +1327,22 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		bank_body.name="RochesterGradeTransition"
 
 
+func _ensure_walkers() -> void:
+	if not is_instance_valid(_ambient_walkers):
+		_ambient_walkers=AmbientWalkers.new()
+		_ambient_walkers.name="RochesterAmbientPedestrians"
+		add_child(_ambient_walkers)
+		_ambient_walkers.configure(_signal_network)
+
+
 func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array,
 		banks: SurfaceTool, sampler: RefCounted, paced: bool) -> bool:
 	var tick := Callable(self,"_yield_if_budget") if paced else Callable()
 	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick)
 	if result.is_empty() or not is_instance_valid(root):
 		return false
+	_ensure_walkers()
+	_ambient_walkers.register_walks(root,result.get("walk_paths",[]))
 	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
 	var walk_body := root.get_child(-1) as StaticBody3D
 	walk_body.name = "RochesterNetworkSidewalkCollider"

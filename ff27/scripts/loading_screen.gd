@@ -17,6 +17,7 @@ static var instance: LoadingScreen = null
 
 ## Above the pause menu (layer 100) and station menus (99), so the veil covers them too.
 const VEIL_LAYER: int = 128
+const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
 const FADE_IN_TIME: float = 0.35       # seconds to fade the black veil up before the load runs
 const FADE_OUT_TIME: float = 0.5       # seconds to fade it back out once the map is ready
 ## Matches the 3D Portal ring's cyan glow, so the spinner reads as a portal.
@@ -27,6 +28,7 @@ var _content: CenterContainer = null   # spinner + label (modulate alpha tracks 
 var _spinner: Control = null           # custom-drawn spinning portal ring
 var _alpha: float = 0.0
 var _boot_stage := ""
+var _boot_prefetched_scene: PackedScene
 var _active: bool = false               # true from fade_in start until fade_out end
 
 
@@ -53,6 +55,22 @@ static func for_overworld(controller: Node) -> LoadingScreen:
 	return screen
 
 
+## Allows paired reference/production measurements with the same build and
+## renderer. A real game profile cannot accidentally opt into the old path.
+static func reference_boot_fixture() -> bool:
+	return _fixture_flag("FQ_LOADING_REFERENCE_PIPELINE")
+
+
+static func reference_signal_fixture() -> bool:
+	return reference_boot_fixture() or _fixture_flag("FQ_LOADING_REFERENCE_SIGNALS")
+
+
+static func _fixture_flag(key:String) -> bool:
+	var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	return (not root.is_empty() and OS.get_user_data_dir().begins_with(root+"/")
+		and OS.get_environment(key)=="1")
+
+
 func _load_overworld(scene_path: String) -> void:
 	var tree := get_tree()
 	# The old title/creator can contain active 3D preview viewports. There is
@@ -67,11 +85,21 @@ func _load_overworld(scene_path: String) -> void:
 	# imported model using the same resource cache while the veil spins.
 	_boot_stage = "shell_resources"
 	var glb_path := str(PlayerCharacter.get_selected().get("glb",""))
+	var request_shell := ThreadedLoads.request(scene_path,"PackedScene")
 	var request_avatar := ResourceLoader.exists(glb_path) and ThreadedLoads.request(glb_path,"PackedScene")
-	var scene := await ThreadedLoads.load_async(tree,scene_path,"PackedScene") as PackedScene
+	# Dispatch independent dependencies together. Continue and custom entries
+	# still resolve their target normally. Keep the prefetched scene alive so
+	# MapRouter uses Godot's resource cache rather than re-reading the pack.
+	var request_rochester := (not reference_boot_fixture()
+		and OverworldBootParams.initial_map_id==FestQuestMapLayer.ROCHESTER
+		and not OverworldBootParams.auto_load_save
+		and ThreadedLoads.request(MapRouter.ROCHESTER_SCENE,"PackedScene"))
+	var scene := await ThreadedLoads.await_result(tree,scene_path) as PackedScene if request_shell else null
 	var avatar_resource: Resource = null
 	if request_avatar:
 		avatar_resource = await ThreadedLoads.await_result(tree,glb_path)
+	if request_rochester:
+		_boot_prefetched_scene=await ThreadedLoads.await_result(tree,MapRouter.ROCHESTER_SCENE) as PackedScene
 	_boot_stage = "instantiate_shell"
 	var t0 := Time.get_ticks_usec()
 	var shell := scene.instantiate() if scene != null else null
@@ -101,7 +129,15 @@ func _load_overworld(scene_path: String) -> void:
 			if not is_instance_valid(visual):
 				break
 			_boot_stage = "shell_visual_"+str(visual.name)
-			visual.show()
+			if visual.name==&"PlayerModel" and not reference_boot_fixture():
+				# Do not submit the skin, hair, and every equipped material
+				# variant together for the first Compatibility draw.
+				var warmer:=BootVisuals.new()
+				var groups:=warmer.collect(visual)
+				visual.show()
+				await warmer.present(groups,tree,visual)
+			else:
+				visual.show()
 		# The overworld owns the ongoing veil. Non-overworld fixtures or an early
 		# quit must not leave a permanent loading screen parented to the viewport.
 		await tree.process_frame
@@ -226,6 +262,7 @@ func fade_in() -> void:
 ## Fades the veil back out to reveal the loaded map, then hides the layer. Call once the new map's
 ## world is ready.
 func fade_out() -> void:
+	_boot_prefetched_scene=null
 	await _tween_alpha(0.0, FADE_OUT_TIME)
 	visible = false
 	_active = false

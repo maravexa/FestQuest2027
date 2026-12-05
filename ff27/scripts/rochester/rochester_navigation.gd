@@ -485,6 +485,12 @@ func waypoint_position() -> Vector2:
 	return _waypoint
 
 
+func drive_route_from(position: Vector3) -> Dictionary:
+	if _waypoint==Vector2.INF:
+		return {"status":"no_waypoint"}
+	return get_parent().route_to_waypoint(position,_waypoint,_upper_deck)
+
+
 func current_map_position() -> Vector2:
 	return _map_view._marker
 
@@ -517,6 +523,9 @@ func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:
 		return false
 	if upper_deck and point != LIGHT_PILOT:
 		return false
+	if point!=_waypoint or upper_deck!=_upper_deck:
+		if get_parent().has_method("autopilot_waypoint_changed"):
+			get_parent().autopilot_waypoint_changed()
 	_waypoint = point
 	_waypoint_name = label
 	_upper_deck = upper_deck
@@ -527,6 +536,8 @@ func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:
 
 
 func clear_waypoint() -> void:
+	if _waypoint!=Vector2.INF and get_parent().has_method("autopilot_waypoint_changed"):
+		get_parent().autopilot_waypoint_changed()
 	_waypoint = Vector2.INF
 	_waypoint_name = ""
 	_upper_deck = false

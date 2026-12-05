@@ -12,6 +12,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var cap := 0
+	var walk_paths: Array = []
 	walk.begin(Mesh.PRIMITIVE_TRIANGLES)
 	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var offset := Vector3(origin.x,0,origin.y)
@@ -27,6 +28,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		# Compute each clearance only once per road end/side, not per tessellated segment.
 		var clearance := {1:Vector2(_setback(run,sections[0],true,1),_setback(run,sections[-1],false,1)),
 			-1:Vector2(_setback(run,sections[0],true,-1),_setback(run,sections[-1],false,-1))}
+		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
 		for i in range(1, sections.size()):
 			var a: Dictionary = sections[i-1]
 			var b: Dictionary = sections[i]
@@ -46,6 +48,13 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					continue
 				var q0 := _section(a,b,lo,side,offset)
 				var q1 := _section(a,b,hi,side,offset)
+				var path: PackedVector3Array=paths[side]
+				var center_a:=q0[1].lerp(q0[2],0.48)+offset
+				var center_b:=q1[1].lerp(q1[2],0.48)+offset
+				if path.is_empty():
+					path.append(center_a)
+				path.append(center_b)
+				paths[side]=path
 				var av := lerpf(float(a.station),float(b.station),lo)
 				var bv := lerpf(float(a.station),float(b.station),hi)
 				_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,1.85,Vector3.UP)
@@ -55,6 +64,10 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
 					sampler.emit(banks,sampler.apron(q0[2]+offset,a_out),sampler.apron(q1[2]+offset,b_out),offset)
 				cap += 1
+		for side: int in [1,-1]:
+			var path: PackedVector3Array=paths[side]
+			if path.size()>=2 and path[0].distance_to(path[-1])>=10.0:
+				walk_paths.append(path)
 	if tick.is_valid():
 		for patch: Dictionary in patches:
 			await tick.call()
@@ -68,7 +81,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	if tick.is_valid():
 		await tick.call()
 	curb.index()
-	return {"walk":walk.commit(),"curb":curb.commit(),"strips":cap}
+	return {"walk":walk.commit(),"curb":curb.commit(),"strips":cap,"walk_paths":walk_paths}
 
 
 static func _setback(run: Dictionary, section: Dictionary, start: bool, side: int) -> float:

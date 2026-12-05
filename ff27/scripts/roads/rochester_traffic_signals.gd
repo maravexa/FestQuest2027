@@ -207,16 +207,16 @@ func _refresh_pedestrians()->void:
 	_pedestrians.refresh(phase,_elapsed_in_phase)
 
 
-func _turn_crossing(arm:Dictionary,turn:StringName)->bool:
+func _turn_crossings(arm:Dictionary,turn:StringName)->PackedStringArray:
+	var result:=PackedStringArray()
 	if turn==&"through" or _pedestrians.crossings.is_empty():
-		return false
+		return result
 	var requested:=1.0 if turn==&"right" else -1.0
 	for path:Dictionary in approaches.values():
-		if path.axis!=arm.axis and (arm.right as Vector2).dot(path.direction)*requested>0.35:
-			if pedestrian_at(StringName(path.id)).may_clear:
-				return true
-	return false
-
+		if path.axis!=arm.axis and (arm.right as Vector2).dot(path.direction)*requested>0.35 \
+				and _pedestrians.crossings.has(str(path.id)):
+			result.append(str(path.id))
+	return result
 
 func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:
 	var arm: Dictionary=approaches.get(str(approach_id),{})
@@ -226,14 +226,20 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 	var same: bool=phase.axis==arm.axis
 	var lamp: String=phase.lamp if same else "red"
 	var permission: String="stop"
+	var crossed_ids:=_turn_crossings(arm,turn)
+	var crossing_active:=false
+	for id:String in crossed_ids:
+		if pedestrian_at(StringName(id)).may_clear:
+			crossing_active=true
+			break
 	if lamp=="green":
-		permission="yield" if (turn==&"left" and not str(arm.opposite).is_empty()) or _turn_crossing(arm,turn) else "proceed"
+		permission="yield" if (turn==&"left" and not str(arm.opposite).is_empty()) or crossing_active else "proceed"
 	elif lamp=="yellow":
 		permission="clear"
 	return {"junction":_layout.id,"approach_id":approach_id,"lamp":lamp,"permission":permission,
 		"may_enter":permission=="proceed", "may_clear":permission in ["proceed","yield","clear"],
 		"stop_from":arm.stop_from,"stop_to":arm.stop_to,"heading":_xyz(-arm.direction,0.0),
-		"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
+		"crossed_source_ids":crossed_ids,"yield_for_crossing":crossing_active,"phase":_index,"phase_remaining_s":float(phase.duration)-_elapsed_in_phase}
 
 
 func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:

@@ -18,11 +18,14 @@ signal map_load_completed(map_id: StringName)
 ## Node3D the map instances are parented under.
 @export var map_container_path: NodePath
 
+## The shipped Overworld target is also prefetched by the loading screen.
+const ROCHESTER_SCENE := "res://ff27/scenes/maps/map_fq_rochester.tscn"
+
 ## map_id -> scene path. Author additional maps here, or call register_map_scene() at runtime.
 @export var map_scenes: Dictionary = {
 	&"festival": "res://ff27/scenes/maps/map_festival.tscn",
 	&"plaza": "res://ff27/scenes/maps/map_plaza.tscn",
-	&"fq_rochester": "res://ff27/scenes/maps/map_fq_rochester.tscn",
+	&"fq_rochester": ROCHESTER_SCENE,
 	&"fq_apartment": "res://ff27/scenes/maps/map_fq_apartment.tscn",
 }
 

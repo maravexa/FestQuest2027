@@ -4,6 +4,7 @@ extends Node
 
 var _gaps: Array[float] = []
 var _stalls: Array[String] = []
+var _stage_us: Dictionary = {}
 var _start_us := 0
 var _last_frame_us := 0
 var _last_stage := "requested"
@@ -108,6 +109,7 @@ func _open_title() -> void:
 func _observe(label: String, launch: Callable, target: StringName) -> bool:
 	_gaps.clear()
 	_stalls.clear()
+	_stage_us.clear()
 	_last_stage = "requested"
 	_first_visible_us = 0
 	_first_ready_us = 0
@@ -153,6 +155,7 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 				_revealed_early = true
 		var gap := (now-_last_frame_us)*0.001
 		_gaps.append(gap)
+		_stage_us[_last_stage] = int(_stage_us.get(_last_stage,0))+(now-_last_frame_us)
 		if gap>35.0:
 			_stalls.append("%.1fms %s → %s" % [gap,_last_stage,stage])
 		_last_frame_us = now
@@ -165,6 +168,11 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 				label,(_first_visible_us-_start_us)*0.001,(_first_ready_us-_start_us)*0.001,(now-_start_us)*0.001,
 				_active_frames,_moving_frames,_draws,_percentile(0.95),max_ms])
 			print("FQ_LOADING ",label," stalls ",str(_stalls.slice(0,30)))
+			if OS.get_environment("FQ_LOADING_TRACE")=="1":
+				var stages: Array[String]=[]
+				for key: String in _stage_us:
+					stages.append("%s=%.1f"%[key,float(_stage_us[key])*0.001])
+				print("FQ_LOADING ",label," stage_wall_ms ",", ".join(stages))
 			_check(label+": spinner updated while scene was loading",_active_frames>=6 and _moving_frames>=_active_frames*0.80)
 			if label=="title_to_rochester" or label=="vr_to_rochester":
 				_check(label+": no input leak or reveal before colliders",not _input_leaked and not _revealed_early)

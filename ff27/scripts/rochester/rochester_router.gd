@@ -3,6 +3,8 @@
 extends RefCounted
 
 const Topology = preload("res://ff27/scripts/roads/rochester_road_topology.gd")
+const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const BUCKET_M := 128.0
 const START_SNAP_M := 45.0
 const DESTINATION_SNAP_M := 72.0
@@ -96,6 +98,9 @@ func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 	var points := PackedVector2Array([from.point])
 	var heights := PackedFloat32Array([_segment_height(_segments[int(from.segment)],from.point)])
 	var names := PackedStringArray()
+	var source_ids := PackedStringArray()
+	var lane_offsets := PackedFloat32Array()
+	var route_segments := PackedInt32Array()
 	var length := 0.0
 	for i in range(1,path.size()):
 		var u := path[i-1]
@@ -121,8 +126,13 @@ func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 			points.append(sample)
 			heights.append(_segment_height(segment,sample))
 			names.append(str(segment.name))
+			source_ids.append(str(segment.row[9]))
+			route_segments.append(segment_id)
+			var src_t := clampf((sample-Vector2(segment.a)).dot(Vector2(segment.b)-Vector2(segment.a)) / pow(float(segment.length),2),0.0,1.0)
+			lane_offsets.append(_lane_offset(segment.row,(there-here).dot(Vector2(segment.b)-Vector2(segment.a))>0.0,src_t,0))
 		length += metres
 	return {"status":"ok","points":points,"heights":heights,"road_names":names,
+		"source_ids":source_ids,"lane_offsets_m":lane_offsets,"route_segments":route_segments,
 		"length_m":length,"start_snap":from.point,"end_snap":to.point}
 
 
@@ -164,7 +174,7 @@ func _add_segment(row: Array) -> void:
 	if reverse:
 		_link(v,u,segment_id)
 	_segments.append({"a":a,"b":b,"za":za,"zb":zb,"length":length,"u":u,"v":v,
-		"forward":forward,"reverse":reverse,"name":str(row[7])})
+		"forward":forward,"reverse":reverse,"name":str(row[7]),"row":row})
 	var lo := _bucket(a.min(b))
 	var hi := _bucket(a.max(b))
 	for x in range(lo.x,hi.x+1):
@@ -253,10 +263,100 @@ func _connect_destination(id: int, snap: Dictionary) -> void:
 		_graph.connect_points(int(seg.v),id,false)
 
 
+## Shared read-only row view for speed projections on GPS legs.
+func route_segment_row(segment_id:int)->Array:
+	return _segments[segment_id].row if segment_id>=0 and segment_id<_segments.size() else []
+
+
+## Read-only traffic graph views. The directional ID includes the legal arc
+## orientation, and junction selection uses the same grade-aware ports as GPS.
+func traffic_arcs_near(point: Vector2, min_m: float, max_m: float) -> PackedInt32Array:
+	var lo := _bucket(point-Vector2.ONE*max_m)
+	var hi := _bucket(point+Vector2.ONE*max_m)
+	var seen: Dictionary = {}
+	var result := PackedInt32Array()
+	for x in range(lo.x,hi.x+1):
+		for z in range(lo.y,hi.y+1):
+			for id: int in _spatial.get(Vector2i(x,z),PackedInt32Array()):
+				if seen.has(id):
+					continue
+				seen[id]=true
+				var seg: Dictionary=_segments[id]
+				var dist:=point.distance_to((Vector2(seg.a)+Vector2(seg.b))*0.5)
+				if dist<min_m or dist>max_m:
+					continue
+				if seg.forward:
+					result.append(id*2)
+				if seg.reverse:
+					result.append(id*2+1)
+	return result
+
+
+func traffic_arc(id: int) -> Dictionary:
+	if id<0 or (id>>1) >= _segments.size():
+		return {}
+	var seg: Dictionary=_segments[id>>1]
+	var forward := (id&1)==0
+	if (forward and not seg.forward) or (not forward and not seg.reverse):
+		return {}
+	var a: Vector2=seg.a if forward else seg.b
+	var b: Vector2=seg.b if forward else seg.a
+	return {"id":id,"a":a,"b":b,"heading":a.direction_to(b),"length":seg.length,
+		"grade_from":seg.za if forward else seg.zb,"grade_to":seg.zb if forward else seg.za,
+		"port":seg.v if forward else seg.u,"row":seg.row,"source_id":str(seg.row[9]),"name":seg.name}
+
+
+func traffic_successors(id: int) -> PackedInt32Array:
+	var arc := traffic_arc(id)
+	var result:=PackedInt32Array()
+	if arc.is_empty():
+		return result
+	for adjacent: int in _graph.get_point_connections(int(arc.port)):
+		var pair:=Vector2i(int(arc.port),adjacent)
+		if not _arcs.has(pair):
+			continue # GPS temporary source/target are not traffic routes.
+		var seg_id:=int(_arcs[pair])
+		var seg:=_segments[seg_id]
+		var next_id:=seg_id*2+int(int(seg.u)!=int(arc.port))
+		if next_id!=(id^1):
+			result.append(next_id)
+	return result
+
+
+func traffic_pose(arc: Dictionary, station_m: float, lane: int = 0) -> Vector3:
+	var t:=clampf(station_m/maxf(0.01,float(arc.length)),0.0,1.0)
+	var a: Vector2=arc.a
+	var b: Vector2=arc.b
+	var heading: Vector2=arc.heading
+	var src_forward: bool=(int(arc.id)&1)==0
+	var u:=t if src_forward else 1.0-t
+	var center:=a.lerp(b,t)
+	var lateral:=Vector2(-heading.y,heading.x)*_lane_offset(arc.row,src_forward,u,lane)
+	var h:=_segment_height(_segments[int(arc.id)>>1],center)
+	return Vector3(center.x+lateral.x,h if is_finite(h) else 0.0,center.y+lateral.y)
+
+
+## Positive is right of travel; the first through lane (nearest the road
+## center) is deliberate on motorway fork bands to avoid later exit-only lanes.
+static func _lane_offset(row: Array, forward: bool, t: float, lane: int) -> float:
+	if HighwayLanes.has(row):
+		var sample := HighwayLanes.sample(row,t)
+		var lane_count := maxi(1,int(sample.inventory_lanes))
+		var span:=float(sample.paint_span)
+		return float(sample.paint_shift)*(1.0 if forward else -1.0) - span \
+			+ (float(clampi(lane,0,lane_count-1))+0.5)*2.0*span/float(lane_count)
+	var lanes:=SurfaceKit.inbound_lane_spans(row,not forward,float(row[6]))
+	if lanes.is_empty():
+		return 0.0
+	var band:Vector2=lanes[clampi(lane,0,lanes.size()-1)]
+	return (band.x+band.y)*0.5*(1.0 if forward else -1.0)
+
+
 static func _bucket(point: Vector2) -> Vector2i:
 	return Vector2i(floori(point.x/BUCKET_M),floori(point.y/BUCKET_M))
 
 
 static func _failure(status: String) -> Dictionary:
 	return {"status":status,"points":PackedVector2Array(),"heights":PackedFloat32Array(),
-		"road_names":PackedStringArray(),"length_m":0.0,"start_snap":Vector2.INF,"end_snap":Vector2.INF}
+		"road_names":PackedStringArray(),"source_ids":PackedStringArray(),
+		"lane_offsets_m":PackedFloat32Array(),"route_segments":PackedInt32Array(),"length_m":0.0,"start_snap":Vector2.INF,"end_snap":Vector2.INF}

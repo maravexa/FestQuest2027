@@ -1,6 +1,9 @@
 ## Small arcade driving controller. Keep physical motion separate from chassis lean and cameras.
 extends CharacterBody3D
 
+signal driver_released
+
+const Access = preload("res://ff27/scripts/rochester/rochester_vehicle_access.gd")
 const BikeRider = preload("res://ff27/scripts/rochester/rochester_bike_rider.gd")
 const RideSurface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
 
@@ -45,6 +48,10 @@ var _tail_light: SpotLight3D
 var _tail_lenses: Array[StandardMaterial3D] = []
 var _brake_lights_active := false
 var _actual_speed: float = 0.0
+const Autopilot = preload("res://ff27/scripts/rochester/rochester_vehicle_autopilot.gd")
+var _autopilot := Autopilot.new()
+var _autopilot_status_until_msec := 0
+var _autopilot_indicator: Array[MeshInstance3D] = []
 var _cruise_requested := false
 var _cruise_limit_mph := 0
 var _cruise_sample_position := Vector3.ZERO
@@ -116,6 +123,13 @@ var _player_unhandled_processing: bool
 var _player_layer: int
 var _player_mask: int
 var _suspended_input: bool = false
+var _access := Access.new()
+var _driver_seat: Marker3D
+var _doors: Array[Node3D] = [null,null]
+var _exit_body_at := Vector3.INF
+var _access_spring_length := 0.0
+const ACCESS_STOP_MPS := 0.65
+const ACCESS_DOOR_YAW := 1.10
 
 var top_speed: float:
 	get:
@@ -276,11 +290,27 @@ func adjust_drive_zoom(direction: int) -> void:
 			DRIVE_CAMERA_MIN, DRIVE_CAMERA_MAX)
 
 
-func try_enter(player: CharacterBody3D) -> bool:
+func try_enter(player: CharacterBody3D, animated: bool = false) -> bool:
 	if driver != null or not is_instance_valid(player) or not player.is_input_enabled():
 		return false
 	if global_position.distance_to(player.global_position) > 4.0:
 		return false
+	var model := player.get_node_or_null("PlayerModel") as Node3D
+	var seated := _access_seat()
+	var side := -1.0 if not motorcycle or to_local(player.global_position).x <= 0.0 else 1.0
+	var stand := Vector3.INF
+	var approach := PackedVector3Array()
+	if animated and is_instance_valid(model) and is_instance_valid(seated):
+		stand = _access_standing_position(player,side,player.collision_mask)
+		if not stand.is_finite():
+			return false
+		var other_side := to_local(player.global_position).x*side < -0.14
+		if other_side:
+			approach = _walk_around_vehicle(player,stand,side)
+			if approach.is_empty():
+				return false
+		elif not _access_path_clear(player,player.global_position,stand,player.collision_mask):
+			return false
 	driver = player
 	_settling_unoccupied = false
 	_cruise_requested = false
@@ -299,25 +329,169 @@ func try_enter(player: CharacterBody3D) -> bool:
 	player.set_process_unhandled_input(false)
 	player.collision_layer = 0
 	player.collision_mask = 0
-	if motorcycle:
-		_mount_visible_rider(player)
-	else:
-		player.hide()
-	_apply_seated_camera()
-	_reset_camera_look()
 	_set_lights_power(true)
-	set_process_unhandled_input(true)
 	set_physics_process(true)
+	var avatar_offset := model.global_position-player.global_position if is_instance_valid(model) else Vector3.ZERO
+	for i in approach.size():
+		approach[i] += avatar_offset
+	if stand.is_finite() and _access.start(model,_chassis,seated,stand+avatar_offset,approach,side,motorcycle,false):
+		_show_access_view(side)
+		return true
+	_finish_access_entry()
 	return true
 
 
-func try_exit() -> bool:
-	if driver == null or _dev_flying or _dev_landing:
+func _finish_access_entry() -> void:
+	if not is_instance_valid(driver):
+		return
+	if motorcycle:
+		_mount_visible_rider(driver)
+	else:
+		driver.hide()
+	_apply_seated_camera()
+	_reset_camera_look()
+	set_process_unhandled_input(true)
+	set_physics_process(true)
+
+
+func try_exit(animated: bool = false) -> bool:
+	if not is_instance_valid(driver) or _access.active or _dev_flying or _dev_landing:
 		return false
 	# Water is an escape route for the rider, not a vehicle recovery button.
 	if not engine_submerged() and (_crest_airborne or absf(_forward_speed)>2.5):
 		return false
-	return release_driver(true)
+	# Submerged exits must hand control to the existing swim system immediately.
+	if not animated or engine_submerged():
+		return release_driver(true)
+	if absf(_forward_speed)>ACCESS_STOP_MPS or _actual_speed>ACCESS_STOP_MPS:
+		return false
+	var seated := _access_seat()
+	var model := driver.get_node_or_null("PlayerModel") as Node3D
+	if not is_instance_valid(model) or not is_instance_valid(seated):
+		return release_driver(true)
+	for side: float in [-1.0,1.0]:
+		var stand := _access_standing_position(driver,side,_player_mask)
+		if not stand.is_finite():
+			continue
+		_restore_rider()
+		driver.show()
+		if _access.start(model,_chassis,seated,stand+(model.global_position-driver.global_position),
+				PackedVector3Array(),side,motorcycle,true):
+			_exit_body_at = stand
+			_show_access_view(side)
+			return true
+	return false
+
+
+func is_access_transition() -> bool:
+	return _access.active
+
+
+func _access_seat() -> Marker3D:
+	return _bike_saddle if motorcycle else _driver_seat
+
+
+func _show_access_view(side: float) -> void:
+	_access_spring_length = _camera_arm.spring_length
+	_camera_arm.spring_length = 4.7 if motorcycle else 5.2
+	_camera_arm.rotation = Vector3(-0.25,side*0.92,0.0)
+	_camera.fov = 61.0
+	_camera.make_current()
+	set_process_unhandled_input(false)
+
+
+func _hide_access_view() -> void:
+	if _access_spring_length > 0.0:
+		_camera_arm.spring_length = _access_spring_length
+		_access_spring_length = 0.0
+		_camera.fov = DRIVE_CAMERA_FOV
+
+
+func _access_standing_position(player: CharacterBody3D, side: float, mask: int) -> Vector3:
+	var target := to_global(Vector3(side*(0.90 if motorcycle else 1.16),0.08,0.21))
+	return _access_validate_stand(player,target,mask)
+
+
+func _access_validate_stand(player: CharacterBody3D, at: Vector3, mask: int) -> Vector3:
+	if not is_instance_valid(world_map) or not world_map.ready_for_motion(at):
+		return Vector3.INF
+	var floor_hit := RideSurface.below(self,at,0.65,1.25,true,player.get_rid())
+	if floor_hit.is_empty():
+		return Vector3.INF
+	var floor_y: float = floor_hit.position.y
+	if absf(floor_y-(global_position.y-0.18)) > 0.52 or _wheel_immersion(Vector3(at.x,floor_y+0.18,at.z)) > 0.35:
+		return Vector3.INF
+	var foot_offset: float = player.global_position.y-player.world_feet_y() if player.has_method("world_feet_y") else 0.90
+	var candidate := Vector3(at.x,floor_y+foot_offset+0.035,at.z)
+	return candidate if _access_path_clear(player,candidate,candidate,mask) else Vector3.INF
+
+
+func _access_path_clear(player: CharacterBody3D, start: Vector3, finish: Vector3, mask: int) -> bool:
+	var shape := player.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if shape == null or shape.shape == null:
+		return false
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape.shape
+	q.transform = Transform3D(player.global_basis,start+Vector3.UP*0.10)*shape.transform
+	q.collision_mask = mask
+	q.exclude = [player.get_rid(),get_rid()]
+	var space := get_world_3d().direct_space_state
+	if not (finish-start).is_zero_approx():
+		q.motion = finish-start
+		var swept := space.cast_motion(q)
+		return swept.size() >= 2 and swept[0] >= 0.999
+	q.transform.origin.y -= 0.10
+	return space.intersect_shape(q,1).is_empty()
+
+
+func _walk_around_vehicle(player: CharacterBody3D, target: Vector3, side: float) -> PackedVector3Array:
+	# Use two actual exterior corners; a direct approach from the passenger
+	# side would otherwise walk straight through the hood or body.
+	var local := to_local(player.global_position)
+	var longitudinal := -1.0 if local.z < 0.0 else 1.0
+	for z: float in [longitudinal,-longitudinal]:
+		var length := 1.46 if motorcycle else 2.34
+		var width := 0.98 if motorcycle else 1.19
+		var a := _access_validate_stand(player,to_global(Vector3(-side*width,0.1,z*length)),player.collision_mask)
+		var b := _access_validate_stand(player,to_global(Vector3(side*width,0.1,z*length)),player.collision_mask)
+		if a.is_finite() and b.is_finite() and _access_path_clear(player,player.global_position,a,player.collision_mask) \
+				and _access_path_clear(player,a,b,player.collision_mask) and _access_path_clear(player,b,target,player.collision_mask):
+			return PackedVector3Array([a,b])
+	return PackedVector3Array()
+
+
+func _tick_access(dt: float) -> void:
+	if not is_instance_valid(driver):
+		release_driver(false)
+		return
+	if _suspended_input:
+		return
+	var done := _access.update(dt)
+	_set_door_open(_access.side,_access.door_fraction())
+	if not done:
+		return
+	var exiting := _access.exiting
+	_clear_access()
+	if not exiting:
+		_finish_access_entry()
+	elif _exit_body_at.is_finite() and _access_path_clear(driver,_exit_body_at,_exit_body_at,_player_mask):
+		_release_driver_at(true,_exit_body_at)
+	else:
+		_finish_access_entry()
+
+
+func _set_door_open(side: float, fraction: float) -> void:
+	var door: Node3D = _doors[0 if side < 0.0 else 1]
+	if is_instance_valid(door):
+		door.rotation.y = side*ACCESS_DOOR_YAW*clampf(fraction,0.0,1.0)
+
+
+func _clear_access() -> void:
+	if _access.active:
+		_access.clear()
+	_set_door_open(-1.0,0.0)
+	_set_door_open(1.0,0.0)
+	_hide_access_view()
 
 
 func _wheel_immersion(pos:Vector3) -> float:
@@ -369,12 +543,65 @@ func _dry_dismount_position() -> Vector3:
 	return Vector3.INF
 
 
+func autopilot_status() -> Dictionary:
+	var turn:=_autopilot.turn()
+	var marker: String = "  ◀" if turn==&"left" else ("  ▶" if turn==&"right" else "")
+	return {"active":_autopilot.active,"text":_autopilot.status+marker
+		if _autopilot.active or Time.get_ticks_msec()<_autopilot_status_until_msec else ""}
+
+
+func cancel_autopilot(reason: String) -> void:
+	if _autopilot.active:
+		_autopilot.cancel(reason)
+		_autopilot_notice()
+		_update_autopilot_indicators()
+
+
+func _autopilot_notice() -> void:
+	_autopilot_status_until_msec=Time.get_ticks_msec()+4500
+
+
+func _update_autopilot_indicators() -> void:
+	var turn:=_autopilot.turn()
+	if turn!=&"through" and _autopilot_indicator.is_empty():
+		var amber:=StandardMaterial3D.new()
+		amber.albedo_color=Color("#ff8d19")
+		amber.emission_enabled=true
+		amber.emission=Color("#ff9d25")
+		amber.emission_energy_multiplier=1.6
+		var marker:=SphereMesh.new()
+		marker.radius=0.07
+		marker.height=0.10
+		marker.radial_segments=10
+		marker.rings=4
+		for side: float in [-1.0,1.0]:
+			for front: float in [-1.0,1.0]:
+				var lens:=MeshInstance3D.new()
+				lens.mesh=marker
+				lens.material_override=amber
+				_chassis.add_child(lens)
+				lens.position=Vector3(side*(0.27 if motorcycle else 0.93),0.51 if motorcycle else 0.62,front*(0.97 if motorcycle else 2.13))
+				lens.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_autopilot_indicator.append(lens)
+	var blink:=Time.get_ticks_msec()%780<420
+	for i in _autopilot_indicator.size():
+		_autopilot_indicator[i].visible=blink and ((i<2 and turn==&"left") or (i>=2 and turn==&"right"))
+
+
 func release_driver(reseat: bool) -> bool:
 	var exit_at := _dry_dismount_position() if reseat and is_instance_valid(driver) else Vector3.ZERO
+	return _release_driver_at(reseat,exit_at)
+
+
+func _release_driver_at(reseat: bool, exit_at: Vector3) -> bool:
 	if not exit_at.is_finite():
 		return false
+	_clear_access()
+	_exit_body_at = Vector3.INF
 	_cruise_requested = false
 	_cruise_limit_mph = 0
+	_autopilot.cancel()
+	_update_autopilot_indicators()
 	_restore_rider()
 	if not is_instance_valid(driver):
 		driver = null
@@ -385,6 +612,7 @@ func release_driver(reseat: bool) -> bool:
 		return true
 	if reseat:
 		driver.global_position = exit_at
+		driver.reset_physics_interpolation()
 	driver.collision_layer = _player_layer
 	driver.collision_mask = _player_mask
 	driver.show()
@@ -408,6 +636,7 @@ func release_driver(reseat: bool) -> bool:
 		_align_parked_bike.call_deferred()
 	set_process_unhandled_input(false)
 	set_physics_process(coast_in_water)
+	driver_released.emit()
 	return true
 
 
@@ -478,6 +707,15 @@ func _apply_mouse_look(delta: Vector2) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_instance_valid(driver):
+		return
+	if event.is_action_pressed("rochester_autopilot",false,true):
+		if _driver_can_control_view() and not _dev_flying and not _dev_landing:
+			if _autopilot.active:
+				_autopilot.cancel("Autopilot off")
+			elif world_map.has_method("player_autopilot_route") and world_map.has_method("player_autopilot_constraints"):
+				_autopilot.begin(world_map.player_autopilot_route(global_position),global_position,-global_basis.z)
+			_autopilot_notice()
+			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("rochester_cruise_cap",false,true):
 		if _driver_can_control_view():
@@ -642,6 +880,9 @@ func _settle_without_driver(dt:float)->void:
 
 
 func _physics_process(dt: float) -> void:
+	if _access.active:
+		_tick_access(dt)
+		return
 	if not is_instance_valid(driver) and _settling_unoccupied:
 		_settle_without_driver(dt)
 		return
@@ -663,9 +904,24 @@ func _physics_process(dt: float) -> void:
 		throttle = Input.get_axis("move_backward", "move_forward")
 		steer = Input.get_axis("move_left", "move_right")
 		handbrake = not dev_mode and not _dev_landing and Input.is_action_pressed("jump")
+	var guidance: Dictionary={}
+	if _autopilot.active:
+		if absf(throttle)>0.12 or absf(steer)>0.12 or handbrake or _dev_flying or _dev_landing or engine_submerged():
+			_autopilot.cancel("Autopilot off: driver took control")
+			_autopilot_notice()
+		elif _suspended_input:
+			guidance={"target_speed_mps":0.0,"steer":0.0,"braking":true}
+		else:
+			var mph: int=0 if _autopilot.has_route_limits() else world_map.player_autopilot_limit(global_position-Vector3.UP*0.18)
+			guidance=_autopilot.command(global_position,-global_basis.z,absf(_forward_speed),mph,
+				Callable(world_map,"player_autopilot_constraints"))
+			if not _autopilot.active:
+				_autopilot_notice()
+			steer=float(guidance.get("steer",0.0))
+	_update_autopilot_indicators()
 	var active_cap_mph := _cruise_active_mph()
 	# Dev flight suspends the cap explicitly. Ground boosts never bypass it.
-	var boost := active_cap_mph == 0 and dev_controls and Input.is_action_pressed("sprint")
+	var boost := guidance.is_empty() and active_cap_mph == 0 and dev_controls and Input.is_action_pressed("sprint")
 	var immersion := 0.0 if _dev_flying else _wheel_immersion(global_position)
 	var intake := BIKE_INTAKE_M if motorcycle else SEDAN_INTAKE_M
 	_intake_wet = immersion > (intake-0.12 if _intake_wet else intake)
@@ -677,13 +933,15 @@ func _physics_process(dt: float) -> void:
 	var cruise_cap_mps := float(active_cap_mph)/MPH_PER_MPS
 	if active_cap_mph > 0 and throttle > 0.0:
 		target = minf(target,cruise_cap_mps)
+	if not guidance.is_empty():
+		target=float(guidance.target_speed_mps)
 	var measured_before := get_real_velocity()
 	var actual_along := measured_before.dot(-global_basis.z)
 	# Don't start driving the other way while the body is still rolling.
 	# The signed command can reach zero ahead of physical velocity.
 	var opposing := target*_forward_speed < 0.0 or (absf(actual_along)>0.20 and target*actual_along<0.0)
 	var motion_for_lamps := maxf(absf(_forward_speed),absf(actual_along))
-	_set_brake_light(handbrake or (opposing and motion_for_lamps > BRAKE_LIGHT_SPEED_THRESHOLD))
+	_set_brake_light(handbrake or guidance.get("braking",false) or (opposing and motion_for_lamps > BRAKE_LIGHT_SPEED_THRESHOLD))
 	var rate := _road_propulsion_rate(absf(_forward_speed))
 	if _dev_flying or _dev_landing or boost:
 		# Preserve the lift/translation response and explicit sandbox boost.
@@ -702,6 +960,8 @@ func _physics_process(dt: float) -> void:
 		# A lower route limit removes propulsion smoothly. Preserve momentum
 		# and braking control; this feature never presses the brakes or snaps speed.
 		rate = CRUISE_ROLL_OFF_MPS2
+	if guidance.get("braking",false):
+		rate=BIKE_SERVICE_BRAKE if motorcycle else SEDAN_SERVICE_BRAKE
 	# Real crest flight retains launch momentum until tires regain contact.
 	# The separate Dev flight controls still provide steerable powered flight.
 	var tire_contact := not _crest_airborne and (is_on_floor() or _dev_flying or _dev_landing)
@@ -964,6 +1224,9 @@ func _make_chassis() -> void:
 		_piece(_chassis, Vector3(0.38,0.35,1.40), Vector3(0,0.22,0), paint)
 		_piece(_chassis, Vector3(0.34,0.16,0.60), Vector3(0,0.49,0.13), rubber)
 		_piece(_chassis, Vector3(0.78,0.07,0.07), Vector3(0,0.73,-0.52), silver)
+		_bike_saddle = Marker3D.new()
+		_bike_saddle.position = Vector3(0,0.58,0.17)
+		_chassis.add_child(_bike_saddle)
 		for z: float in [-0.82,0.82]:
 			_wheel(Vector3(0,-0.12,z), 0.34, 0.13, rubber)
 		_piece(_chassis, Vector3(0.25,0.14,0.08), Vector3(0,0.39,-0.86), Color(0.9,0.94,1.0), true)
@@ -1031,6 +1294,9 @@ func _mount_optional_sedan_asset() -> bool:
 		return false
 	_chassis.add_child(visual)
 	_cockpit_eye = anchor
+	_driver_seat = visual.find_child("DriverSeat",true,false) as Marker3D
+	_doors[0] = visual.find_child("DoorLeft",true,false) as Node3D
+	_doors[1] = visual.find_child("DoorRight",true,false) as Node3D
 	_sedan_asset_loaded = true
 	return true
 
@@ -1048,7 +1314,11 @@ func _make_sedan_fallback(paint: Color, rubber: Color) -> void:
 	_piece(_chassis,Vector3(1.48,0.075,0.98),Vector3(0,1.28,0.46),paint)
 	_piece(_chassis,Vector3(1.48,0.14,0.42),Vector3(0,0.67,-0.58),trim)
 	for side: float in [-1.0,1.0]:
-		_piece(_chassis,Vector3(0.10,0.20,1.68),Vector3(side*0.80,0.57,0.09),paint)
+		var hinge := Node3D.new()
+		hinge.position = Vector3(side*0.80,0.57,-0.65)
+		_chassis.add_child(hinge)
+		_piece(hinge,Vector3(0.10,0.27,1.38),Vector3(0,0,0.69),paint)
+		_doors[0 if side < 0.0 else 1] = hinge
 		_pillar(Vector3(side*0.76,0.63,-0.83),Vector3(side*0.70,1.25,-0.02),paint)
 		_pillar(Vector3(side*0.75,0.59,1.04),Vector3(side*0.70,1.25,0.84),paint)
 		_piece(_chassis,Vector3(0.42,0.37,0.15),Vector3(side*0.39,0.74,0.65),cloth)
@@ -1075,6 +1345,9 @@ func _make_sedan_fallback(paint: Color, rubber: Color) -> void:
 	_cockpit_eye.position = Vector3(-0.38,1.135,0.27)
 	_cockpit_eye.rotation.x = -0.065
 	_chassis.add_child(_cockpit_eye)
+	_driver_seat = Marker3D.new()
+	_driver_seat.position = Vector3(-0.39,0.53,0.27)
+	_chassis.add_child(_driver_seat)
 
 
 func _pillar(start: Vector3, end: Vector3, tint: Color) -> void:

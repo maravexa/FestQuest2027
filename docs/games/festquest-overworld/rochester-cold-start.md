@@ -1,0 +1,44 @@
+# Rochester cold start
+
+## What costs time
+
+Measure the actual Start Game button in a fresh Godot process, not an in-editor map refresh. `tools/verify_festquest_loading_veil.tscn` exercises the production title/creator/map path. `FQ_LOADING_TRACE=1` records scene-thread stage wall time and worker CPU wall time; native runs count actual frames drawn. The veil's p95 and worst frame are different metrics from time to a driveable map. A new XDG profile gives fresh user and shader caches without touching the player's saves. It does not flush the operating system's filesystem cache. Use the same renderer, resolution, settings and concurrent workload in comparisons.
+
+Headless reference before changes: 30.0 s from Start Game to reveal. Roughly 8.6 s was road/terrain/building index preparation, 11.0 s was the on-scene traffic paint/signal phase, and 4.3 s was the nine spawn tiles. Moving the paint job off the scene thread alone brought p95 frame gaps from 34 to 11 ms but still took 29.4 s: more responsive, not meaningfully faster. Worker timings isolated 8.35–9.84 s in bicycle paint tessellation.
+
+### Matched native comparison
+
+One quiet two-run pair on Xena (RX 6700 XT, Godot 4.7.2 Compatibility/OpenGL, Wayland, 1920×1080). Each run used a new user and shader profile. The integrated wardrobe and world work were present in both. `FQ_LOADING_REFERENCE_PIPELINE=1` restores the runtime-paint and original visual warmup paths for an isolated fixture; it is not a game setting.
+
+| Start Game metric | Runtime reference | Cooked production |
+|---|---:|---:|
+| Driveable spawn data ready | 43.36 s | 35.35 s |
+| Veil fully down, controls restored | 45.11 s | 37.07 s |
+| Traffic paint and signal main-thread phase | 12.84 s | 2.87 s |
+| Frame interval p95 while loading | 84.9 ms | 50.0 ms |
+| Worst frame interval | 2,642 ms | 1,293 ms |
+
+The production trace reused 30/30 tiles in 0.232 s and drew 1,218 veil frames. Both tests passed the collision, active input guard and live spinner checks. This is an eight-second (18%) reduction, not a promise of smooth or instant cold starts. Near-tile generation and upload still took 12.6 s and index preparation 8.2 s in that production trace. Scene/rig asset prefetch overlaps work but is not independently demonstrated faster; the shared resource stage actually increased because it now names a larger readiness barrier.
+
+### Signal phase follow-up
+
+A separate headless same-build pair (`FQ_LOADING_REFERENCE_SIGNALS=1` for the first run) moved the still-live signal layout and marking math from the scene thread to the existing data worker. Scene-thread signal time fell from 2,532 ms to 27 ms, and p95 loading-frame gaps from 12.3 to 10.6 ms. It still takes 2.41 s to compile on the worker; overall reveal was 21.24 vs 20.97 s, too close to claim a separate cold-start wall-time improvement. The loader stayed responsive rather than doing that work on drawable frames. The signal verifier matched the exact mesh inputs, plans and approach geometry for all 32 accepted sites and rejected a mismatched GIS source. Controller creation, plan validation and publication are unchanged on the main thread.
+
+## What shipped
+
+- Cook the authored paint offline into per-tile payloads. The 1.7 MiB bundle preserves all 125 layouts, symbols and exact projected triangles across 30 tiles. The worker hashes the production sample inputs for each tile (widths, actual position/height, stationing, crossings and source ownership). A missing/invalid pack or changed tile rebuilds the exact paint instead. The pack is read-only and shipped in the full game desktop exports, not written into player storage.
+- Prepare static signal geometry on the exclusive data worker; share its output with the existing controller install and rendering paths.
+- Request Rochester's known PackedScene alongside the shell and avatar and retain it through the handoff. Continue and unrelated maps still resolve their requested target normally. The explicit loading screen remains live across the swap.
+- On Compatibility, present the first real avatar geometry in existing material-family batches. This spreads some driver work, but cannot make a single GL shader compilation interruptible.
+- Preserve the 3×3 spawn safety ring: the first reveal still waits for the actual terrain colliders and both rides. Traveling away while a tile is building may free its unattached node; the continuation now exits before handing a freed object to a typed method.
+
+Paint-cache replay verified byte-for-byte geometry, 30/30 matched tile digests, no runtime compile and stale section rejection. For regeneration run the bake fixture with a disposable `FQ_CONTRACT_USER_ROOT` and pass the output path after `--`; rerun with no path to check parity. Bump the bake schema if changing paint geometry itself (e.g. icon outlines, offsets, tessellation), then regenerate `ff27/data/rochester/rochester-bicycle-paint.bin.gz`.
+
+## Next changes in order
+
+1. **Cook persistent world data**: extend the pattern to frozen junction mouths, terrain collision buffers and signal marking plans. Give edited chunks the same digest-divergence fallback. Keep authored terrain and route semantics, and compare baked-versus-live arrays before replacing any critical data.
+2. **Stage the reachable world before detail**: collision and immediate visibility have deadlines; skyline, distant water, foliage, crowds and material variants have separate priorities. Keep the spawn ring atomic, then prefetch ahead of vehicle motion and bound the per-frame main-thread upload. A GPU experiment should first split first-visible-frame, collision-ready and CPU/GPU frame pacing, not simply mask a hitch with a spinner.
+3. **Evaluate another renderer as a measured option**, using actual Steam Deck/Xena routes and content. Godot documents renderer-specific pipeline precompilation and monitor counters; do not assume settings switches reproduce another engine's performance or change the default for players before A/B testing.
+4. **Gate releases with matched traces**: fresh-profile cold, warm repeat, VR return, and sustained first-drive frame pacing. Track wall time, p95/p99 and max frame gap, first input, memory, worker queue and stale tile cancellation. Averages hide the frame misses the player feels.
+
+References: [Guerrilla Games: Streaming the World of Horizon Zero Dawn](https://www.guerrilla-games.com/read/Streaming-the-World-of-Horizon-Zero-Dawn), [Godot background loading](https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html), [Godot pipeline precompilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html). [Guerrilla Games: deterministically packaging Horizon Forbidden West content](https://www.guerrilla-games.com/read/space-efficient-content-packaging-for-horizon-forbidden-west) also describes the tradeoff between a larger install and less runtime I/O. The comparable design principle is precomputing expensive static data and only making nearby world content resident; the implementation here remains Godot-native.

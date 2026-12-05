@@ -21,6 +21,8 @@ var sites_by_tile: Dictionary = {}
 var sites: Dictionary = {}
 var loaded: Dictionary = {}
 var controllers: Dictionary = {}
+var _routing_controls: Dictionary = {}
+var _signals_by_source: Dictionary = {}
 var _elapsed := 0.0
 var _refresh_time := STEP_S
 var _paint: ShaderMaterial
@@ -29,58 +31,100 @@ var bicycle:=Bicycle.new()
 
 
 func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
-		yield_for_boot: Callable = Callable(), roads_by_tile:Dictionary={},custom_patch:Dictionary={}) -> void:
+		yield_for_boot: Callable = Callable(), roads_by_tile:Dictionary={},custom_patch:Dictionary={},
+		prepared_bicycle: RefCounted = null, prepared_layouts: Variant = null) -> void:
 	sites_by_tile.clear()
 	sites.clear()
+	for state: Dictionary in _routing_controls.values():
+		state.control.queue_free()
+	_routing_controls.clear()
+	_signals_by_source.clear()
 	valid_catalog=FileAccess.get_sha256(GIS)==Catalog.PACK_SHA256
 	set_process(valid_catalog)
 	if not valid_catalog:
 		return
-	var expected: Dictionary={}
-	for record: Dictionary in Catalog.SIGNALS:
-		var p:=Vector2(record.world[0],record.world[1])
-		expected[_point_id(p)]=record
-	for key: String in net.by_tile:
-		for patch: Dictionary in net.by_tile[key]:
-			var center: Vector3=patch.center
-			var p:=Vector2(center.x,center.z)
-			var match_: Dictionary=expected.get(_point_id(p),{})
-			if match_.is_empty() or int(patch.ports)!=match_.axes.size():
-				continue
-			if yield_for_boot.is_valid():
-				await yield_for_boot.call()
-			var result:=_candidate(match_,patch,p,sample_sections)
-			if result.is_empty():
-				continue
-			var id: String=match_.county_id
-			var ctl:=SignalController.new()
-			ctl.configure(result.rows,result.cuts,deck_at,result.plan,false)
-			if ctl.approaches.size()!=match_.axes.size():
-				ctl.free()
-				continue
+	var candidates: Array=_candidate_inputs(net) if prepared_layouts==null else prepared_layouts
+	for item: Dictionary in candidates:
+		var key:String=item.tile
+		var center:Vector3=item.center
+		var match_:Dictionary=item.record
+		if yield_for_boot.is_valid():
+			await yield_for_boot.call()
+		var result:Dictionary=item.layout if item.has("layout") else _candidate(
+			match_,item.patch,Vector2(center.x,center.z),sample_sections)
+		if result.is_empty():
+			continue
+		var id: String=match_.county_id
+		var ctl:=SignalController.new()
+		ctl.configure(result.rows,result.cuts,deck_at,result.plan,false)
+		if ctl.approaches.size()!=match_.axes.size():
 			ctl.free()
-			result.tile=key
-			result.center=center
-			result.deck_at=deck_at
-			var list: Array=sites_by_tile.get_or_add(key,[])
-			list.append(id)
-			sites[id]=result
-			# Paint stops before a compiled zebra. Store the setback on the
-			# exact production port; no global suppression or geometry change.
-			for crossing:Dictionary in result.plan.crossings:
-				for i:int in result.cuts.cuts:
-					var cut:Dictionary=result.cuts.cuts[i]
-					if cut.source_id!=crossing.source_id:
-						continue
-					var ends:Dictionary=net.endpoints.get(result.rows[i],{})
-					var port:Dictionary=ends.get(bool(cut.from_center),{})
-					if not port.is_empty():
-						port.active_transportation_paint_buffer_m=float(crossing.far_station_m)+0.36
-					break
-	await bicycle.prepare(roads_by_tile,sample_sections,yield_for_boot,custom_patch)
+			continue
+		# Keep the validated phase authority independently of its streamed
+		# lamps. Far vehicles otherwise drive through a red just beyond LOD.
+		add_child(ctl)
+		ctl.set_process(false)
+		ctl.advance(_elapsed+float(result.phase_offset))
+		_routing_controls[id]={"control":ctl,"synced":_elapsed}
+		for source: String in result.stops:
+			ctl.approaches[source].stop_from=result.stops[source][0]
+			ctl.approaches[source].stop_to=result.stops[source][1]
+			var ids: Array=_signals_by_source.get_or_add(source,[])
+			ids.append(id)
+		result.tile=key
+		result.center=center
+		result.deck_at=deck_at
+		var list: Array=sites_by_tile.get_or_add(key,[])
+		list.append(id)
+		sites[id]=result
+		# Paint stops before a compiled zebra. Store the setback on the
+		# exact production port; no global suppression or geometry change.
+		for crossing:Dictionary in result.plan.crossings:
+			for i:int in result.cuts.cuts:
+				var cut:Dictionary=result.cuts.cuts[i]
+				if cut.source_id!=crossing.source_id:
+					continue
+				var ends:Dictionary=net.endpoints.get(result.rows[i],{})
+				var port:Dictionary=ends.get(bool(cut.from_center),{})
+				if not port.is_empty():
+					port.active_transportation_paint_buffer_m=float(crossing.far_station_m)+0.36
+				break
+	if prepared_bicycle!=null:
+		bicycle=prepared_bicycle
+	else:
+		await bicycle.prepare(roads_by_tile,sample_sections,yield_for_boot,custom_patch)
 
 
-func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sections: Callable)->Dictionary:
+## This is a pure compilation of surveyed ports and paint. BootData calls it
+## on its exclusive worker; controller validation, nodes and paint buffers
+## are still installed by configure on the scene thread.
+static func prepare_layouts(net:RefCounted,sample_sections:Callable,source_sha:String) -> Array[Dictionary]:
+	var output:Array[Dictionary]=[]
+	if source_sha!=Catalog.PACK_SHA256:
+		return output
+	for item:Dictionary in _candidate_inputs(net):
+		var center:Vector3=item.center
+		var layout:=_candidate(item.record,item.patch,Vector2(center.x,center.z),sample_sections)
+		if not layout.is_empty():
+			output.append({"tile":item.tile,"center":center,"record":item.record,"layout":layout})
+	return output
+
+
+static func _candidate_inputs(net:RefCounted) -> Array[Dictionary]:
+	var expected:Dictionary={}
+	for record:Dictionary in Catalog.SIGNALS:
+		expected[_point_id(Vector2(record.world[0],record.world[1]))]=record
+	var matches:Array[Dictionary]=[]
+	for key:String in net.by_tile:
+		for patch:Dictionary in net.by_tile[key]:
+			var center:Vector3=patch.center
+			var record:Dictionary=expected.get(_point_id(Vector2(center.x,center.z)),{})
+			if not record.is_empty() and int(patch.ports)==record.axes.size():
+				matches.append({"tile":key,"center":center,"record":record,"patch":patch})
+	return matches
+
+
+static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sections: Callable)->Dictionary:
 	var corners: Array=patch.corners
 	var rows: Array=[]
 	var cuts: Dictionary={}
@@ -272,10 +316,78 @@ func movement_at(county_id:String,source_approach_id:StringName,turn:StringName=
 
 
 func pedestrian_at(county_id:String,crossed_source_id:StringName)->Dictionary:
-	if not controllers.has(county_id) or not is_instance_valid(controllers[county_id].control):
+	var ctl:=_routing_control(county_id)
+	if ctl==null:
 		return {"indication":"unknown","may_enter":false,"may_clear":false}
-	return controllers[county_id].control.pedestrian_at(crossed_source_id)
+	return ctl.pedestrian_at(crossed_source_id)
 
 
-func _point_id(p:Vector2)->Vector2i:
+func _routing_control(county_id:String)->Node:
+	var state:Dictionary=_routing_controls.get(county_id,{})
+	if state.is_empty() or not is_instance_valid(state.control):
+		return null
+	var ctl:Node=state.control
+	ctl.advance(_elapsed-float(state.synced))
+	state.synced=_elapsed
+	return ctl
+
+
+## Gameplay query for autopilot/NPCs; no dependence on loaded lamp meshes.
+## Uses the physical stop bar and a height/heading guard, so an overpass,
+## a parallel street or traffic travelling away cannot claim this indication.
+func stop_ahead(position:Vector3,heading:Vector3,source:StringName,turn:StringName)->Dictionary:
+	var ids:Array=_signals_by_source.get(str(source),[]) if not source.is_empty() else sites.keys()
+	var best:Dictionary={}
+	var nearest:=80.0
+	for id: String in ids:
+		if position.distance_squared_to(sites[id].center)>90.0*90.0:
+			continue
+		var ctl:=_routing_control(id)
+		if ctl==null:
+			continue
+		var approaches:Array=[str(source)] if not source.is_empty() else ctl.approaches.keys()
+		for approach:String in approaches:
+			var result:=traffic_stop_bar(ctl,position,heading,StringName(approach),turn)
+			var d:=float(result.get("distance_m",INF))
+			if d<nearest:
+				nearest=d
+				best=result
+				best.county_id=id
+	return best
+
+
+## A source ID can span several GIS fragments. Match the exact destination
+## junction before using its annotated permitted turns.
+func allows_turn_at(point:Vector2,source:StringName,turn:StringName)->bool:
+	for id:String in _signals_by_source.get(str(source),[]):
+		var center:Vector3=sites[id].center
+		if point.distance_squared_to(Vector2(center.x,center.z))>7.0*7.0:
+			continue
+		var arm:Dictionary=_routing_controls[id].control.approaches.get(str(source),{})
+		if not arm.is_empty():
+			return turn in arm.legal
+	return true
+
+
+static func traffic_stop_bar(ctl:Node,position:Vector3,heading:Vector3,source:StringName,turn:StringName)->Dictionary:
+	if not is_instance_valid(ctl):
+		return {}
+	var state:Dictionary=ctl.movement_at(source,turn)
+	if not state.has("stop_from"):
+		return {}
+	var front:Vector3=state.heading
+	if front.dot(heading)<0.80:
+		return {}
+	var bar:Vector3=(Vector3(state.stop_from)+Vector3(state.stop_to))*0.5
+	var diff:=bar-position
+	var travel:=front.dot(diff)
+	var lateral:=absf(diff.dot(Vector3(-front.z,0.0,front.x)))
+	var half_span:=Vector3(state.stop_from).distance_to(Vector3(state.stop_to))*0.5
+	if travel < -1.8 or travel > 80.0 or absf(diff.y)>2.8 or lateral>half_span+1.25:
+		return {}
+	state.distance_m=travel
+	return state
+
+
+static func _point_id(p:Vector2)->Vector2i:
 	return Vector2i(roundi(p.x*100.0),roundi(p.y*100.0))

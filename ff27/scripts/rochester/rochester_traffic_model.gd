@@ -111,6 +111,21 @@ func snapshot(local_day_index: int, local_minutes: float) -> Dictionary:
 # Each group keeps only its last immutable color rows. Unchanged groups
 # contribute already-built rows with no per-fragment pressure work. Retaining
 # one result snapshot cannot mutate its rows on a later game clock update.
+## Same authored demand as the map overlay, without compiling all overlay
+## draw rows during the first drive just to sample a nearby traffic seed.
+static func activity_for(row:Array,local_day:int,local_minutes:float)->float:
+	var name:=str(row[7])
+	var kind:=_kind(row,name)
+	var directions:=_directions(row)
+	if directions==0 or kind<0:
+		return 0.0
+	var minute:=fposmod(local_minutes,MINUTES_PER_DAY)
+	var hour:=(floorf(minute/STEP_MINUTES)*STEP_MINUTES+STEP_MINUTES*0.5)/60.0
+	var profile:=_profile(posmod(local_day+floori(local_minutes/MINUTES_PER_DAY),7),hour)
+	return _compile(Vector2(row[0],row[1]),Vector2(row[2],row[3]),name,kind,directions).dot(
+		Vector4(profile.x,profile.y,profile.z,profile.x*profile.w))
+
+
 static func _render_group(geometry: Array, shade: int) -> Array:
 	var lines := []
 	lines.resize(geometry.size())

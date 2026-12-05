@@ -1,4 +1,4 @@
-## OverworldPauseMenu — the Overworld's Escape menu. A gold-framed panel (shared MenuStyle popup
+## OverworldPauseMenu — the Overworld's Escape menu. A layer-accented panel (shared MenuStyle popup
 ## chrome) over a dimmed full-screen catcher, offering Resume, Controls, Performance, and Quit to
 ## Desktop. The Controls button swaps the menu out for the OverworldControlsPanel (key-rebinding)
 ## and the Performance button for the OverworldPerformancePanel (live render stats + scene-cost
@@ -22,7 +22,12 @@ signal leave_vr_requested
 ## acting on Esc (the confirmation dialog owns the key then).
 var input_blocked: bool = false
 
+const OVERWORLD_ACCENT := Color("#65dce9")
+
 var _menu_root: Control = null
+var _frame: PanelContainer
+var _title: Label
+var _is_overworld_accent := false
 var _controls_panel: OverworldControlsPanel = null
 var _video_panel: OverworldVideoPanel = null
 var _performance_panel: OverworldPerformancePanel = null
@@ -55,21 +60,21 @@ func _build_ui() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_root.add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.custom_minimum_size = Vector2(420, 0)
-	MenuStyle.apply_popup_panel(panel)
-	center.add_child(panel)
+	_frame = PanelContainer.new()
+	_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_frame.custom_minimum_size = Vector2(420, 0)
+	MenuStyle.apply_popup_panel(_frame)
+	center.add_child(_frame)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 16)
-	panel.add_child(vbox)
+	_frame.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "Paused"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
-	vbox.add_child(title)
+	_title = Label.new()
+	_title.text = "Paused"
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
+	vbox.add_child(_title)
 
 	_resume_button = Button.new()
 	_resume_button.text = "Resume"
@@ -151,6 +156,11 @@ func _add_vr_button(vbox: VBoxContainer, text: String, map_id: StringName) -> vo
 
 
 func popup(in_overworld: bool = false, in_hosted_vr: bool = false) -> void:
+	if _is_overworld_accent != in_overworld:
+		_is_overworld_accent = in_overworld
+		var accent := OVERWORLD_ACCENT if in_overworld else MenuStyle.POPUP_BORDER_GOLD
+		MenuStyle.apply_popup_panel(_frame, accent)
+		UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"color": accent})
 	for button: Button in _vr_launch_buttons:
 		button.visible = in_overworld
 	_leave_vr_button.visible = in_hosted_vr

@@ -5,6 +5,12 @@ extends RefCounted
 const Census := preload("res://ff27/data/rochester/rochester_active_transportation_records.gd")
 const Stamp := preload("res://ff27/scripts/roads/rochester_turn_markings.gd")
 const ROAD_PACK := "res://ff27/data/rochester/rochester.gis.gz"
+const BAKE_PATH := "res://ff27/data/rochester/rochester-bicycle-paint.bin.gz"
+# Bump for a change to paint tessellation, offsets or symbol geometry. Actual live
+# section inputs are validated independently for each tile (including authored edits).
+const BAKE_SCHEMA := 1
+const MAX_BAKE_BYTES := 12 * 1024 * 1024
+const MAX_TILE_VERTICES := 100_000
 const LANE_WIDTH_M := 1.25
 const GUTTER_M := 0.17
 const MARK_WIDTH_M := 0.11
@@ -18,45 +24,154 @@ var count:=0
 var covered_m:=0.0
 var features:Dictionary={}
 var corridors:Dictionary={}
+var baked_tiles := 0
+var rebuilt_tiles := 0
+var _bake_records: Dictionary = {}
 
 
+## Scene callers retain a budgeted fallback. Production boot uses the same
+## compile on its exclusive data worker instead of marching the whole city
+## across display frames. Neither path creates a mesh or edits the road rows.
 func prepare(rows_by_tile:Dictionary,sample_sections:Callable,tick:Callable=Callable(),custom_patch:Dictionary={}) -> void:
+	if not _begin_prepare(rows_by_tile):
+		return
+	for key: String in rows_by_tile:
+		var inputs:=_tile_inputs(key,rows_by_tile[key],sample_sections,custom_patch)
+		if inputs.is_empty():
+			continue
+		var faces:=PackedVector3Array()
+		var layouts:Array[Dictionary]=[]
+		for part:Array in inputs:
+			if tick.is_valid():
+				await tick.call()
+			_compile_row(faces,layouts,part)
+		_publish_tile(key,{"faces":faces,"rows":layouts})
+
+
+func prepare_static(rows_by_tile:Dictionary,sample_sections:Callable,custom_patch:Dictionary={},
+		record_bake := false) -> void:
+	if not _begin_prepare(rows_by_tile):
+		return
+	var baked := {} if record_bake else _read_bake()
+	for key: String in rows_by_tile:
+		var inputs:=_tile_inputs(key,rows_by_tile[key],sample_sections,custom_patch)
+		if inputs.is_empty():
+			continue
+		var digest:=_tile_digest(inputs)
+		var cached:Variant=baked.get(key)
+		var payload:Dictionary
+		if _accept_cached(cached,digest):
+			payload=cached[1]
+			baked_tiles+=1
+		else:
+			payload=_compile_tile(inputs)
+			rebuilt_tiles+=1
+		_publish_tile(key,payload)
+		if record_bake:
+			_bake_records[key]=[digest,payload]
+
+
+func bake_bytes() -> PackedByteArray:
+	return var_to_bytes({"schema":BAKE_SCHEMA,"tiles":_bake_records}).compress(FileAccess.COMPRESSION_GZIP)
+
+
+static func _read_bake() -> Dictionary:
+	if not FileAccess.file_exists(BAKE_PATH):
+		return {}
+	var blob:=FileAccess.get_file_as_bytes(BAKE_PATH).decompress_dynamic(MAX_BAKE_BYTES,FileAccess.COMPRESSION_GZIP)
+	if blob.is_empty():
+		return {}
+	var cache:Variant=bytes_to_var(blob)
+	if not cache is Dictionary or cache.get("schema")!=BAKE_SCHEMA or not cache.get("tiles") is Dictionary:
+		return {}
+	return cache.tiles
+
+
+static func _tile_digest(inputs: Array) -> PackedByteArray:
+	var h:=HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	h.update(var_to_bytes(inputs))
+	return h.finish()
+
+
+static func _accept_cached(candidate:Variant,fingerprint:PackedByteArray) -> bool:
+	if not candidate is Array or candidate.size()!=2 or candidate[0]!=fingerprint:
+		return false
+	var content:Variant=candidate[1]
+	if not content is Dictionary or not content.get("faces") is PackedVector3Array or not content.get("rows") is Array:
+		return false
+	if content.faces.size()>MAX_TILE_VERTICES or content.faces.size()%3!=0 or content.rows.size()>300:
+		return false
+	for row:Variant in content.rows:
+		if not row is Dictionary or not row.get("features") is Array or not row.get("meters") is float:
+			return false
+		for fid: Variant in row.features:
+			if not Census.BIKE_FEATURES.has(fid):
+				return false
+	return true
+
+
+func _begin_prepare(rows_by_tile:Dictionary) -> bool:
 	by_tile.clear()
 	count=0
 	covered_m=0.0
 	features.clear()
 	corridors.clear()
-	if rows_by_tile.is_empty() or FileAccess.get_sha256(ROAD_PACK)!=Census.GIS_SHA:
-		return
-	for key: String in rows_by_tile:
-		var input: Array=rows_by_tile[key]
-		var output:=PackedVector3Array()
-		var accepted: Array[Dictionary]=[]
-		for row_index in input.size():
-			var row:Array=input[row_index]
-			if row.size()<10 or absf(float(row[4]))>0.001 or absf(float(row[5]))>0.001 \
-				or float(row[6])<4.17:
-				continue
-			var parts:Array=Census.BIKE_ROWS.get(_key(row),[])
-			if parts.is_empty():
-				continue
-			if tick.is_valid():
-				await tick.call()
-			var cut:Dictionary=custom_patch.get("cuts",{}).get(row_index,{}) if key==str(custom_patch.get("tile_key","")) else {}
-			var sections:Array=sample_sections.call(row,cut)
-			if sections.size()<2:
-				continue
-			var layout:=_plan_row(output,row,sections,parts)
-			if layout.is_empty():
-				continue
-			accepted.append(layout)
-			count+=1
-			covered_m+=float(layout.meters)
-			for fid:int in layout.features:
-				features[fid]=true
-				corridors[Census.BIKE_FEATURES[fid][0]]=true
-		if not output.is_empty():
-			by_tile[key]={"faces":output,"rows":accepted}
+	_bake_records.clear()
+	baked_tiles=0
+	rebuilt_tiles=0
+	return not rows_by_tile.is_empty() and FileAccess.get_sha256(ROAD_PACK)==Census.GIS_SHA
+
+
+static func _tile_inputs(key:String,input:Array,sample_sections:Callable,custom_patch:Dictionary) -> Array:
+	var result:Array=[]
+	var tile_cuts:Dictionary=custom_patch.get("cuts",{}) if key==str(custom_patch.get("tile_key","")) else {}
+	for row_index in input.size():
+		var row:Array=input[row_index]
+		if row.size()<10 or absf(float(row[4]))>0.001 or absf(float(row[5]))>0.001 or float(row[6])<4.17:
+			continue
+		var parts:Array=Census.BIKE_ROWS.get(_key(row),[])
+		if parts.is_empty():
+			continue
+		var sections:Array=sample_sections.call(row,tile_cuts.get(row_index,{}))
+		if sections.size()<2:
+			continue
+		# Only these fields are consumed by paint. Geometry and extent changes
+		# invalidate their own tile; unrelated material parameters do not.
+		var frames:Array=[]
+		for frame:Dictionary in sections:
+			frames.append({"left":frame.left,"right":frame.right,"mid":frame.mid,"width":frame.width,
+				"station":frame.station,"opening_a":frame.opening_a,"opening_b":frame.opening_b})
+		var modes:Array=[]
+		for part:Array in parts:
+			modes.append(Census.BIKE_FEATURES.get(int(part[0]),[]))
+		result.append([row,frames,parts,modes])
+	return result
+
+
+static func _compile_tile(inputs:Array) -> Dictionary:
+	var output:=PackedVector3Array()
+	var accepted: Array[Dictionary]=[]
+	for part:Array in inputs:
+		_compile_row(output,accepted,part)
+	return {"faces":output,"rows":accepted}
+
+
+static func _compile_row(faces:PackedVector3Array,layouts:Array[Dictionary],part:Array) -> void:
+	var layout:=_plan_row(faces,part[0],part[1],part[2])
+	if not layout.is_empty():
+		layouts.append(layout)
+
+
+func _publish_tile(key:String,content:Dictionary) -> void:
+	for layout:Dictionary in content.rows:
+		count+=1
+		covered_m+=float(layout.meters)
+		for fid:int in layout.features:
+			features[fid]=true
+			corridors[Census.BIKE_FEATURES[fid][0]]=true
+	if not content.faces.is_empty():
+		by_tile[key]=content
 
 
 static func _key(row:Array)->String:
