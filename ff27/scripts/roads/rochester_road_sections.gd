@@ -197,6 +197,8 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		if not fork.is_empty():
 			MotorwayFork.section(row,fork,t,station,deck)
 		result.append(station)
+	if pilot.is_empty() and reference.is_empty() and fork.is_empty() and top.ordinary_edge_fit != null:
+		top.ordinary_edge_fit.apply(row, result)
 	return result
 
 ## Measure only the 5.5m crown feather, across reciprocal same-tier

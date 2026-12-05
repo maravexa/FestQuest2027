@@ -11,6 +11,7 @@ const JunctionPatch := preload("res://ff27/scripts/roads/rochester_west_main_jun
 const Horizontal = preload("res://ff27/scripts/roads/road_horizontal_reference.gd")
 const HORIZONTAL_PACK := "res://ff27/data/rochester/rochester-i490-horizontal-pilot.json.gz"
 const Topology := preload("res://ff27/scripts/roads/rochester_road_topology.gd")
+const OrdinaryEdgeFit := preload("res://ff27/scripts/roads/rochester_short_edge_fit.gd")
 const Junctions := preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const PavementEnvelope := preload("res://ff27/scripts/rochester/rochester_pavement_envelope.gd")
@@ -266,6 +267,22 @@ func _compile_network(reference_bicycle:bool,reference_signals:bool,record_bicyc
 	timing.topology_and_stations=float(Time.get_ticks_usec()-t)*0.001
 	var sections := func(row:Array,cut:Dictionary={},shading:bool=true)->Array:
 		return RoadSections.sample(row,topo,cuts,_deck_height,RoadSurfaceKit.row_stations(station_index,row),cut,shading,horizontal_reference.row_spec(row))
+	var fit := OrdinaryEdgeFit.new()
+	var civic_tile := "%d,%d" % [JunctionPatch.TILE.x, JunctionPatch.TILE.y]
+	var civic_rows: Array = roads.get(civic_tile, [])
+	var civic_cuts: Dictionary = west_main_patch.get("cuts", {})
+	var protected: Dictionary = {}
+	for index: int in civic_cuts:
+		if index >= 0 and index < civic_rows.size():
+			protected[JSON.stringify(civic_rows[index].slice(0, 10))] = true
+	var reserved := func(row: Array, tile: String) -> bool:
+		return not MotorwayFork.get_spec(row).is_empty() or not horizontal_reference.row_spec(row).is_empty() \
+			or (tile == civic_tile and protected.has(JSON.stringify(row.slice(0, 10))))
+	if fit.load_bound(roads, sections, reserved):
+		topo.ordinary_edge_fit = fit
+		print("FQ_ORDINARY_EDGE_FIT rows=", fit.count)
+	else:
+		print("FQ_ORDINARY_EDGE_FIT native fallback: ", fit.error)
 	Crossovers.compile(restricted_crossovers,cuts.by_tile,sections)
 	t=Time.get_ticks_usec()
 	var seat:=MotorwayForkSeat.new()

@@ -12,6 +12,8 @@ const MIN_THROUGH_ANGLE_COS := -0.12
 const MITER_LIMIT := 1.48
 
 var _ports: Dictionary = {}
+# Published only after validating the complete native-source fit.
+var ordinary_edge_fit: RefCounted
 
 
 func build(tile_rows: Dictionary) -> void:
