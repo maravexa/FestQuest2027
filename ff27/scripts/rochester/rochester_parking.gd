@@ -6,6 +6,7 @@ const Geometry := preload("res://ff27/scripts/rochester/rochester_parking_geomet
 const Vehicle := preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const Traffic := preload("res://ff27/scripts/rochester/rochester_road_traffic.gd")
 const LIFT := 0.19
+const OCCUPANCY_BYTES := 159 # 159/256 ≈ 62% before site and LOD limits.
 const MAX_NEAR := 12
 const MAX_FAR := 46
 const MAX_CONTACT := 14
@@ -51,8 +52,9 @@ func register_tile(owner:Node3D,data:Array[Dictionary]) -> void:
 		if not old.is_empty() and int(old.owner)==owner_id:
 			continue
 		slot.owner=owner_id
-		slot.paint=_paint(id)
-		slot.spawn=posmod(id.hash(),100)<62
+		var traits:=slot_traits(id)
+		slot.paint=Traffic.PALETTES[traits.y%Traffic.PALETTES.size()]
+		slot.spawn=traits.x<OCCUPANCY_BYTES
 		_slots[id]=slot
 		var p:Vector3=slot.position
 		var cell:=_plant_bucket(Vector2(p.x,p.z))
@@ -344,8 +346,12 @@ func _release_contact(id:String) -> void:
 		_contact_ids[i]=""
 
 
-func _paint(id:String) -> Color:
-	return Traffic.PALETTES[posmod(("colour:"+id).hash(),Traffic.PALETTES.size())]
+## Neighboring bay ordinals share all but one character. An avalanche
+## avoids runs of sequential roll values, while separate bytes give paint
+## and occupancy independent draws from the same stable identity.
+static func slot_traits(id:String) -> Vector2i:
+	var digest:=("parking:v1:"+id).sha256_buffer()
+	return Vector2i(digest[0],digest[1])
 
 
 func snapshot() -> Dictionary:

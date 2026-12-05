@@ -49,6 +49,29 @@ func _exercise() -> void:
 	if coverage.street_occupied==0 or coverage.lot_occupied==0:
 		tree.quit(1)
 		return
+	var both_sides:=true
+	for side:int in [-1,1]:
+		var counts:=Vector2i.ZERO
+		var rolls:Dictionary={}
+		for i in 24:
+			var id:="437632159@-21673,-13791,-18678,-3013/%d/1/7160/%d"%[side,i]
+			var traits:=PackedParking.slot_traits(id)
+			rolls[traits.x]=true
+			if traits.x<PackedParking.OCCUPANCY_BYTES:counts.x+=1
+			else:counts.y+=1
+		print("FQ_PARKING_SEQUENTIAL_ROLLS side=",side," occupied/empty=",counts," distinct=",rolls.size())
+		both_sides=both_sides and counts.x>4 and counts.y>4 and rolls.size()>18
+	_check("stable pseudorandom occupancy decorrelates consecutive IDs and opposite lot sides",both_sides)
+	var real_counts:={"1":Vector2i.ZERO,"-1":Vector2i.ZERO}
+	for id:String in parking._slots:
+		if not id.begins_with("437632159@"):
+			continue
+		var side:=id.get_slice("/",1)
+		if bool(parking._slots[id].spawn):real_counts[side].x+=1
+		else:real_counts[side].y+=1
+	print("FQ_PARKING_DOWNTOWN_MIX ",real_counts)
+	_check("both sides of the actual downtown lot contain occupied and empty stalls",
+		real_counts["1"].x>0 and real_counts["1"].y>0 and real_counts["-1"].x>0 and real_counts["-1"].y>0)
 	var anchor:Array=parking._slots.keys()
 	var collisions:=0
 	var no_missing_paint:=true
@@ -81,6 +104,12 @@ func _exercise() -> void:
 	if _capture_enabled:
 		await _capture_overview(city,parking,p0,&"street")
 		await _capture_overview(city,parking,p0,&"lot")
+		if OS.get_environment("FQ_PARKING_PHOTOS_ONLY")=="1":
+			# Don't shut the rendering server down from frame_post_draw.
+			await tree.process_frame
+			await tree.process_frame
+			tree.quit(0 if _fail==0 else 1)
+			return
 	var street:=await _enter_and_drive(city,parking,player,p0,&"street")
 	if not street.is_empty():
 		await _revisit(city,parking,player,street)
