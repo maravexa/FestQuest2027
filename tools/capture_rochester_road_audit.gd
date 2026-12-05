@@ -256,6 +256,14 @@ func _run() -> void:
 			["exit18-monroe-wall-aerial",Vector2(2188,1253),Vector2(2188,1253),"",-1.,255.,-255.,"noon",325.0],
 			["exit19-culver-aerial",Vector2(3394,1138),Vector2(3394,1138),"",-1.,245.,-245.,"noon",280.0],
 		]
+	if OS.get_environment("FQ_ROAD_AUDIT_SOUTH_REFERENCE")=="1":
+		aerial=true
+		var inspection_clouds:=tree.current_scene.get_node_or_null("Environment/SkyClouds") as Node3D
+		if inspection_clouds:
+			inspection_clouds.hide()
+		shots=[
+			["south-avenue-curved-connector-north-up",Vector2(645,295),Vector2(645,295),"",-1.,380.,-380.,"noon",570.],
+		]
 	if OS.get_environment("FQ_ROAD_AUDIT_EXIT21")=="1":
 		aerial=true
 		var inspection_clouds:=tree.current_scene.get_node_or_null("Environment/SkyClouds") as Node3D

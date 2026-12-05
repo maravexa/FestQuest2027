@@ -62,6 +62,13 @@ func _exercise() -> void:
 	var player: CharacterBody3D = MapContext.instance.player
 	var sedan := map.get_node("Sedan") as CharacterBody3D
 	var bike := map.get_node("Motorcycle") as CharacterBody3D
+	if OS.get_environment("FQ_SOUTH_REFERENCE_ONLY") == "1":
+		# The reference checks relocate the QA observer ahead of the streamer.
+		# Freeze just its walking/falling simulation before the first jump.
+		player.set_physics_process(false)
+		await _verify_south_reference(map,player,sedan,bike)
+		tree.quit(0 if _fail==0 else 1)
+		return
 	_check("Rochester and both vehicles load from the ordinary menu",map.is_content_ready() and player != null and sedan != null and bike != null)
 	_verify_full_span_grades(map)
 	var broad_grade := _profile(map,"S-31",BROAD,[0.0,1.0,1.0,1.0,1.0,0.48,0.0])
@@ -310,3 +317,89 @@ func _drive(map:Node3D,player:CharacterBody3D,car:CharacterBody3D,points:Array,l
 	_check("%s on %s (%s): %d/%d stations, %d/%d grounded, %d absent tiles, %.2fm maximum deviation"%
 		[car.name,label,"reverse" if reverse else "forward",station,path.size(),grounded,ticks,unready,lane_error],
 		ticks>0 and station==path.size() and grounded>=ticks*0.96 and unready==0 and lane_error<3.0)
+
+
+func _verify_south_reference(map:Node3D,player:CharacterBody3D,
+		sedan:CharacterBody3D,bike:CharacterBody3D)->void:
+	const REF=preload("res://ff27/scripts/roads/road_horizontal_reference.gd")
+	const ROUTE_LABEL="South Avenue to Interstate 490 Eastbound"
+	const DriveProbe=preload("res://tools/rochester_curve_drive_probe.gd")
+	var selected:Array[Dictionary]=[]
+	var reference:RefCounted=map._boot_data.horizontal_reference
+	var baseline_pack:=OS.get_environment("FQ_SOUTH_BASELINE_ROUTE")
+	var expected:=21 if baseline_pack.is_empty() else 27
+	var course:="south-avenue-eb-reviewed" if baseline_pack.is_empty() else "south-avenue-eb-prefix"
+	if not baseline_pack.is_empty():
+		# A/B only: provide identical steering points while the live renderer,
+		# physics and routing retain the released 18-span reference pack.
+		_check("the live map is the released pre-South Avenue baseline",reference.count==18)
+		reference=REF.new()
+		var bytes:=FileAccess.get_file_as_bytes(baseline_pack).decompress_dynamic(24*1024*1024,FileAccess.COMPRESSION_GZIP)
+		var doc:Variant=JSON.parse_string(bytes.get_string_from_utf8())
+		if not doc is Dictionary or not reference.replace(doc,map._roads):
+			_check("the privately reviewed centreline can guide the baseline A/B",false)
+			return
+	for key:Variant in map._roads:
+		for row:Array in map._roads[key]:
+			var spec:Dictionary=reference.row_spec(row)
+			if spec.get("id")==course:
+				selected.append({"row":row,"ref":spec})
+	selected.sort_custom(func(a:Dictionary,b:Dictionary):return a.ref.lo<b.ref.lo)
+	_check("the South Avenue connector binds its exact reviewed spans and not the protected taper",
+		selected.size()==expected and selected.all(func(x:Dictionary):return str(x.row[9]) not in ["441656500","441656497"]))
+	if selected.size()!=expected:
+		return
+	var points:Array=[]
+	var joint_gap:=0.0
+	for item:Dictionary in selected:
+		var spec:Dictionary=item.ref
+		var knots:=REF.native_stations(spec,0.,1.)
+		knots.insert(0,0.0)
+		knots.append(1.0)
+		if spec.reverse: knots.reverse()
+		var p0:Vector2=REF.at_native(spec,knots[0]).position
+		if not points.is_empty(): joint_gap=maxf(joint_gap,points[-1].distance_to(p0))
+		for i:int in range(1 if not points.is_empty() else 0,knots.size()):
+			points.append(REF.at_native(spec,knots[i]).position)
+	_check("South Avenue fitted pavement stays continuous across source tile and row ports",points.size()>=(190 if baseline_pack.is_empty() else 253) and joint_gap<.01)
+	# This existing full-title fixture already measures the grade-separated
+	# crossing and traverses the same road with both stock game vehicles.
+	await _piece_crosssection(map,player,Vector2(515.18,397.19),[["South Avenue",1.0],[ROUTE_LABEL,0.0]],false)
+	if baseline_pack.is_empty():
+		# Traversal begins before the guarded six rows. This catches the
+		# motorcycle regression at the old approach, and tests the seam
+		# between the retained surface and the newly fitted 423 m.
+		var approach_rows:Array=[]
+		for rows:Array in map._roads.values():
+			for row:Array in rows:
+				if row[7]==ROUTE_LABEL and str(row[9]) in ["438237699","437632677"] and row[8]=="FT":
+					approach_rows.append(row)
+		approach_rows.sort_custom(func(a:Array,b:Array)->bool:return float(a[1])<float(b[1]))
+		_check("the six guarded upstream rows retain their original physical frames",approach_rows.size()==6
+			and approach_rows.all(func(row:Array):return reference.row_spec(row).is_empty()))
+		var lead:Array=[]
+		for row:Array in approach_rows:
+			for f:Dictionary in map._sample_production_sections(row):
+				var p:=Vector2(f.mid.x,f.mid.z)
+				if lead.is_empty() or Vector2(lead[-1]).distance_to(p)>0.12:
+					lead.append(p)
+		var join_gap:=Vector2(lead[-1]).distance_to(points[0]) if not lead.is_empty() else INF
+		_check("the retained approach and new radius share the same source join",join_gap<.035)
+		if join_gap<.035:
+			lead.pop_back()
+			lead.append_array(points)
+			points=lead
+	var sampled:Array=[]
+	for v:Vector2 in points:
+		if sampled.is_empty() or Vector2(sampled[-1]).distance_to(v)>=1.1:
+			sampled.append(v)
+	if Vector2(sampled[-1]).distance_to(points[-1])>.2:
+		sampled.append(points[-1])
+	# Isolate the automatic test placements from each other, not from roads.
+	bike.global_position=Vector3(750.,182.,520.)
+	if baseline_pack.is_empty():
+		var driven:=await DriveProbe.run(get_tree(),map,player,sedan,sampled,ROUTE_LABEL)
+		_check("a real sedan drives the entire reviewed South Avenue curve",driven.passed)
+	sedan.global_position=Vector3(750.,182.,520.)
+	var ride:=await DriveProbe.run(get_tree(),map,player,bike,sampled,ROUTE_LABEL)
+	_check("a real motorcycle drives the entire reviewed South Avenue curve",ride.passed)

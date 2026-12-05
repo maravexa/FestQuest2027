@@ -157,3 +157,29 @@ Add `-- --drive` for a real sedan run. High visual capture:
 `FQ_ROAD_AUDIT_EXIT21=1 tools/capture_rochester_road_audit.sh --corridor`.
 The Dev Playtest menu has a pin midway onto the connector, away from the
 branch mouth. Gates is a separate service-crossover repair.
+
+### South Avenue entrance
+
+The admitted fit begins at (435.03, 192.48), runs 423.31 m across 21
+source spans, and ends at the existing eastbound merge recipe. Grade
+tiers, native endpoints, and the protected taper stay unchanged. The
+directional lower ramp remains separate from the upper South Avenue
+deck, including at (515.18, 397.19).
+
+The [registered NYS 2023 aerial](https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer/export?bbox=287910%2C4780520%2C288480%2C4781090&bboxSR=26918&imageSR=26918&size=1710%2C1710&format=png32&f=image)
+verified the road course. The first full-fit experiment covered 569 m
+and passed in a sedan, but the motorcycle stalled near the narrow
+parallel approach; it drove that same course against the pre-change
+surface. The final fit therefore excludes the six upstream rows
+(about 145 m). Do not re-enable them without diagnosing the physical
+overlap and checking both vehicles again.
+
+Build the two exact-port alignment assets with
+`python3 tools/bake_rochester_i490_live_curves.py --output /fresh/path.json.gz`.
+The Exit 21 chain is unchanged. The optional
+`FQ_SOUTH_REFERENCE_ONLY=1` fixture in
+`tools/verify_rochester_broad_south.tscn` verifies the protected pieces
+and both real vehicles along the connected entrance. The released
+alignment passed the approximately 569 m end-to-end run in both the
+sedan and motorcycle, starting on the unchanged approach and crossing
+the new seam; neither drive encountered an unloaded collision tile.
