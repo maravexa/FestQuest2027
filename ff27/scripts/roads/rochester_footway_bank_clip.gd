@@ -14,6 +14,79 @@ static func mask(ring: PackedVector2Array) -> Dictionary:
 	return {"bounds":_bounds(ring),"pieces":pieces}
 
 
+## A rendered, collidable road strip is a keepout just like a recovered
+## footway corner. Use its exact triangles, not a wider GIS line buffer.
+static func pavement_strip(a:Dictionary,b:Dictionary)->Dictionary:
+	var world:Array[Vector3]=[a.left,a.mid,a.right,b.left,b.mid,b.right]
+	var xz:=PackedVector2Array()
+	var bottom:=INF
+	var top:=-INF
+	for p:Vector3 in world:
+		xz.append(_xz(p))
+		bottom=minf(bottom,p.y)
+		top=maxf(top,p.y)
+	var parts:Array[PackedVector2Array]=[
+		PackedVector2Array([xz[0],xz[1],xz[3]]),PackedVector2Array([xz[1],xz[4],xz[3]]),
+		PackedVector2Array([xz[1],xz[2],xz[4]]),PackedVector2Array([xz[2],xz[5],xz[4]])]
+	return {"bounds":_bounds(xz),"pieces":parts,"floor":bottom,"ceiling":top}
+
+
+## Clip the finished union of road shoulders and network-walk banks. They
+## currently share a single mesh/body; perform this before either is mounted.
+static func clear_compiled_pavement(mesh:ArrayMesh,shift:Vector3,keepouts:Array[Dictionary])->ArrayMesh:
+	if keepouts.is_empty() or mesh==null or mesh.get_surface_count()==0:
+		return mesh
+	var raw:Array=mesh.surface_get_arrays(0)
+	var verts:PackedVector3Array=raw[Mesh.ARRAY_VERTEX]
+	var colors:PackedColorArray=raw[Mesh.ARRAY_COLOR]
+	var normals:PackedVector3Array=raw[Mesh.ARRAY_NORMAL]
+	var index:PackedInt32Array=raw[Mesh.ARRAY_INDEX]
+	var out:=SurfaceTool.new()
+	out.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edited:=0
+	for i:int in range(0,index.size(),3):
+		var ids:Array[int]=[index[i],index[i+1],index[i+2]]
+		var face:=PackedVector3Array([verts[ids[0]]+shift,verts[ids[1]]+shift,verts[ids[2]]+shift])
+		var bounds:=_bounds(PackedVector2Array([_xz(face[0]),_xz(face[1]),_xz(face[2])]))
+		var low:=minf(face[0].y,minf(face[1].y,face[2].y))
+		var high:=maxf(face[0].y,maxf(face[1].y,face[2].y))
+		var active:Array[PackedVector2Array]=[]
+		for keeper:Dictionary in keepouts:
+			if not bounds.intersects(keeper.bounds) or high<float(keeper.floor)-.015 or low>float(keeper.ceiling)+2.5:
+				continue
+			for poly:PackedVector2Array in keeper.pieces:
+				if bounds.intersects(_bounds(poly)):
+					active.append(poly)
+		if active.is_empty():
+			for v:int in ids:
+				out.set_normal(normals[v])
+				out.set_color(colors[v])
+				out.add_vertex(verts[v])
+			continue
+		edited+=1
+		var fragments:Array[PackedVector3Array]=[face]
+		for cut:PackedVector2Array in active:
+			var remain:Array[PackedVector3Array]=[]
+			for polygon:PackedVector3Array in fragments:
+				remain.append_array(_subtract(polygon,cut))
+			fragments=remain
+			if fragments.is_empty():
+				break
+		for poly:PackedVector3Array in fragments:
+			for j:int in range(1,poly.size()-1):
+				var n:Vector3=(poly[j]-poly[0]).cross(poly[j+1]-poly[0])
+				if absf(n.y)<.0000001:
+					continue
+				for v:Vector3 in [poly[0],poly[j],poly[j+1]]:
+					out.set_normal(normals[ids[0]])
+					out.set_color(Banks.ground_tint(v.y,_xz(v)))
+					out.add_vertex(v-shift)
+	if edited==0:
+		return mesh
+	out.index()
+	return out.commit()
+
+
 static func emit(tool: SurfaceTool, sampler: RefCounted, a: PackedVector3Array,
 		b: PackedVector3Array, shift: Vector3, keepouts: Array[Dictionary]) -> void:
 	if keepouts.is_empty():
