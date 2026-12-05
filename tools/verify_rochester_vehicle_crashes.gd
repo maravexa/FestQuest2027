@@ -42,6 +42,9 @@ func _run() -> void:
 	await get_tree().physics_frame
 	await _pedestrian_probe(car)
 	await _two_vehicle_probe(car,bike)
+	await _hard_landing_probe(car,7.0,false)
+	await _hard_landing_probe(bike,3.5,false)
+	await _hard_landing_probe(bike,8.0,true)
 	for ride: CharacterBody3D in [car,bike]:
 		_check("%s suspension bounds remain small after its collisions" % ride.name,ride.floor_snap_length<=0.15)
 	var crest := _make_crest()
@@ -120,6 +123,31 @@ func _two_vehicle_probe(car: CharacterBody3D,bike: CharacterBody3D) -> void:
 	bike.reset_developer_motion()
 	bike.global_position = Vector3(51.0,0.19,10.0)
 	_retire_driver(car,actor)
+	await _hold(2)
+
+
+func _hard_landing_probe(ride: CharacterBody3D, height: float, should_eject: bool) -> void:
+	var actor := _seat(ride,Vector3(-38.0,height,23.0))
+	var falling := false
+	var floor_hit := false
+	var rise := 0.0
+	var ejected := false
+	var impact_y := 0.0
+	for i in 155:
+		await get_tree().physics_frame
+		falling = falling or ride.velocity.y < -7.0
+		if falling and ride.is_on_floor() and not floor_hit:
+			floor_hit = true
+			impact_y = ride.global_position.y
+		if floor_hit:
+			rise = maxf(rise,ride.global_position.y-impact_y)
+		ejected = ejected or ride.driver==null
+		if rise>=0.16 and (not should_eject or ejected):
+			break
+	_check("%s hard landing rebounds %.2fm and %s rider" %
+		[ride.name,rise,"ejects" if should_eject else "keeps"],
+		floor_hit and rise>=0.16 and ejected==should_eject)
+	_retire_driver(ride,actor)
 	await _hold(2)
 
 

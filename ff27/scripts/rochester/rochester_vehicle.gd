@@ -7,6 +7,7 @@ signal driver_ejected(rider: CharacterBody3D, impulse_velocity: Vector3)
 const Access = preload("res://ff27/scripts/rochester/rochester_vehicle_access.gd")
 const BikeRider = preload("res://ff27/scripts/rochester/rochester_bike_rider.gd")
 const RideSurface = preload("res://ff27/scripts/rochester/rochester_ride_surface.gd")
+const HumanoidRagdoll = preload("res://ff27/scripts/rochester/rochester_humanoid_ragdoll.gd")
 
 var world_map: Node3D
 var motorcycle: bool = false
@@ -91,6 +92,8 @@ const PEDESTRIAN_CONTACT_LAYER := 1 << 10
 const VEHICLE_CONTACT_LAYER := 1 << 11
 const BOUNCE_MIN_CLOSING_SPEED := 1.35
 const RIDER_EJECT_CLOSING_SPEED := 11.0
+const HARD_LANDING_MIN_SPEED := 7.6
+const BIKE_HARD_LANDING_EJECT_SPEED := 13.5
 const IMPACT_CONTROL_RECOVERY := 0.26
 # Height above tire contact at which water covers each archetype's intake.
 # Hysteresis avoids restarting power on every ripple. Not real vehicle specs.
@@ -882,16 +885,22 @@ func _settle_without_driver(dt:float)->void:
 	velocity.x=_motion.x
 	velocity.z=_motion.z
 	velocity.y=move_toward(velocity.y,-lerpf(30.0,2.8,d),_air_gravity()*dt*(1.0-0.68*d))
+	var had_floor := is_on_floor()
 	var incoming := velocity
 	move_and_slide()
 	_resolve_crash_contacts(incoming)
+	var rebound := _resolve_landing_rebound(incoming,had_floor)
+	if is_on_floor() and not rebound:
+		floor_snap_length = ROAD_SNAP_LENGTH
 	if motorcycle:
 		_align_bike_visual(dt,is_on_floor())
-	if is_on_floor() and _motion.length_squared()<0.01:
+	if is_on_floor() and not rebound and velocity.y<=0.10 and _motion.length_squared()<0.01:
 		_motion=Vector3.ZERO
 		_forward_speed=0.0
 		velocity=Vector3.ZERO
 		_settling_unoccupied=false
+		_crest_airborne=false
+		_crest_release_remaining=0.0
 		set_physics_process(false)
 
 
@@ -1052,6 +1061,7 @@ func _physics_process(dt: float) -> void:
 			velocity.y=(normal_vertical-sink_accel*dt)/(1.0+dt*wet*absf(normal_vertical)*0.48)
 		else:
 			velocity.y = maxf(-descent_cap,normal_vertical-gravity*dt)
+	var had_floor := is_on_floor()
 	var incoming := velocity
 	move_and_slide()
 	var traversed_join := is_on_wall() and not _dev_flying and _cross_road_join(dt)
@@ -1078,6 +1088,8 @@ func _physics_process(dt: float) -> void:
 			# No steering or traction reapply a cancelled wall-normal impulse.
 			_motion = Vector3(velocity.x,0.0,velocity.z)
 			_forward_speed = _motion.dot(-global_basis.z)
+	if not _dev_flying and not _dev_landing:
+		_resolve_landing_rebound(incoming,had_floor)
 	if _dev_landing and is_on_floor():
 		_dev_landing = false
 	driver.global_position = global_position + Vector3.UP * 1.65
@@ -1119,6 +1131,8 @@ func _physics_process(dt: float) -> void:
 ## never produce crash events. Leave tangential motion in a scrape and reflect
 ## only the measured normal component; there is no added propulsive kick.
 func _resolve_crash_contacts(incoming: Vector3) -> void:
+	if not is_on_wall():
+		return
 	var hits := {}
 	var strongest := 0.0
 	var bounce := Vector3.ZERO
@@ -1166,9 +1180,8 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 			pending_ejection = (relative*0.36+normal*transferred*0.67).limit_length(10.0)
 			pending_ejection.y = clampf(transferred*0.12,0.8,2.0)
 	if strongest <= 0.0:
-		if is_on_wall():
-			_motion = Vector3(velocity.x,0.0,velocity.z)
-			_forward_speed = _motion.dot(-global_basis.z)
+		_motion = Vector3(velocity.x,0.0,velocity.z)
+		_forward_speed = _motion.dot(-global_basis.z)
 		return
 	_motion = bounce
 	_forward_speed = clampf(_motion.dot(-global_basis.z),-top_speed,top_speed)
@@ -1197,6 +1210,25 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 		_impact_dispatch_cooldowns[id]=now+350
 	if motorcycle and is_instance_valid(driver) and strongest_rider_impulse>=RIDER_EJECT_CLOSING_SPEED:
 		_pending_rider_ejection = pending_ejection
+
+
+## Physical short hop on a hard falling contact; ordinary suspension movement
+## and intentional Dev landing don't trigger an impact. Use incoming vertical
+## speed, never altitude or a guessed DEM height.
+func _resolve_landing_rebound(incoming: Vector3, had_floor: bool) -> bool:
+	var downward := -incoming.y
+	if had_floor or not is_on_floor() or downward < HARD_LANDING_MIN_SPEED:
+		return false
+	if get_floor_normal().y<0.75 or _wheel_immersion(global_position)>0.25:
+		return false
+	velocity.y = minf(4.4,downward*0.24)
+	floor_snap_length = 0.0
+	if is_instance_valid(driver):
+		_crest_release_remaining = CREST_CONTACT_WINDOW_S
+		_impact_recovery = IMPACT_CONTROL_RECOVERY
+		if motorcycle and downward>=BIKE_HARD_LANDING_EJECT_SPEED and _pending_rider_ejection.is_zero_approx():
+			_pending_rider_ejection = Vector3(incoming.x*0.24,velocity.y,incoming.z*0.24).limit_length(9.0)
+	return true
 
 
 func rochester_chassis_velocity() -> Vector3:
@@ -1240,19 +1272,24 @@ func _eject_rider(impulse_velocity: Vector3) -> void:
 	if impulse_velocity.dot(side)<0.0:
 		side = -side
 	for axis: Vector3 in [side,-side,Vector3.UP]:
-		var candidate := best + axis*0.62
+		var candidate := best + axis*0.88
 		if _access_path_clear(passenger,candidate,candidate,_player_mask):
 			best = candidate
 			break
+	# The released capsule was carried with the bike this tick. Suppress
+	# recontact with this one body until PhysicsServer has published the
+	# side separation, without disabling collisions with terrain or others.
+	add_collision_exception_with(passenger)
+	get_tree().create_timer(0.55,false,true).timeout.connect(_clear_rider_clearance.bind(passenger),CONNECT_ONE_SHOT)
 	if not _release_driver_at(true,best,true):
 		return
 	driver_ejected.emit(passenger,impulse_velocity)
-	# Keep the game-vehicle controller usable in its lightweight physics test
-	# scene before the optional shared humanoid presentation is loaded.
-	const CRASH_RIG := "res://ff27/scripts/rochester/rochester_humanoid_ragdoll.gd"
-	if ResourceLoader.exists(CRASH_RIG):
-		var ragdoll: Script = load(CRASH_RIG)
-		ragdoll.start_rider(passenger,impulse_velocity)
+	HumanoidRagdoll.start_rider(passenger,impulse_velocity)
+
+
+func _clear_rider_clearance(passenger: CharacterBody3D) -> void:
+	if is_instance_valid(passenger):
+		remove_collision_exception_with(passenger)
 
 
 func _mount_visible_rider(player: CharacterBody3D) -> void:
