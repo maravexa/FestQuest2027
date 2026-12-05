@@ -28,3 +28,29 @@ godot --headless --path . res://tools/audit_rochester_i490_lane_truth.tscn -- /t
 ```
 
 Omit `--require-clear` for a read-only census without failing on known findings. Strict mode must return nonzero until each flagged length has evidence or a separately validated exception. Never loosen the tolerances to certify the current result. Distances are binned by the actual emitted strip midpoint rather than rounding up entire official inventory records.
+
+## Directional corridor review ledger (not runtime authority)
+
+Compile one ledger over the entire local I-490 network before changing the generator. It starts with **all 1,330 mainline source fragments (52.873 directional km)**, traverses actual same-grade portals including unnamed legs, and follows ramp-class continuations to their receiving roads. The 2,085 candidate branch fragments (54.785 directional km) are an **inclusive review set**, not an assertion that all of them belong exclusively to this interstate. For example a neighboring interchange may share the ramp graph. No city geometry, runtime streaming or gameplay routing reads this review ledger.
+
+Original stable source ID + physical endpoints + travel direction identifies a directed arc; display names do not. For each of eight uninterrupted mainline chains (four per direction), stations run across GIS row and tile boundaries rather than resetting every fragment. The file exposes all 16 chain ends and 306 receiving-road contacts; there is **not** yet a joined corridor reference across neighboring chain ends. For all 3,421 directed arcs it records native painted lane count and implied width intervals, source-bound inventory intervals, both pavement widths, lateral paint offset, compiled centers and existing graph successors. Native and inventory intervals use the inner paint line as their reference. They do not establish where that line actually lies in the imagery. A proposed through-lane continuation by ordinal is labeled explicitly and only made at a one-to-one, evidence-matching continuation. Never interpret a valid graph path as permission for a specific lane movement.
+
+The [checked baseline](rochester-i490-review-baseline.json) retains source hashes and the canonical ledger hash. It reports 11,964 native branch strips, 207 unresolved branch-lane decisions and 2,218 continuations that need independent lane evidence. Of the reviewed directed arcs, 68 have no sampled ribbon; 143 have some unassigned station coverage (includes those 68). Some belong to junction aprons; a missing row ribbon does **not** by itself prove an actual hole. Resolve from native asphalt, paint, collision and aerial evidence, not inferred inventory widths. These counts are diagnostics, not a percent complete.
+
+**Independent evidence and negative controls.** The [April 2025 City project presentation, existing ramp map p.42](https://monroepes.org/wp-content/uploads/2025/04/NY3537-Riley-Presentation.pdf#page=42) distinguishes separate westbound and eastbound entrances in the South/Clinton/Howell area. Its mapping to three stable input approaches, including the separate Byron feeder present in NYS Streets, is pinned in the [connector checks](rochester-i490-connector-witnesses.json). These first two directed fragments per approach prove identity only, not through-lane paint, continuity or turn authorization. BINs 1050122 and 105012B in the [NYSDOT bridge inventory, p.24](https://www.dot.ny.gov/main/bridgedata/repository/MonroeBridgeData.pdf#page=24) independently identify over-Ramp-Z crossings; georeference the decks and test order in 3D before accepting the overlap. The compiler's connector tests catch removal even when a parallel route survives; a display-name change does not invalidate surviving geometry. A separate Godot fixture puts a divider **1.25 m** off the expected location without altering any deck vertices and checks the physically emitted paint UVs rather than counting valid asphalt triangles. This controlled test is not itself a screenshot or proof of real-world stripe positions.
+
+Rebuild the review artifact into a disk-backed scratch folder with the source checkout, a pinned native Godot and isolated user/config/data directories:
+
+```bash
+scene=res://tools/audit_rochester_i490_lane_truth.tscn
+compile=tools/compile_rochester_i490_ledger.py
+witness=docs/games/festquest-overworld/rochester-i490-connector-witnesses.json
+"$GODOT" --headless --path . "$scene" -- "$OUT/main.json" --network "$OUT/graph.jsonl"
+python3 "$compile" "$OUT/graph.jsonl" "$OUT/main.json" "$OUT/provisional.json.gz" --branch-ids "$OUT/ids.json"
+"$GODOT" --headless --path . "$scene" -- "$OUT/branches.json" --branch-ids "$OUT/ids.json"
+python3 "$compile" "$OUT/graph.jsonl" "$OUT/main.json" "$OUT/ledger.json.gz" --branches "$OUT/branches.json" --connector-witnesses "$witness" --summary "$OUT/summary.json"
+python3 -m unittest discover -s tools -p test_compile_rochester_i490_ledger.py
+"$GODOT" --headless --path . res://tools/verify_rochester_emitted_stripe.tscn
+```
+
+The source hash set covers the effective endpoint graph, every native observation and selected direct provenance files; it is a diagnostic fingerprint, not the runtime pack signature. The branch search can under-include missing/unlabeled non-ramp components that do not join an existing port; independently index interchanges, bridges and entrances. Next: verify independent centerlines/stripe endpoints/usable lane envelopes, tie unresolved station intervals to actual apron geometry and validate lane/AI/GPS movement continuity before any replacement generator is accepted.

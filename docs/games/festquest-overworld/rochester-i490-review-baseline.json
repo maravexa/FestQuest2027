@@ -1,0 +1,49 @@
+{
+  "ledger_sha256": "49f2baa87a2a9f7060cfc5387c60bf99780de72efcde6397b3d92ba61e558472",
+  "schema": "fq-i490-review-1",
+  "sources": {
+    "effective_network_sha256": "f09afff4ce4819896f33fe94cb2a8cd49df7793883627690cac0ef2dea9fdf3d",
+    "ff27/data/rochester/rochester-i490-horizontal-pilot.json.gz": "94e6fcaee94717d940437fa241c22103d35af86e8b9113b53dac94900d7a49fd",
+    "ff27/data/rochester/rochester-municipal-roads.json.gz": "2c58e88b355e20cbdead45545165f31af5adcf73850ff3cc662edd1fe6bb5da1",
+    "ff27/data/rochester/rochester-regional-public-roads.json.gz": "d8134d83c987de3493a36b30fcc9ea79dcb6475a2abf273a3f54f098e7ead30c",
+    "ff27/data/rochester/rochester-waterfront.gis.gz": "90a4055b3514e6a0ef601cf150170df43208703317c541454b00dc49bb7cb534",
+    "ff27/data/rochester/rochester.gis.gz": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa",
+    "ff27/data/rochester/rochester_highway_lane_records.gd": "807b980c771d9dd043007a89b866afc249348e497e34e494062d8cda6603bc6c",
+    "ff27/data/rochester/rochester_i490_clinton_fork.gd": "1ffc054f9ff06c84d6ed388fa9dbcd5b0952393edbf9a8db8b07ac754c532ac8",
+    "ff27/data/rochester/rochester_i490_corridor_forks.gd": "158c6b2c166daffa01ff0c1afc2b70ab4405d3bbab3efe2f909e329c3cdaa096",
+    "ff27/scripts/roads/rochester_highway_lanes.gd": "a202e6e12a7869e7f20ebb5a32833d81263993a2d81a4900c45fdacb24aea887",
+    "ff27/scripts/roads/rochester_motorway_fork.gd": "c3c9efc99720813ea9b85a46da333700ac5437827d1e7f751dde4f44967c0b4b",
+    "ff27/scripts/roads/rochester_motorway_fork_corridor.gd": "97136b22fd47831f637aca81bed68ef26780709703b2014900984eb16159dbff",
+    "ff27/scripts/roads/rochester_road_sections.gd": "570fcc727d61c070881e4d38d017a836d6ee64b789d6632565abe4daec3f09b6",
+    "ff27/scripts/roads/rochester_road_surface.gdshader": "6bc169e584377afc5691edba88cfe02fd55916056e7b99bd40c472845e847871",
+    "independent_connector_witness_sha256": "040810434ed218c8f6d8a124bddd99c2120a6e1430a75fe2ab86c424c6a73bd9",
+    "native_branch_sha256": "836bdd790f0e8120968715cc463b93b36c2361831547063739b6bba2819b7fae",
+    "native_main_sha256": "e688db6c33f02d635e1c48d3c6cff3de9a64f8d19af5fd296971bdb08b355008",
+    "tools/audit_rochester_i490_lane_truth.gd": "32808bd68b33cfa2bc6bd4fc7772827fbd2c4e5dd6654d0fb86be73151676835",
+    "tools/compile_rochester_i490_ledger.py": "3e2a2eb1baaed4b41e836037e8b7a45ca1ab3335a4bc4cef710506abf6cc7fe1"
+  },
+  "summary": {
+    "branch_directional_m": 54784.778,
+    "branch_rows": 2085,
+    "chains": 173,
+    "coverage_by_discovery": {
+      "connected_ramp_class": 1849,
+      "grade_verified_mainline_port": 96,
+      "registered_fork": 65,
+      "same_trace_continuation": 75
+    },
+    "directed_arcs": 3421,
+    "mainline_boundary_ports": 16,
+    "mainline_chains": 8,
+    "mainline_directional_m": 52873.1,
+    "mainline_rows": 1330,
+    "native_branch_strips": 11964,
+    "open_decisions": {
+      "branch_lane_mapping_unproven": 207,
+      "needs_lane_evidence": 2218,
+      "no_native_ribbon": 68,
+      "rows_with_apron_or_unverified_strip_coverage": 143
+    },
+    "receiving_road_contacts": 306
+  }
+}

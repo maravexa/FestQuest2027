@@ -1,0 +1,47 @@
+[
+  {
+    "id": "howell-westbound",
+    "scope": "first two directed approach arcs only, not a lane-connectivity acceptance",
+    "basis": "City project presentation, existing ramps illustration; transfer to named NYS Streets grade and direction, not an as-built survey",
+    "ordered_arcs": [
+      {
+        "arc": "437632729:88418,19904,0>86068,20459,0/+1",
+        "name": "Monroe Avenue to Interstate 490 Westbound"
+      },
+      {
+        "arc": "437632729:86068,20459,0>84310,20732,0/+1",
+        "name": "Monroe Avenue to Interstate 490 Westbound"
+      }
+    ]
+  },
+  {
+    "id": "south-eastbound",
+    "scope": "first two directed approach arcs only, not a lane-connectivity acceptance",
+    "basis": "City project presentation, existing ramps illustration; transfer to named NYS Streets grade and direction, not an as-built survey",
+    "ordered_arcs": [
+      {
+        "arc": "438237699:43770,4916,0>43366,5882,0/+1",
+        "name": "South Avenue to Interstate 490 Eastbound"
+      },
+      {
+        "arc": "438237699:43366,5882,0>42882,7823,0/+1",
+        "name": "South Avenue to Interstate 490 Eastbound"
+      }
+    ]
+  },
+  {
+    "id": "byron-eastbound",
+    "scope": "first two directed approach arcs only, not a lane-connectivity acceptance",
+    "basis": "City project presentation, existing ramps illustration; transfer to named NYS Streets grade and direction, not an as-built survey",
+    "ordered_arcs": [
+      {
+        "arc": "448371083:60034,49833,0>60689,47631,0/+1",
+        "name": "Byron Street to Interstate 490 Eastbound"
+      },
+      {
+        "arc": "448371083:60689,47631,0>60845,46813,0/+1",
+        "name": "Byron Street to Interstate 490 Eastbound"
+      }
+    ]
+  }
+]
