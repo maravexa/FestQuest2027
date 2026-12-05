@@ -5,6 +5,10 @@ extends RefCounted
 const Ephemeris := preload("res://ff27/scripts/rochester/rochester_ephemeris.gd")
 const SKY_SHADER := preload("res://ff27/shaders/rochester_celestial_sky.gdshader")
 const MOON_DISK := preload("res://ff27/assets/rochester_celestials/moon_full_nasa_svs_5415.webp")
+const STARS_LITE := "res://ff27/assets/rochester_celestials/deep_stars_svs4851_2k.jpg"
+const STARS_HIGH := "res://ff27/assets/rochester_celestials/deep_stars_svs4851_8k.jpg"
+const LATITUDE := 43.1566
+const LONGITUDE := -77.6088
 const FULL_DIRECT_Y := 0.052335956 # sin(3°)
 const FULL_MOON_RENDER_ENERGY := 0.095 # display contrast budget, not calibrated physical lux
 const NOMINAL_FULL_MAG := -12.74
@@ -22,6 +26,10 @@ var _sky_material: ShaderMaterial
 var _sun: DirectionalLight3D
 var _original_sun_basis := Basis.IDENTITY
 var _moon: DirectionalLight3D
+var _star_tier := -1
+var _high_pending := false
+var _want_high := false
+var _basis_tick := -1
 var _range_warned := false
 
 
@@ -51,7 +59,8 @@ func bind(enabled: bool, sun: DirectionalLight3D, world_env: WorldEnvironment) -
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = SKY_SHADER
 	_sky_material.set_shader_parameter(&"lunar_disk", MOON_DISK)
-	_sky_material.set_shader_parameter(&"sun_size", deg_to_rad(0.267))
+	_star_tier = -1
+	_basis_tick = -1
 	local_sky.sky_material = _sky_material
 	_env.sky = local_sky
 
@@ -67,6 +76,7 @@ func _restore() -> void:
 		_moon.queue_free()
 	_env = null
 	_original_sky = null
+	_want_high = false
 	_sky_material = null
 	_sun = null
 	_moon = null
@@ -201,12 +211,72 @@ func apply_sun(properties: Dictionary, shadow_quality: int, clouds: bool, haze: 
 	update_shadow_gate(shadow_quality)
 
 
-func apply_sky() -> void:
+## Artist's lunar illusion: angular radius grows toward the skyline. Physical direction,
+## distance, phases and lighting energies deliberately never read this parameter.
+static func disk_scale(altitude_y: float) -> float:
+	return lerpf(2.05, 1.55, smoothstep(0.0, sin(deg_to_rad(22.0)), altitude_y))
+
+
+## Local (east, up, south) to equatorial J2000 (RA=0, RA=6h, north pole).
+## GMST rotates the sky at the Earth's sidereal rate; transpose of the IAU 1976
+## J2000→date precession restores the source atlas epoch. UTC approximates UT1.
+static func local_to_j2000(utc: float) -> Basis:
+	var days := utc / 86400.0 - 10957.5  # Julian date minus 2451545.0
+	var t := days / 36525.0
+	var lst := deg_to_rad(fposmod(280.46061837 + 360.98564736629 * days
+		+ 0.000387933 * t*t - t*t*t / 38710000.0 + LONGITUDE, 360.0))
+	var lat := deg_to_rad(LATITUDE)
+	var east := Vector3(-sin(lst), cos(lst), 0)
+	var up := Vector3(cos(lat)*cos(lst), cos(lat)*sin(lst), sin(lat))
+	var south := Vector3(sin(lat)*cos(lst), sin(lat)*sin(lst), -cos(lat))
+	var zeta := deg_to_rad(t*(2306.2181 + t*(0.30188 + 0.017998*t))/3600.0)
+	var z := deg_to_rad(t*(2306.2181 + t*(1.09468 + 0.018203*t))/3600.0)
+	var theta := deg_to_rad(t*(2004.3109 - t*(0.42665 + 0.041833*t))/3600.0)
+	var precession := Basis(Vector3.BACK,z)*Basis(Vector3.UP,-theta)*Basis(Vector3.BACK,zeta)
+	return precession.transposed()*Basis(east,up,south)
+
+
+func apply_sky(render_tier: int = 1) -> void:
 	if not active or _sky_material == null or sample.is_empty():
 		return
 	_sky_material.set_shader_parameter(&"moon_direction", moon_direction)
-	_sky_material.set_shader_parameter(&"moon_size", asin(Ephemeris.MOON_RADIUS_KM/float(sample.distance_km)))
+	_sky_material.set_shader_parameter(&"sun_size", deg_to_rad(0.267)*disk_scale(sun_direction.y))
+	_sky_material.set_shader_parameter(&"moon_size", asin(Ephemeris.MOON_RADIUS_KM/float(sample.distance_km))*disk_scale(moon_direction.y))
 	_sky_material.set_shader_parameter(&"lunar_lit_fraction", float(sample.lit))
+	# A new game starts at noon. Never decode or upload an atlas in that
+	# time-to-interactive path, and never wait on the high texture at dusk.
+	_want_high = render_tier >= 2 and not OS.has_feature("mobile")
+	if sun_direction.y > 0.10:
+		return
+	var tick := floori(utc_seconds/2.0)
+	if tick != _basis_tick:
+		_basis_tick = tick
+		_sky_material.set_shader_parameter(&"local_to_catalog", local_to_j2000(utc_seconds))
+	if _star_tier < 0 or (not _want_high and _star_tier > 0):
+		_sky_material.set_shader_parameter(&"catalog_stars", load(STARS_LITE))
+		_sky_material.set_shader_parameter(&"catalog_ready", true)
+		_star_tier = 0
+	if _want_high and _star_tier == 0 and not _high_pending:
+		_high_pending = ResourceLoader.load_threaded_request(STARS_HIGH, "Texture2D")==OK
+	poll_star_atlas()
+
+
+## Poll even when the dev pauses the game clock. Never take the blocking getter
+## before LOADED. If a tier/map changed during loading, simply release it.
+func poll_star_atlas() -> void:
+	if not _high_pending:
+		return
+	var status := ResourceLoader.load_threaded_get_status(STARS_HIGH)
+	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	_high_pending = false
+	if status != ResourceLoader.THREAD_LOAD_LOADED:
+		return
+	var high := ResourceLoader.load_threaded_get(STARS_HIGH) as Texture2D
+	if high and _sky_material and _want_high and _star_tier==0:
+		_sky_material.set_shader_parameter(&"catalog_stars", high)
+		_star_tier = 1
+
 
 
 func update_shadow_gate(shadow_quality: int) -> void:

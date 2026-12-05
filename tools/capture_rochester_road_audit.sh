@@ -12,9 +12,10 @@ case "${1:-}" in
   --high-falls) capture=tools/verify_rochester_high_falls.gd; required=result.json ;;
   --aerial) export FQ_ROAD_AUDIT_AERIAL=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --corridor) export FQ_ROAD_AUDIT_CORRIDOR=1; export FQ_ROAD_AUDIT_SKIP_DRIVE=1; capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
+  --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--movement-hud|--aerial|--corridor|--corridor-drive|--aqueduct-shell|--high-falls|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac

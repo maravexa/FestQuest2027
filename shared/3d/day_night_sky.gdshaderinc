@@ -32,6 +32,9 @@ uniform vec3 moon_color : source_color = vec3(0.90, 0.93, 1.0);
 uniform float moon_brightness = 1.0;
 uniform float moon_size = 0.03;
 #ifdef ROCHESTER_CELESTIALS
+uniform sampler2D catalog_stars : source_color, filter_linear_mipmap, repeat_enable;
+uniform mat3 local_to_catalog;
+uniform bool catalog_ready = false;
 uniform sampler2D lunar_disk : source_color, filter_linear, repeat_disable;
 uniform float lunar_lit_fraction : hint_range(0.0, 1.0) = 1.0;
 #endif
@@ -102,7 +105,28 @@ void sky() {
 
 	// Stars (night). Skipped in the radiance pass — ambient doesn't need them.
 	if (star_intensity > 0.001 && up > 0.0 && !AT_CUBEMAP_PASS) {
+		#ifdef ROCHESTER_CELESTIALS
+		vec3 eq = normalize(local_to_catalog * dir);
+		float ra = atan(eq.y, abs(eq.x) > 0.0000001 ? eq.x : 0.0000001);
+		float dec = asin(clamp(eq.z, -1.0, 1.0));
+		vec2 atlas_uv = vec2(0.5 - ra/TAU, 0.5 - dec/PI);
+		// Differentiate the direction, not the wrapped RA: no dark mip seam
+		// at 12h. Clamp declination against pole wrap in vertical sampling.
+		float xy2 = max(dot(eq.xy, eq.xy), 0.000001);
+		vec3 du = vec3(eq.y, -eq.x, 0.0)/(TAU*xy2);
+		vec3 dv = vec3(0.0, 0.0, -1.0)/(PI*sqrt(xy2));
+		vec3 dx = dFdx(eq), dy = dFdy(eq);
+		float half_row = 0.5/float(textureSize(catalog_stars,0).y);
+		atlas_uv.y = clamp(atlas_uv.y,half_row,1.0-half_row);
+		vec3 stars = textureGrad(catalog_stars,atlas_uv,vec2(dot(du,dx),dot(dv,dx)),vec2(dot(du,dy),dot(dv,dy))).rgb;
+		// Low-light vision has little color sensitivity. Suppress the chroma
+		// noise of faint compressed pixels; preserve bright stars' native color.
+		float stellar_luma = dot(stars, vec3(0.2126,0.7152,0.0722));
+		stars = mix(vec3(stellar_luma), stars, smoothstep(0.018,0.23,stellar_luma));
+		col += float(catalog_ready) * 2.4 * stars * star_intensity * smoothstep(0.0,0.16,up);
+#else
 		col += vec3(star_field(dir)) * star_intensity * above;
+#endif
 	}
 
 #ifdef ROCHESTER_CELESTIALS

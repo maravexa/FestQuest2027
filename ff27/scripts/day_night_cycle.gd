@@ -181,7 +181,7 @@ func _on_video_setting_changed(key: StringName) -> void:
 	# The volumetric fog / cloud toggles change fog density + sky uniforms, and the Glow toggle gates
 	# the bloom pass — re-apply the environment so they take effect immediately (skipped underground,
 	# where the sky/fog are the interior look).
-	if key == &"volumetric_fog" or key == &"volumetric_clouds" or key == &"clouds" or key == &"glow" or key == &"":
+	if key in [&"volumetric_fog", &"volumetric_clouds", &"clouds", &"glow", &"rochester_rendering", &""]:
 		if not _interior:
 			_update_sun()
 			_update_environment()
@@ -264,6 +264,7 @@ func _set_atmosphere_visible(vis: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_celestials.poll_star_atlas()
 	if paused or _interior:
 		return   # interior (dungeon) mode freezes the cycle; torches do the lighting.
 
@@ -470,7 +471,7 @@ func _update_environment() -> void:
 		"haze": _volumetric_fog_active(), "clouds": _volumetric_clouds_active(),
 		"glow": VideoSettings.glow_enabled(),
 	})
-	_celestials.apply_sky()
+	_celestials.apply_sky(VideoSettings.rochester_rendering())
 
 
 ## Whether the "Volumetric Clouds" look is active: the master Clouds toggle on AND the volumetric
