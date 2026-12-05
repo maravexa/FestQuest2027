@@ -248,6 +248,8 @@ func _run() -> void:
 			["exit16-alexander-driver",Vector2(964,775),Vector2(943,737),"I-490",0.,1.8,1.3,"noon",0.0],
 			["exit16-averill-driver",Vector2(1042,895),Vector2(1018,873),"I-490",0.,1.8,1.5,"noon",0.0],
 			["exit16-pedestrian-bridge-aerial",Vector2(762,435),Vector2(762,435),"",-1.,174.,-174.,"noon",145.0],
+			["exit16-byron-aerial",Vector2(708.3,494.8),Vector2(708.3,494.8),"",-1.,160.,-160.,"noon",120.],
+			["exit16-byron-oblique",Vector2(770,543),Vector2(708.3,494.8),"",-1.,36.,-36.,"noon",0.],
 			["exit17-goodman-forks-aerial",Vector2(1183,1128),Vector2(1183,1128),"",-1.,245.,-245.,"noon",280.0],
 			["exit17-goodman-gore",Vector2(1604,1230),Vector2(1645,1279),"",-1.,45.,-45.,"noon",0.0],
 			["exit18-monroe-gore",Vector2(1988,1312),Vector2(1945,1272),"",-1.,42.,-42.,"noon",0.0],
