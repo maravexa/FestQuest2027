@@ -33,53 +33,6 @@ static func is_ordinary_road(contact: Node) -> bool:
 	return is_instance_valid(contact) and contact.is_in_group(ROAD) and not contact.is_in_group(JUMP)
 
 
-## A genuine contacted deck outranks terrain peeking through across that same
-## roadway. Explicit jump slopes should have their own authored collider.
-static func has_ordinary_road_contact(body: CharacterBody3D) -> bool:
-	if not body.is_on_floor():
-		return false
-	var touching_road := false
-	for i in body.get_slide_collision_count():
-		var contact := body.get_slide_collision(i)
-		if contact.get_normal().y < 0.66:
-			continue
-		var node := contact.get_collider() as Node
-		if node != null and node.is_in_group(JUMP):
-			return false
-		touching_road = touching_road or is_ordinary_road(node)
-	if touching_road:
-		return true
-	# The native floor snap need not expose a last slide contact.
-	var center := body.global_position-Vector3.UP*0.18
-	var hit := below(body,center,0.19,0.82)
-	return not hit.is_empty() and is_ordinary_road(hit.collider as Node)
-
-
-## A tiny extra recovery for the end of a step that began on real pavement.
-## Require a resident actual same-level deck at the start, swept midpoint and
-## end. Do not magnetize to adjacent terrain, another deck, or a missing span.
-static func can_reseat_ordinary_road(body: CharacterBody3D, before: Vector3, gap_limit: float) -> bool:
-	var at := body.global_position-Vector3.UP*0.18
-	var origin := before-Vector3.UP*0.18
-	var start := below(body,origin,0.15,0.82)
-	var finish := below(body,at,0.10,gap_limit)
-	if start.is_empty() or finish.is_empty():
-		return false
-	if not is_ordinary_road(start.collider as Node) or not is_ordinary_road(finish.collider as Node):
-		return false
-	var start_y: float = start.position.y
-	var finish_y: float = finish.position.y
-	if absf(finish_y-start_y)>0.38 or at.y-finish_y < -0.015:
-		return false
-	if Vector2(at.x-origin.x,at.z-origin.z).length_squared() <= 0.04:
-		return true
-	var half := origin.lerp(at,0.5)
-	var middle := below(body,half,0.15,0.65)
-	if middle.is_empty() or not is_ordinary_road(middle.collider as Node):
-		return false
-	return absf(float(middle.position.y)-lerpf(start_y,finish_y,0.5)) <= 0.22
-
-
 ## Return only existing uphill vertical momentum: no upward push may come
 ## from throttle, wheel graphics, a curb, or the ground-snap release itself.
 ## Test the actual finite-wheelbase support before the body tracks over a crest.
@@ -100,9 +53,9 @@ static func crest_takeoff(body: CharacterBody3D, measured: Vector3, support_lead
 		return 0.0
 	var support := now.collider as Node
 	var designed_jump := support.is_in_group(JUMP)
-	if not designed_jump:
-		# Sidewalks and normal deck triangles are not stunt geometry.
-		if not support.is_in_group(GROUND) or support.is_in_group(WALK) or has_ordinary_road_contact(body):
+	var paved := is_ordinary_road(support)
+	if not designed_jump and not paved:
+		if not support.is_in_group(GROUND) or support.is_in_group(WALK):
 			return 0.0
 		# A thin terrain overlap above pavement is not an off-road ramp.
 		var under := below(body,now.position-Vector3.UP*0.025,0.0,0.26)
@@ -124,7 +77,25 @@ static func crest_takeoff(body: CharacterBody3D, measured: Vector3, support_lead
 		return 0.0
 	var ahead_normal: Vector3 = ahead.normal
 	var next_tangent := -ahead_normal.dot(planar)/maxf(ahead_normal.y,0.66)
-	var bent_enough := (tangent-next_tangent)/speed >= 0.022
-	# Do not flatten a sampled hard step into a magic ramp. Real surface must
-	# both fall away from the tangent and below the predicted free trajectory.
-	return vertical if bent_enough and gravity_y-float(ahead.position.y) > 0.055 else 0.0
+	var air_gap := gravity_y-float(ahead.position.y)
+	if not paved:
+		return vertical if (tangent-next_tangent)/speed >= 0.022 and air_gap > 0.055 else 0.0
+	if not is_ordinary_road(ahead.collider as Node):
+		return 0.0
+	# A real paved crest must be continuous: two separated grade samples
+	# fall away, and deck heights agree with their independently sampled
+	# tangent slopes. A hard step or a second deck is not an upward impulse.
+	var quarter := below(body,ground.lerp(ahead_position,0.42),0.32,0.72)
+	if quarter.is_empty() or not is_ordinary_road(quarter.collider as Node):
+		return 0.0
+	var quarter_normal: Vector3 = quarter.normal
+	var middle_tangent := -quarter_normal.dot(planar)/maxf(quarter_normal.y,0.66)
+	if tangent-middle_tangent <= 0.005*speed or middle_tangent-next_tangent <= 0.005*speed:
+		return 0.0
+	var observed_rise := float(ahead.position.y)-current_y
+	var grade_rise := (tangent+middle_tangent)*0.21*dt+(middle_tangent+next_tangent)*0.29*dt
+	if absf(observed_rise-grade_rise)>0.05:
+		return 0.0
+	# Release the short tire settle only where the road's convex curvature
+	# pulls contact away faster than free fall. No MPH switch or road pin.
+	return vertical if air_gap > 0.018 else 0.0
