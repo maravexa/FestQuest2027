@@ -4,6 +4,8 @@ extends "res://tools/verify_festquest_rochester.gd"
 const POINTS := [Vector2(-92.0,-284.0), Vector2(2150.62,392.96), Vector2(-964.0,560.0),
 	Vector2(1460.0,1260.0)]
 const Corners = preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
+const Ribbon = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
+const Space = preload("res://ff27/scripts/roads/rochester_footway_space.gd")
 const SAMPLE_BARY := [Vector3(0.36,0.29,0.35),Vector3(0.16,0.37,0.47)]
 
 
@@ -95,19 +97,80 @@ func _exercise() -> void:
 
 func _verify_walk_returns(map: Node3D, player: CharacterBody3D, cell: Node3D, patch: Dictionary) -> void:
 	var body := cell.get_node_or_null("RochesterNetworkSidewalkCollider") as StaticBody3D
-	var hits := 0
-	var samples := 0
+	var mouths := 0
+	var road_sides := 0
+	var cleared := 0
+	var narrow := 0
+	var recovered := 0
+	var live := 0
+	var exact_samples := 0
+	var exact_hits := 0
+	var widest_error := 0.0
 	if is_instance_valid(body):
 		for arc: Dictionary in patch.get("corners",[]):
-			var sections := Corners.sections(arc)
-			for i in range(1,sections.size()):
-				var a: Dictionary = sections[i-1]
-				var b: Dictionary = sections[i]
-				var p: Vector3 = a.inner.lerp(a.outer,0.35).lerp(b.inner.lerp(b.outer,0.35),0.5)
-				hits += int(_hit_same_road(map,player,body,p,false))
-				samples += 1
-	_check("actual Park/Oxford rounded sidewalk curves have solid continuous contact (%d/%d)" %
-		[hits,samples], samples > 7 and hits >= samples - 1)
+			var sections := Corners.sections(arc,map._roads,patch.faces)
+			if sections.size()<2:
+				continue
+			live += 1
+			recovered += int(sections[0].recovered)
+			var walk := SurfaceTool.new()
+			var curb := SurfaceTool.new()
+			walk.begin(Mesh.PRIMITIVE_TRIANGLES)
+			curb.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var built := Corners.emit(walk,curb,[{"corners":[arc],"faces":patch.faces}],Vector2.ZERO,null,null,map._roads)
+			if built>0:
+				var mesh: ArrayMesh = walk.commit()
+				if mesh!=null and mesh.get_surface_count()>0:
+					var positions:PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+					for j:int in range(0,positions.size(),3):
+						var a := positions[j]
+						var b := positions[j+1]
+						var c := positions[j+2]
+						if absf(_xz(b-a).cross(_xz(c-a))) < 0.001:
+							continue
+						var at := (a+b+c)/3.0
+						var hit := _hit_same_road(map,player,body,at,false)
+						if not hit:
+							var miss_query:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.46,at-Vector3.UP*.46,1,
+								[player.get_rid(),map.get_node("Sedan").get_rid(),map.get_node("Motorcycle").get_rid()])
+							var miss:=map.get_world_3d().direct_space_state.intersect_ray(miss_query)
+							print("FQ_OXFORD exact contact miss ",arc.start_row[9],"=>",arc.end_row[9]," at ",at,
+								"; collider=",miss.get("collider"),"; hit=",miss.get("position"))
+						exact_samples += 1
+						exact_hits += int(hit)
+			for first: bool in [true,false]:
+				var wanted: Dictionary = sections[0] if first else sections[-1]
+				var row: Array = arc.start_row if first else arc.end_row
+				var approach: Array = map._sample_production_sections(row,{})
+				if approach.size()<2:
+					continue
+				var edge: Dictionary = approach[0]
+				if minf(approach[-1].left.distance_squared_to(wanted.low),approach[-1].right.distance_squared_to(wanted.low)) < minf(edge.left.distance_squared_to(wanted.low),edge.right.distance_squared_to(wanted.low)):
+					edge = approach[-1]
+				var side := 1 if edge.left.distance_squared_to(wanted.low)<edge.right.distance_squared_to(wanted.low) else -1
+				var band := Ribbon._section(edge,edge,0.0,side,Vector3.ZERO)
+				var room := Corners.mouth_room(row,band[0],wanted.out,map._roads)
+				band = Space.fit(band,room)
+				narrow += int(is_finite(room) and _xz(band[2]-band[0]).length()<1.8)
+				var error := maxf(wanted.low.distance_to(band[0]),maxf(wanted.inner.distance_to(band[1]),wanted.outer.distance_to(band[2])))
+				widest_error=maxf(widest_error,error)
+				if error<0.001:
+					mouths += 1
+				# A paved point just inside each port must remain ordinary
+				# roadway rather than a corner sidewalk or terrain collider.
+				var pavement:Vector3 = wanted.low-Vector3(wanted.out.x,0.0,wanted.out.y)*0.30
+				var ray:=PhysicsRayQueryParameters3D.create(pavement+Vector3.UP*0.45,pavement-Vector3.UP*0.3,1,[player.get_rid()])
+				var hit:=map.get_world_3d().direct_space_state.intersect_ray(ray)
+				road_sides+=1
+				if not hit.is_empty() and hit.collider.is_in_group("rochester_road_surface"):
+					cleared+=1
+	_check("Oxford has five physical corner returns including a recovered tight bend",live==5 and recovered>=1)
+	_check("Oxford mouths agree with both approach strips (%d/10 exact, %.3f mm max, %d constrained)"%
+		[mouths,widest_error*1000.0,narrow],mouths==10 and widest_error<.001 and narrow>=1)
+	_check("exact emitted Oxford walking triangles have unobstructed collision (%d/%d)"%
+		[exact_hits,exact_samples],exact_samples>20 and exact_hits==exact_samples)
+	_check("walk solution does not cover the drivable side of any shared mouth (%d/%d)" %
+		[cleared,road_sides], road_sides == 10 and cleared == road_sides)
 
 
 func _wait_for_tile(map: Node3D, tile: Vector2i) -> void:

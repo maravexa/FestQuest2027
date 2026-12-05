@@ -4,6 +4,7 @@ extends RefCounted
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Corners = preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const Space := preload("res://ff27/scripts/roads/rochester_footway_space.gd")
+const BankClip := preload("res://ff27/scripts/roads/rochester_footway_bank_clip.gd")
 const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const WALK_WIDTH := 1.85
 const CURB_RISE := 0.145
@@ -25,6 +26,17 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	tactile.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var offset := Vector3(origin.x,0,origin.y)
 	var halo:=Space.neighborhood(roads,origin)
+	var corner_plans: Dictionary = {}
+	var masks: Array[Dictionary] = []
+	for patch: Dictionary in patches:
+		if tick.is_valid():
+			await tick.call()
+		var plan := Corners.plan(patch,roads)
+		corner_plans[patch]=plan
+		if banks!=null and sampler!=null:
+			for stations: Array[Dictionary] in plan:
+				if stations[0].triangulated:
+					masks.append(Corners.corner_mask(stations))
 	for run: Dictionary in runs:
 		if tick.is_valid():
 			await tick.call()
@@ -64,7 +76,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 				var hi:=minf(db,length-inset_b)
 				if length-inset_a-inset_b<0.30 or hi-lo<0.001:
 					if banked:
-						_bank(banks,sampler,a,b,0.0,1.0,side,offset,peers)
+						_bank(banks,sampler,a,b,0.0,1.0,side,offset,peers,masks)
 						bank_only=true
 					continue
 				var cuts:Array[float]=[lo,hi]
@@ -82,9 +94,9 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 							cuts.append(pos)
 				cuts.sort()
 				if banked and lo>da+0.001:
-					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset,peers)
+					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset,peers,masks)
 				if banked and hi<db-0.001:
-					_bank(banks,sampler,a,b,(hi-da)/(db-da),1.0,side,offset,peers)
+					_bank(banks,sampler,a,b,(hi-da)/(db-da),1.0,side,offset,peers,masks)
 				for k in range(1,cuts.size()):
 					var sa:=cuts[k-1]
 					var sb:=cuts[k]
@@ -112,6 +124,12 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					var out_b:=_out(a,b,tb,side)
 					var room_a:=Space.budget(Vector2(q0[0].x+origin.x,q0[0].z+origin.y),out_a,peers)
 					var room_b:=Space.budget(Vector2(q1[0].x+origin.x,q1[0].z+origin.y),out_b,peers)
+					# Junction handoff shares an exact absolute mouth budget with its
+					# owning curved corner, even when the patch lives on another tile.
+					if sa<=0.001 and run.get("corner_a",{}).get(side,false):
+						room_a=Corners.mouth_room(run.row,q0[0]+offset,out_a,roads)
+					if length-sb<=0.001 and run.get("corner_b",{}).get(side,false):
+						room_b=Corners.mouth_room(run.row,q1[0]+offset,out_b,roads)
 					q0=Space.fit(q0,room_a)
 					q1=Space.fit(q1,room_b)
 					var path:PackedVector3Array=paths[side]
@@ -140,8 +158,8 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 						_quad(tactile,p[0],p[1],p[2],p[3],sa-pad_start,sb-pad_start,0.0,Ramps.PAD_DEPTH_M,Vector3.UP)
 						tactile_count+=1
 					if banked:
-						sampler.emit(banks,Space.apron(sampler,q0[2]+offset,out_a,room_a-_xz_length(q0[2]-q0[0])),
-							Space.apron(sampler,q1[2]+offset,out_b,room_b-_xz_length(q1[2]-q1[0])),offset)
+						BankClip.emit(banks,sampler,Space.apron(sampler,q0[2]+offset,out_a,room_a-_xz_length(q0[2]-q0[0])),
+							Space.apron(sampler,q1[2]+offset,out_b,room_b-_xz_length(q1[2]-q1[0])),offset,masks)
 					cap+=1
 		for side: int in [1,-1]:
 			var path: PackedVector3Array=paths[side]
@@ -149,10 +167,10 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	if tick.is_valid():
 		for patch: Dictionary in patches:
 			await tick.call()
-			cap += Corners.emit(walk,curb,[patch],origin,banks,sampler)
+			cap += Corners.emit(walk,curb,[patch],origin,banks,sampler,roads,corner_plans,masks)
 		await tick.call()
 	else:
-		cap += Corners.emit(walk,curb,patches,origin,banks,sampler)
+		cap += Corners.emit(walk,curb,patches,origin,banks,sampler,roads,corner_plans,masks)
 	if cap == 0:
 		return {"bank_only":true} if bank_only else {}
 	walk.index()
@@ -219,12 +237,12 @@ static func _mid(frame:Dictionary)->Vector3:
 	return (frame.left+frame.right)*.5
 
 
-static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary,lo:float,hi:float,side:int,shift:Vector3,peers:Array)->void:
+static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary,lo:float,hi:float,side:int,shift:Vector3,peers:Array,masks:Array[Dictionary])->void:
 	var near:Vector3=(a.left as Vector3).lerp(b.left,lo) if side==1 else (a.right as Vector3).lerp(b.right,lo)
 	var far:Vector3=(a.left as Vector3).lerp(b.left,hi) if side==1 else (a.right as Vector3).lerp(b.right,hi)
 	var da:=_out(a,b,lo,side);var db:=_out(a,b,hi,side)
 	var ra:=Space.budget(Vector2(near.x,near.z),da,peers);var rb:=Space.budget(Vector2(far.x,far.z),db,peers)
-	sampler.emit(banks,Space.apron(sampler,near,da,ra),Space.apron(sampler,far,db,rb),shift)
+	BankClip.emit(banks,sampler,Space.apron(sampler,near,da,ra),Space.apron(sampler,far,db,rb),shift,masks)
 
 
 static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3,lip:float=CURB_RISE,taper:float=1.0) -> Array[Vector3]:
