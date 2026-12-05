@@ -38,7 +38,10 @@ func _exercise() -> void:
 	await _key(KEY_B)
 	_check("production build mode enables Dev travel",map.can_dev_fast_travel())
 	get_viewport().notify_mouse_entered()
-	if "--sheppler-turnaround" in OS.get_cmdline_user_args():
+	if "--ordinary-curves" in OS.get_cmdline_user_args():
+		await _travel(map,nav,player,Nav.GRAND_TETON_LABEL,Nav.GRAND_TETON_PILOT,false,false)
+		await _travel(map,nav,player,Nav.AFFINITY_LABEL,Nav.AFFINITY_PILOT,false,false)
+	elif "--sheppler-turnaround" in OS.get_cmdline_user_args():
 		await _travel(map,nav,player,Nav.SHEPPLER_LABEL,Nav.SHEPPLER_PILOT,false,false)
 	else:
 		await _travel(map,nav,player,"Park Ave Playtest",Nav.PARK_AVENUE_PILOT,false)
@@ -118,6 +121,10 @@ func _travel(map:Node3D, nav:CanvasLayer, player:CharacterBody3D, label:String,
 		_check(label+" lands on the actual upper road, not the underlying terrain",
 			grounded and floor.collider.is_in_group("rochester_road_surface")
 			and map.street_at(floor.position)=="I-490" and floor.position.y>lo+3.0)
+	elif label in [Nav.GRAND_TETON_LABEL,Nav.AFFINITY_LABEL]:
+		var street: String = "Grand Teton Street" if label==Nav.GRAND_TETON_LABEL else "Affinity Lane"
+		_check(label+" lands on the named curved road",grounded and
+			floor.collider.is_in_group("rochester_road_surface") and map.street_at(floor.position)==street)
 	elif label==Nav.SHEPPLER_LABEL:
 		_check(label+" traveler lands on the Sheppler Street road deck",grounded
 			and floor.collider.is_in_group("rochester_road_surface")

@@ -21,6 +21,10 @@ const SOUTH_BROAD_LABEL := "South & Broad"
 # Land on the untrimmed residential stem, not on the sidewalk or bulb.
 const SHEPPLER_PILOT := Vector2(-1114.8816,-8044.5448)
 const SHEPPLER_LABEL := "Sheppler Street · Cul-de-sac"
+const GRAND_TETON_PILOT := Vector2(-2725.02,-6949.99)
+const GRAND_TETON_LABEL := "Grand Teton · Road Curve"
+const AFFINITY_PILOT := Vector2(-5147.55,-9840.89)
+const AFFINITY_LABEL := "Affinity Lane · Road Curve"
 const MINIMAP_EDGE := 24.0
 const DRIVE_HINT_GAP := 8.0
 const MINIMAP_ASPECT := 184.0 / 246.0
@@ -241,6 +245,10 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 			"button":"Southland Drive","hint":"Test the connected southern residential roads."},
 		{"id":&"sheppler_turnaround","point":SHEPPLER_PILOT,"label":SHEPPLER_LABEL,"upper":false,
 			"button":SHEPPLER_LABEL,"hint":"Inspect the paved turnaround and continuous sidewalk."},
+		{"id":&"grand_teton_curve","point":GRAND_TETON_PILOT,"label":GRAND_TETON_LABEL,"upper":false,
+			"button":GRAND_TETON_LABEL,"hint":"Inspect the redrawn street curve and both pavement edges."},
+		{"id":&"affinity_curve","point":AFFINITY_PILOT,"label":AFFINITY_LABEL,"upper":false,
+			"button":AFFINITY_LABEL,"hint":"Inspect the smooth bend and the transition back to a straight road."},
 		{"id":&"kroc","point":airport_door,"label":"KROC Observatory","upper":false,
 			"button":"KROC Observatory","hint":"Mark the public viewing entrance at the terminal."},
 	]
