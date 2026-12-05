@@ -69,7 +69,11 @@ func _ready() -> void:
 	_build_ui()
 	var initial: Button = _creator_route_buttons.get(creator_return_focus, _creator_route_buttons["Enter the Overworld"])
 	creator_return_focus = ""
-	initial.grab_focus.call_deferred()
+	# An immediate scene transition (e.g. automated boot or a fast
+	# input) can detach this menu before the deferred focus runs.
+	(func() -> void:
+		if is_instance_valid(initial) and initial.is_inside_tree() and initial.is_visible_in_tree():
+			initial.grab_focus()).call_deferred()
 	# The title screen is where menu music starts. play_music() no-ops on the track already
 	# playing, so quitting a mini-game back to here rejoins the loop instead of restarting it.
 	AudioMgr.play_music(&"menu")

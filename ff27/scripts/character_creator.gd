@@ -238,7 +238,7 @@ func _ready() -> void:
 	get_viewport().gui_focus_changed.connect(_remember_focus)
 	resized.connect(_layout)
 	_layout.call_deferred()
-	_tab_appearance_btn.grab_focus.call_deferred()
+	_focus_or.call_deferred(_tab_appearance_btn, null)
 
 
 func _process(delta: float) -> void:
@@ -2636,7 +2636,7 @@ func _on_edit() -> void:
 	menu.id_pressed.connect(_on_edit_pick)
 	menu.popup_hide.connect(func() -> void:
 		menu.queue_free()
-		_actions_open.grab_focus.call_deferred())
+		_focus_or.call_deferred(_actions_open, _tab_appearance_btn))
 	menu.popup_centered_clamped(Vector2i(460, 1), 0.8)
 	menu.set_focused_item(0)
 
