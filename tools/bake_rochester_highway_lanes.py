@@ -79,17 +79,17 @@ def loc(p):
     return math.floor(p[0]/CELL),math.floor(p[1]/CELL)
 
 
-def course_specs(source):
+def course_specs(source, routes=ROUTES):
     index=collections.defaultdict(lambda:collections.defaultdict(list))
     for feature in source["features"]:
         attr=feature["attributes"]
         r="I-" if attr["Route_Signing"]=="I" else "S-" if attr["Route_Signing"]=="NY" else "!"
         route=r+str(attr["Route_Number"])
         direction=str(attr.get("Direction",""))[:1]
-        if route not in ROUTES or direction not in "012" or not direction:
+        if route not in routes or direction not in "012" or not direction:
             continue
         if direction=="0":
-            if route not in ("S-390","S-590"):
+            if route not in ("S-390","S-590","S-104"):
                 continue
             # Some state highway records use a common inventory axis, but
             # still carry two separate directional counts. Signed station
@@ -191,8 +191,8 @@ def parallel_ramp_clearance(p,direction,grade,row,index):
     return clear
 
 
-def compile_profiles(rows, source):
-    source_index=course_specs(source)
+def compile_profiles(rows, source, routes=ROUTES):
+    source_index=course_specs(source, routes)
     lanes=collections.defaultdict(float)
     varying=collections.defaultdict(float)
     coverage=collections.Counter()
@@ -203,7 +203,7 @@ def compile_profiles(rows, source):
     for r in rows:
         if r[8] not in ("FT","TF"):
             continue
-        if r[7] not in ROUTES and "Interstate " not in r[7] and "State Route " not in r[7]:
+        if r[7] not in routes and "Interstate " not in r[7] and "State Route " not in r[7]:
             continue
         a,b=tuple(r[:2]),tuple(r[2:4])
         d=sub(b,a); length=math.hypot(*d)
@@ -211,7 +211,7 @@ def compile_profiles(rows, source):
             continue
         sign=1 if r[8]=="FT" else -1
         heading=(d[0]*sign/length,d[1]*sign/length)
-        if r[7] in ROUTES:
+        if r[7] in routes:
             put(engine_index,a,b,(r,a,b,d,1/(length*length),heading,r[4],r[5]),40.0)
             coded.append((r,a,b,heading,length))
         else:

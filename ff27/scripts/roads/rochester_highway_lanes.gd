@@ -2,17 +2,18 @@
 ## Each existing GIS centerline remains the grade and routing reference.
 extends RefCounted
 
+const BayRecords = preload("res://ff27/data/rochester/rochester_bay_lane_records.gd")
 const Records = preload("res://ff27/data/rochester/rochester_highway_lane_records.gd")
 const TABLE_FIELD := "highway_lane_inventory"
 const EPS := 0.000015
-const ROUTES := ["I-390","I-490","I-590","S-390","S-590"]
+const ROUTES := ["I-390","I-490","I-590","S-390","S-590","S-104"]
 const TAPER_M := 34.0
 const BASIC_EDGE_M := 0.68
 
 
 static func apply(roads: Dictionary) -> Dictionary:
 	var catalog := {}
-	for src: Array in Records.ROWS:
+	for src: Array in Records.ROWS+BayRecords.ROWS:
 		var a:=Vector2(src[0],src[1])
 		var b:=Vector2(src[2],src[3])
 		catalog[_edge(a,b,src[4],src[5],str(src[6]),str(src[7]),str(src[8]))]=src[9]
