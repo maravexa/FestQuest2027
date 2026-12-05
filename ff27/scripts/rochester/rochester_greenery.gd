@@ -3,6 +3,7 @@
 extends RefCounted
 
 const TILE := 256
+const OXFORD_PLANTING := preload("res://ff27/scripts/rochester/rochester_oxford_planting.gd")
 const LIB := "res://ff27/assets/rochester_greenery/"
 const PARK_DETAIL := Rect2(1952,282,432,342)
 const TREE_GEOMETRY := {"oak":[LIB+"roc-oak.glb",LIB+"roc-oak-far.glb"],
@@ -230,6 +231,23 @@ func _place(tile: Vector2i, road_caps: Dictionary, buildings: Array[Rect2], samp
 				placements.append({"position":p,"kind":label,"y":y,"size":variant,"yaw":seed_.randf_range(-PI,PI),
 					"clearance_m":distance,"arrival":true,"tone":_tone(p)})
 				props += int(not TREES.has(label))
+	# Surveyed medians are the deliberate exception to the decorative canopy
+	# clearance. Validate the actual trunk footprint, not airborne leaffall.
+	# Reject overlap rather than sliding the record arbitrarily onto a lane.
+	for anchor: Array in OXFORD_PLANTING.BY_TILE.get(tile, []):
+		var p: Vector2 = anchor[0]
+		var q: float = anchor[1]
+		var d := _clear_distance(p, road_caps)
+		if d < 0.65 or d > 6.0:
+			continue
+		if buildings.any(func(box: Rect2) -> bool: return box.grow(0.55).has_point(p-origin)):
+			continue
+		var y: float = float(sample_height.call(p))
+		if not is_finite(y) or y < HEIGHT_FLOOR:
+			continue
+		var tone := _tone(p)
+		placements.append({"position":p,"kind":"maple","y":y,"size":q,"yaw":tone*TAU,
+			"clearance_m":d,"oxford_inventory":true,"tone":tone})
 	# Per-tile jittered lattice, with lower density downtown and forest-like
 	# groups in the outer blocks. Never align trees to a checkerboard.
 	var urban := (origin+Vector2(128,128)).length() < 1450.0
