@@ -54,3 +54,12 @@ live actor identity/movement, and player-area continuity, run
 an isolated on-disk save. On Xena, the private
 `tools/capture_rochester_road_audit.sh --radio-cameras` helper provides
 native evidence without changing the player's profile or desktop.
+
+On Xena, the current 15-site catalog passed 17 headless checks and 20
+native High Forward+ checks (including three 1080p frames). Nine tagged
+actors moved in the native first feed, and an actual Exit 18 car was
+in-frame with a clear sightline. The coastward Greece camera retains
+world fog like every other camera; in heavy haze its 381 m sightline can
+be obscured. Existing vehicle instances, player position and the clock survived
+cycling; Xena's player profile was not modified. Physical controller and
+touch hardware were not tested.
