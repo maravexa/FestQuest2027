@@ -147,3 +147,23 @@ approach. Do not place tapered geometry from these brackets alone. Use
 an unobscured survey/as-built section or corroborating imagery, separate
 crossing deck elevation, and verify lane ownership before promoting.
 No source rasters or game road geometry are committed by this pass.
+
+The [NYS 2020 orthophoto service](https://orthos.its.ny.gov/arcgis/rest/services/wms/2020/MapServer)
+independently shows the same separation layouts in the two downtown
+windows. The railroad still covers the same surface, so the older
+imagery does not promote either case to a surveyed taper.
+
+Use I-490 eastbound at the NY-204 westbound entrance as the first
+unobscured physical merge candidate (witness `e83b8235887dbf04`,
+mainline `main-472b77ddc660530c`, nominal station 967.889 m).
+The ramp enters at driver right and is already a paved strip before its
+white edge joins the freeway. The adjacent highway carries two visible
+lanes while the ramp opens to a third. Treat the entering surface as a
+parallel full-width ramp converging into a shared apron rather than
+inventing a lane that grows from zero by shrinking either continuing
+lane. The eastbound runway of continuing lane edges, ramp inner edge
+and outer pavement edge are visible; the rail crossing is below this
+deck in the photo. Before compiling a recipe, bind the exact ramp path
+and elevations through the native graph/collider and measure the
+specific connection boundaries from the orthophoto. No coordinates or
+width rules proposed here are runtime authority.
