@@ -34,7 +34,8 @@ func prepare(map_id: String, base_sha256: String, core_graph: Dictionary, core_o
 			"message": cooked.error if not cooked.ok else "Cooked road generation failed integrity verification.",
 		}]}
 	_pending = cooked
-	return {"ok": true, "errors": [], "revision": cooked.manifest.revision, "snapshot": cooked.duplicate(true)}
+	return {"ok": true, "errors": [], "revision": cooked.manifest.revision,
+		"pack_ids": candidate.pack_ids.duplicate(), "snapshot": cooked.duplicate(true)}
 
 
 func publish(revision: String) -> bool:

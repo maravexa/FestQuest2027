@@ -115,7 +115,8 @@ func _runtime_checks(core: Dictionary, base: String, operations: Array) -> void:
 	_write("user://world_packs/enabled.json", {"schema": 1, "maps": {MAP: ["street_extension"]}})
 	var runtime := Runtime.new()
 	var staged := runtime.prepare(MAP, base, core)
-	if not _check(staged.ok, "Configured world pack compiles into a verified runtime road snapshot"):
+	if not _check(staged.ok and staged.pack_ids == ["street_extension"],
+			"Configured world pack compiles into a verified runtime road snapshot with selected IDs"):
 		if not staged.ok:
 			print(staged.errors)
 		return
@@ -137,7 +138,7 @@ func _runtime_checks(core: Dictionary, base: String, operations: Array) -> void:
 	_check(not rejected.ok and runtime.active().manifest.revision == saved_revision and not runtime.publish(saved_revision),
 		"A semantic lot cook failure cannot replace published road, collision or route data")
 	var clean := runtime.prepare(MAP, base, core, true)
-	_check(clean.ok and runtime.publish(clean.revision) and runtime.active().recipe.parking_links.is_empty(),
+	_check(clean.ok and clean.pack_ids.is_empty() and runtime.publish(clean.revision) and runtime.active().recipe.parking_links.is_empty(),
 		"A Core fallback cooks without changing files or world pack selection")
 
 
