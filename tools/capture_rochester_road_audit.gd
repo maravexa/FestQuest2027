@@ -223,7 +223,7 @@ func _run() -> void:
 	if OS.get_environment("FQ_ROAD_AUDIT_BAY")=="1":
 		shots=[
 			["irondequoit-bay-east-landing",Vector2(6878.78,-6411.49),Vector2(6998.88,-6441.43),"S-104",1.,1.65,1.4,"noon",0.0],
-			["irondequoit-bay-west-landing",Vector2(6249.83,-6242.12),Vector2(6392.0,-6277.43),"S-104",0.,1.65,-0.4,"noon",0.0],
+			["irondequoit-bay-west-landing",Vector2(6300.98,-6254.87),Vector2(6392.0,-6277.43),"S-104",0.,1.65,-0.4,"noon",0.0],
 			["irondequoit-bay-south-oblique",Vector2(6765.0,-6085.0),Vector2(6610.0,-6340.0),"",-1.,103.,-78.0,"noon",0.0],
 		]
 	var summary := []
@@ -295,7 +295,8 @@ func _run() -> void:
 			for finish:ShaderMaterial in finishes:
 				finish.set_shader_parameter("wear_override",-1.0)
 			print("FQ_MEDIAN_PROOF three rendered finishes; defaults restored")
-		var surveyed:Dictionary={"ames-surveyed-deck":167.83,"genesee-surveyed-deck":171.59,"ridge-surveyed-deck":127.83}
+		var surveyed:Dictionary={"ames-surveyed-deck":167.83,"genesee-surveyed-deck":171.59,"ridge-surveyed-deck":127.83,
+			"irondequoit-bay-west-landing":98.835,"irondequoit-bay-east-landing":103.31}
 		if surveyed.has(shot[0]):
 			await tree.physics_frame
 			var expected_y:float=surveyed[shot[0]]

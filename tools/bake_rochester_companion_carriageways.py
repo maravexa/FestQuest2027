@@ -3,9 +3,10 @@
 
 All controls bind exact NYS Streets coordinates and layers; they are NOT nearest
 road matches. Absolute metres are medians from the vendored 2018 USGS 3DEP
-class-2 observations on those carriageways, or (only on the Browncroft span,
-where ground returns are for NY-286 below) the opposite deck's class-17 median
-at the same transverse station. Null ends preserve the outer gameplay approach.
+class-2 asphalt and class-17 bridge deck observations. Only on the Browncroft
+span, where ground returns are for NY-286 below, borrow the opposite deck's
+class-17 median at the same transverse station. Null ends preserve the outer
+gameplay approach.
 """
 import argparse, gzip, json, math
 from bake_rochester_deck_repairs import DATA, compile_paths
