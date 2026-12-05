@@ -116,6 +116,7 @@ var _render_profile:=RenderProfile.new()
 var _waterfront := Waterfront.new()
 var _genesee := Genesee.new()
 var _high_falls := HighFalls.new()
+var _terrace_trail: RefCounted
 var _signal_network: Node
 var _north_tiles := 24
 var _traffic_model: RefCounted
@@ -288,6 +289,7 @@ func _initialize_map() -> void:
 	_waterfront = _boot_data.waterfront
 	_genesee = _boot_data.genesee
 	_high_falls = _boot_data.high_falls
+	_terrace_trail = _boot_data.terrace_trail
 	_grade = _boot_data.grade
 	_ground_cooker=CookedGround.new(_grade,_boot_data.cooked_ground)
 	_ground_stream=GroundStream.new(_ground_cooker)
@@ -444,6 +446,8 @@ func _initialize_map() -> void:
 	var west:Vector3=HighFalls.bridge_at(0.0)
 	var east:Vector3=HighFalls.bridge_at(1.0)
 	pedestrian_landmarks.append(PackedVector2Array([Vector2(west.x,west.z),Vector2(east.x,east.z)]))
+	if _terrace_trail!=null and not _terrace_trail.sections.is_empty():
+		pedestrian_landmarks.append(_terrace_trail.line())
 	if _waterfront.complete:
 		map_water.append_array(_waterfront.lake_outlines() if _genesee.ready else _waterfront.water)
 	if _genesee.ready:
@@ -882,6 +886,12 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 	return ""
 
 
+func park_path_landing_hint(point: Vector2) -> float:
+	if _terrace_trail!=null and point.distance_squared_to(_terrace_trail.ARRIVAL)<6.0:
+		return _terrace_trail.height_hint(point)
+	return INF
+
+
 func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 	# Keep the visual reservations authoritative as well as the physics
 	# floor/shape queries, including landmark shells without colliders.
@@ -1293,6 +1303,8 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	_signal_network.mount_tile(root,tile,origin,ground_sampler.sample)
 	var t2 := Time.get_ticks_usec() if sample_perf else 0
 	_high_falls.mount_tile(root,tile,ground_sampler.sample)
+	if _terrace_trail!=null:
+		_terrace_trail.mount_tile(root,tile,_high_falls,ground_sampler.sample)
 	if not _genesee.ready:
 		_pilot_river.mount_tile(root,tile)
 	var building_slice:=_yield_if_budget if paced else Callable()
@@ -1331,7 +1343,8 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	var parking_slots:Array[Dictionary]=root.get_meta("parking_slots",[] as Array[Dictionary])
 	var bake_scatter := func() -> void:
 		_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
-			if _airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p) or _parking.reserves_plant(p):
+			if _airport.reserves(p) or _genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p) or _parking.reserves_plant(p) \
+				or (_terrace_trail!=null and _terrace_trail.reserves(p)):
 				return -INF
 			for slot:Dictionary in parking_slots:
 				var pos:Vector3=slot.position
@@ -1845,7 +1858,8 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
 	return _parking.reserves_parcel(center,extent) or _airport.reserves(center,extent) or center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
 		or BuildingPilot.reserved_for_landmark(center,extent,_valid_landmarks) \
-		or _high_falls.reserves(center,extent)
+		or _high_falls.reserves(center,extent) \
+		or (_terrace_trail!=null and _terrace_trail.reserves(center,extent))
 
 
 func _parking_site_blocked(p:Vector2,extent:Vector2)->bool:

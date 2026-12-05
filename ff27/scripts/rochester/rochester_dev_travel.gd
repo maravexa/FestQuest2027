@@ -24,6 +24,9 @@ static func resolve(map: Node3D, player: CharacterBody3D, point: Vector2, upper_
 		if not map.valid_rochester_map_target(p) or not map.ready_for_motion(Vector3(p.x,0,p.y)):
 			continue
 		var expected: float = map._deck_height(p,1.0,"I-490") if upper_deck else map.elevation_at(p.x,p.y)
+		var park_hint: float = map.park_path_landing_hint(p) if not upper_deck else INF
+		if is_finite(park_hint):
+			expected = park_hint
 		var low: float = expected-MAX_GRADE_ERROR if upper_deck else expected-4.6
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x,expected+MAX_GRADE_ERROR,p.y),Vector3(p.x,low,p.y),1,exclude)
 		ray.hit_back_faces = false
@@ -33,6 +36,8 @@ static func resolve(map: Node3D, player: CharacterBody3D, point: Vector2, upper_
 		if upper_deck:
 			if not floor.collider.is_in_group("rochester_road_surface") or map.street_at(floor.position) != "I-490":
 				continue
+		elif is_finite(park_hint) and not floor.collider.is_in_group("rochester_park_path"):
+			continue
 		elif not floor.collider.is_in_group("rochester_ground_surface") and not floor.collider.is_in_group("rochester_road_surface"):
 			continue
 		if not map.dev_landing_visual_clear(p, player_shape.shape.radius):

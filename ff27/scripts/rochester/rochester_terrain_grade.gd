@@ -39,6 +39,7 @@ var _surface_finalizer: Callable
 var pavement_envelope: RefCounted
 var motorway_fork_seat: RefCounted
 var parking_parcel: RefCounted
+var terrace_trail: RefCounted
 var _height_cache: Dictionary = {}
 var _normal_cache: Dictionary = {}
 var _relief := FastNoiseLite.new()
@@ -318,7 +319,9 @@ func sample(p: Vector2) -> float:
 	var ground := result+_survey_refinement(p)+_relief.get_noise_2d(p.x,p.y)*0.21*detail
 	if motorway_fork_seat!=null:
 		ground=motorway_fork_seat.cap(p,ground)
-	return parking_parcel.seat_ground(p,ground) if parking_parcel!=null else ground
+	if parking_parcel!=null:
+		ground=parking_parcel.seat_ground(p,ground)
+	return terrace_trail.seat(p,ground) if terrace_trail!=null else ground
 
 
 # The 2/4/8/16 m geometry taps one world lattice. Cache for one cell only.
@@ -464,7 +467,7 @@ func _cell(p: Vector2) -> Vector2i:
 func independent_sampler() -> RefCounted:
 	var copy:RefCounted=get_script().new()
 	for field:String in ["_buckets","_cut_protection","_fine_tiles","_terrain_detail","_detail_protection",
-			"_surface_finalizer","motorway_fork_seat","parking_parcel","pavement_envelope","_relief","_deck_height","_elevation","_use_rochester_reference"]:
+			"_surface_finalizer","motorway_fork_seat","parking_parcel","terrace_trail","pavement_envelope","_relief","_deck_height","_elevation","_use_rochester_reference"]:
 		copy.set(field,get(field))
 	return copy
 

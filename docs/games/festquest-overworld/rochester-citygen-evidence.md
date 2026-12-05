@@ -110,3 +110,50 @@ seed `287366 4781190`, bounded search `287329 4781134 287396 4781233`.
 Spring requires `--parking-seed`, `--parking-box`, `--effective-roads`
 (from the existing effective export) and optionally `--parking-reference`:
 a JSON EPSG:26918 polygon with keys `epsg` and `rings`.
+
+## Playable trail pilot: High Falls Terrace
+
+The east bridge landing and existing upper Brewery Line walk are the first
+gameplay test, not a full Riverway or State Park rebuild. The [City's completed
+Brewery Line](https://www.cityofrochester.gov/departments/department-environmental-services-des/brewery-line-trail)
+is the intended historical reference. The [November 18, 2026 State Park
+groundbreaking](https://www.iloveny.com/thebeat/post/governor-hochul-announces-groundbreaking-for-high-falls-state-park-in-rochester/)
+does not imply that the separate future Heritage Walk or construction site
+was complete by the in-game date.
+
+An expanded UTM 18N query (287390,4782140,287780,4782530) found no City
+layer-78 Path polygon at the bridge/overlook. City FLUP ID 120 matches the
+retained east bridge endpoint within 0.81 m. FLUP 117–119 are park paths
+farther inland (nearest vertex ≈109 m away); no nearest-neighbor connection
+is made. The traced visible upper rim from the [Spring 2023 NYS RGB aerial](https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer)
+and USGS 3DEP 1 m working crop use those exact bounds. Sample height is about
+153–155 m at the upper walk, compared with a 151.32 m game bridge endpoint
+and a steep gorge alongside it. The first grade is an explicitly designed
+tie to the existing model, not a surveyed construction slope. The horizontal
+positions and widths are independently fitted game controls rather than an
+external vector snapshot or an as-built survey.
+
+The reusable park path samples a curved centerline at metre-scale stations.
+The same immutable fit seats the worker terrain, anchors the walk surface
+and railing, reserves planting/building clearance, and draws the pedestrian
+line on the map. Each strip has one streaming tile owner. The short landing
+must resolve to the new physical walk, not the lower bank below it. The
+new pedestrian line is not added to the vehicle router; no lower-gorge
+shortcut, simulated terrain flood level, or general pedestrian router is
+introduced. The road walk material and the existing High Falls rail/body
+helpers are reused. No network or imagery is used by the runtime.
+
+Xena playtest: **B → M → Playtest → High Falls Terrace Trail**, then click
+the map pin and accept the ordinary on-foot prompt. Or walk to the east
+end of Pont de Rennes and follow the path above the gorge. The test is
+`res://tools/verify_rochester_terrace_trail.tscn` with an isolated profile;
+for native captures run `tools/capture_rochester_road_audit.sh --terrace-trail`.
+The terrain recipe includes this path data and the three existing 27-tile
+ground packs are regenerated with the existing cooked-terrain verifier.
+
+Pilot input fingerprints (the source images themselves are not shipped):
+
+- NYS ITS Spring 2023 RGB crop, 1200 × 1200 export:
+  `42c93e85f7cdd552f222e4b0e2fe8dcb8080de8b79a60c3e7580f504ee64fd39`.
+- USGS 3DEP terrain export, 390 × 390 F32 metres:
+  `173f10ee003f5a588aefc6a1ea37cbb4060af533350f74484204b13726de4da8`.

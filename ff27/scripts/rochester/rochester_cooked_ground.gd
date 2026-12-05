@@ -30,6 +30,7 @@ const DATA_INPUTS := [
 const GRADE_RECIPE := [
 	"rochester_cooked_ground.gd", "rochester_load_data.gd", "rochester_terrain_grade.gd",
 	"rochester_terrain_detail.gd", "rochester_pavement_envelope.gd", "rochester_vertical_alignment.gd",
+	"rochester_park_path.gd", "rochester_terrace_trail.gd",
 	"rochester_network_alignment.gd", "rochester_ordinary_alignment.gd", "rochester_deck_repairs.gd",
 	"rochester_inventory_profiles.gd", "rochester_south_broad_pilot.gd", "rochester_monroe_cut.gd",
 	"rochester_municipal_network.gd", "rochester_parking_parcel.gd", "rochester_genesee.gd", "rochester_waterfront.gd", "rochester_high_falls.gd",

@@ -208,6 +208,7 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_playtest_menu.add_child(_playtest_choices)
 	# One catalogue feeds the keyboard-accessible Playtest list and map glyphs.
 	# Keep existing named fixtures stable for QA and saved waypoint workflows.
+	var terrace := preload("res://ff27/scripts/rochester/rochester_terrace_trail.gd")
 	var airport_door := preload("res://ff27/airports/kroc/layout.gd").entrance()
 	_base_travel_sites=[
 		{"id":&"i490_crossing","point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true,
@@ -220,6 +221,8 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 			"button":"Park Ave Playtest","hint":"Mark the Park Avenue and Oxford Street building and terrain pilot."},
 		{"id":&"south_broad","point":SOUTH_BROAD_PAINT_PILOT,"label":SOUTH_BROAD_LABEL,"upper":false,
 			"button":SOUTH_BROAD_LABEL,"hint":"Mark the South Avenue approach to East Broad."},
+		{"id":&"high_falls_terrace","point":terrace.ARRIVAL,"label":terrace.LABEL,"upper":false,
+			"button":terrace.LABEL,"hint":"Walk the east-bank path from Pont de Rennes to the overlook."},
 		{"id":&"kroc","point":airport_door,"label":"KROC Observatory","upper":false,
 			"button":"KROC Observatory","hint":"Mark the public viewing entrance at the terminal."},
 	]

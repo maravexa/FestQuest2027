@@ -12,6 +12,7 @@ const Topology := preload("res://ff27/scripts/roads/rochester_road_topology.gd")
 const Junctions := preload("res://ff27/scripts/roads/rochester_network_junctions.gd")
 const VerticalAlignment := preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const PavementEnvelope := preload("res://ff27/scripts/rochester/rochester_pavement_envelope.gd")
+const TerraceTrail := preload("res://ff27/scripts/rochester/rochester_terrace_trail.gd")
 const TerrainGrade := preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const CookedGround := preload("res://ff27/scripts/rochester/rochester_cooked_ground.gd")
 const ParkingParcel := preload("res://ff27/scripts/rochester/rochester_parking_parcel.gd")
@@ -50,6 +51,7 @@ var waterfront := Waterfront.new()
 var genesee := Genesee.new()
 var high_falls := HighFalls.new()
 var grade := TerrainGrade.new()
+var terrace_trail := TerraceTrail.new()
 var vertical_alignment := VerticalAlignment.new()
 var topology: RefCounted
 var junctions: RefCounted
@@ -160,6 +162,8 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	else:
 		push_warning("Rochester: pavement ground clearance pack unavailable for this map/tier; Dev audit remains active.")
 	grade.build(roads,_elevation,_deck_height,true,vertical_alignment)
+	if terrace_trail.configure():
+		grade.terrace_trail=terrace_trail
 	_trace_step("terrain_grade")
 	_set_worker_phase(PrepPhase.ROUTES)
 	var route_ok:bool=road_router.build(roads,_deck_height,20.0)
