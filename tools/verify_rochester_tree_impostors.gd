@@ -2,6 +2,8 @@
 ## profile exercises near foliage, looking away, and a pacing drive-scale route.
 extends "res://tools/verify_festquest_rochester.gd"
 
+const Greenery := preload("res://ff27/scripts/rochester/rochester_greenery.gd")
+
 func _exercise() -> void:
 	var tree := get_tree()
 	var at := Time.get_ticks_msec()
@@ -27,20 +29,34 @@ func _exercise() -> void:
 		tree.quit(1)
 		return
 	var spots: Array = group.get_meta("placements",[])
-	var trees := spots.filter(func(row:Dictionary)->bool:return row.kind in ["oak","pine"])
+	var trees := spots.filter(func(row:Dictionary)->bool:return Greenery.TREES.has(row.kind))
+	var cards := spots.filter(func(row:Dictionary)->bool:return Greenery.CARD_STYLES.has(row.kind))
 	var terra := group.get_node_or_null("RochesterTreeImpostors") as MultiMeshInstance3D
-	_check("two species use one bounded tree draw per populated tile",
-		is_instance_valid(terra) and terra.multimesh.instance_count == trees.size() and spots.size()<=36)
-	_check("grass-height detailed props are capped and no longer switch to flat-color toy models",
-		spots.size()-trees.size()<=9 and spots.all(func(row:Dictionary)->bool:return row.kind in ["oak","pine","hedge","flowers"]))
-	_check("each tree costs two triangles, with no geometry fallback and no shadow pass",
+	_check("up to nine foliage card styles use one bounded draw per populated tile",
+		is_instance_valid(terra) and terra.multimesh.instance_count == cards.size() and spots.size()<=36)
+	_check("four shrub and flowering groundcover options share the same per-tile prop cap",
+		spots.size()-trees.size()<=9 and spots.all(func(row:Dictionary)->bool:
+			return Greenery.CARD_STYLES.has(row.kind) or Greenery.MODELS.has(row.kind)))
+	_check("each tree or shrub card costs two triangles with no shadow pass",
 		is_instance_valid(terra) and terra.multimesh.mesh.get_faces().size()==6
 		and terra.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	var packaged:=true
-	for name in ["oak","pine"]:
+	for name in ["oak","pine","species"]:
 		var tex:Texture2D=load("res://ff27/assets/rochester_greenery/roc-"+name+"-atlas.webp")
-		packaged=packaged and is_instance_valid(tex) and tex.get_width()==1536 and tex.get_height()==768
-	_check("both directional source atlases are imported and share eight signed views",packaged)
+		var expected := Vector2i(768,2688) if name=="species" else Vector2i(1536,768)
+		packaged=packaged and is_instance_valid(tex) and Vector2i(tex.get_size())==expected
+	_check("three imported atlases contain the original and seven new source sets",packaged)
+	var palette: Dictionary={}
+	var palette_test := Greenery.new()
+	for x in range(-3,4):
+		for z in range(-3,4):
+			var sample: Array=palette_test._place(Vector2i(x,z),{},[],func(_p:Vector2)->float:return 150.0)
+			var repeat: Array=palette_test._place(Vector2i(x,z),{},[],func(_p:Vector2)->float:return 150.0)
+			packaged=packaged and sample==repeat and sample.size()<=Greenery.LIMIT
+			for detail: Dictionary in sample:
+				palette[detail.kind]=true
+	_check("49 deterministic tile seeds exercise all seven tree and four bush/flower kinds",
+		packaged and palette.size()==11)
 	if OS.get_environment("FQ_TREE_CAPTURE")=="1":
 		await _capture(tree,shell,trees)
 	tree.quit(int(_fail>0))

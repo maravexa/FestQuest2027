@@ -1,0 +1,90 @@
+{
+  "file": "roc-species-atlas.webp",
+  "sha256": "43a119bda0a7514ff49002de4acbae9e09b6eef1b642f1a13260d03fd1c8e9d8",
+  "frame_px": 192,
+  "columns": 4,
+  "rows": 14,
+  "azimuth_degrees": [
+    0,
+    45,
+    90,
+    135,
+    180,
+    225,
+    270,
+    315
+  ],
+  "slots": [
+    {
+      "slot": 0,
+      "kind": "maple",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/maple-street-tree-detailed-leaves-006cddf4",
+      "upstream_files_sha256": {
+        "maple.glb": "da7246dd7592afaebe66d1693c86a31b7322eebf47f9d7ac0a796eefc5218e18"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 1,
+      "kind": "birch",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/mature-silver-birch-tree-8e297753",
+      "upstream_files_sha256": {
+        "birch.glb": "b4ab6d194a76face4c1dedb54155ff111c0b479f67c6ac8ed6685ef29c8da155"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 2,
+      "kind": "spruce",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/mature-norway-spruce-tree-48c2566f",
+      "upstream_files_sha256": {
+        "spruce.glb": "96eb78cfa415d1fd763cc21e567683648082f1944d41216fce3e666bdc8a888c"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 3,
+      "kind": "scots",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/mature-scots-pine-tree-280307e1",
+      "upstream_files_sha256": {
+        "scots.glb": "b049751122260755d281e85ba9d9f9b370c61d4ca86e39378e6fa23570041bff"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 4,
+      "kind": "redmaple",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/japanese-maple-tree-565c1604",
+      "upstream_files_sha256": {
+        "redmaple.glb": "a6917442ee46555d320eab4342aced046a94ec0bb9b26a07e11fb88d92a6045f"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 5,
+      "kind": "shrub_01",
+      "source": "https://polyhaven.com/a/shrub_01",
+      "upstream_files_sha256": {
+        "shrub_01.bin": "a8646f51386c84b12a6be8324dd0c2357c393c9108aac911847a203cf490b426",
+        "shrub_01_1k.gltf": "c3bb3340687d46c684b9dab82f5b2f92b7b0fe761842423d3c9e19f59a839393",
+        "shrub_01_arm_1k.jpg": "8faecdc28d8f03ba0ac139be16e617e8bfd0778780ec1d7850812230378b89be",
+        "shrub_01_diff_1k.jpg": "fe60e639d694e1807c0a3ae97dd1d5a7e7b3f84e5fc32d0610b868ce48f36331",
+        "shrub_01_nor_gl_1k.jpg": "076870a39a4e21a364cf94566e6dd1852a29045fdf1f23393637235b19d1c2e8"
+      },
+      "license": "CC0-1.0"
+    },
+    {
+      "slot": 6,
+      "kind": "shrub_02",
+      "source": "https://polyhaven.com/a/shrub_02",
+      "upstream_files_sha256": {
+        "shrub_02.bin": "5c1b79da1cfdbac90599542ccd1f75ba433a3a4d356b1ea03655adb39b0e2c96",
+        "shrub_02_1k.gltf": "99de0a70fe88ad414615cc8d8e020617c8512e2abfe08b911b153a6fcc40d93e",
+        "shrub_02_arm_1k.jpg": "7186bf604d5c02f873aef6de2346cc06b6fa48f47d054edbef36d2c3772c0890",
+        "shrub_02_diff_1k.jpg": "9956eff294034d70516d867e9668428a23d782feb3d4c34061dce5e44bacd5a8",
+        "shrub_02_nor_gl_1k.jpg": "54c24e433365d5410223b7ebd2b33042b80831f80976e10768114db5ef6911d7"
+      },
+      "license": "CC0-1.0"
+    }
+  ]
+}

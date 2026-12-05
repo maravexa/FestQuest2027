@@ -11,6 +11,8 @@ const ARRIVAL := [
 	[Vector2(-72,-269),"hedge",1.04],[Vector2(-58,-276),"oak",0.86],
 	[Vector2(-54,-277.4),"hedge",0.85],[Vector2(-47,-279),"flowers",1.1],
 	[Vector2(-68,-303),"hedge",1.05],[Vector2(-52,-311),"oak",1.0],
+	[Vector2(-129,-249),"redmaple",1.0],[Vector2(-119,-252),"shrub_01",1.05],
+	[Vector2(-142,-253),"birch",0.86],[Vector2(-63,-279),"shrub_02",0.8],
 ]
 const HEIGHT_FLOOR := 86.0 # Avoid the lake shore; this is not a water mask.
 # Runtime palette is narrower than the authoring library. Keep active material/
@@ -19,12 +21,21 @@ const MODELS := {
 	"hedge": [preload(LIB+"roc-shrub-spire.glb"),1.14,0.9,66.0],
 	"flowers": [preload(LIB+"roc-shrub-leafy.glb"),0.64,1.0,60.0],
 }
-# Runtime does not reference the old hard-edged crown GLBs. Two tree atlas
-# styles share one draw per tile; the checked-in GLBs remain authoring assets.
-const TREES := {"oak":Vector2(11.1,8.8),"pine":Vector2(7.7,10.4)}
+# Directional cards share a single draw. Heights and widths are in world
+# metres; shrub cards join that batch rather than adding material passes.
+const TREES := {
+	"oak":Vector2(11.1,8.8),"pine":Vector2(7.7,10.4),"maple":Vector2(10.7,10.1),
+	"birch":Vector2(10.5,13.1),"spruce":Vector2(11.3,14.2),"scots":Vector2(12.0,14.1),
+	"redmaple":Vector2(10.4,4.56),
+}
+const SHRUB_CARDS := {"shrub_01":Vector2(2.24,0.55),"shrub_02":Vector2(3.65,1.38)}
+# First two carry the original 384-pixel azimuths. The rest index eight
+# views per style in the shared 192-pixel atlas. Preserve manifest order.
+const CARD_STYLES := ["oak","pine","maple","birch","spruce","scots","redmaple","shrub_01","shrub_02"]
 const TREE_SHADER := preload("res://ff27/shaders/rochester_foliage_impostor.gdshader")
 const OAK_TEXTURE := preload(LIB+"roc-oak-atlas.webp")
 const PINE_TEXTURE := preload(LIB+"roc-pine-atlas.webp")
+const SPECIES_TEXTURE := preload(LIB+"roc-species-atlas.webp")
 const CELL := 128
 const PROP_LIMIT := 9
 const CLEARANCE_CELL := 64.0
@@ -54,7 +65,7 @@ func mount_tile(root: Node3D, tile: Vector2i, roads: Dictionary, sample_height: 
 	var trees := []
 	for row: Dictionary in placements:
 		var local: Vector2 = row.position-o
-		if TREES.has(row.kind):
+		if TREES.has(row.kind) or SHRUB_CARDS.has(row.kind):
 			trees.append([local,row])
 			continue
 		var key := Vector2i(floori(local.x/CELL),floori(local.y/CELL))
@@ -86,6 +97,7 @@ func _mount_trees(parent: Node3D, trees: Array) -> void:
 		material.shader=TREE_SHADER
 		material.set_shader_parameter("oak",OAK_TEXTURE)
 		material.set_shader_parameter("conifer",PINE_TEXTURE)
+		material.set_shader_parameter("species",SPECIES_TEXTURE)
 		_tree_mesh.material=material
 	var mm := MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
@@ -96,11 +108,12 @@ func _mount_trees(parent: Node3D, trees: Array) -> void:
 	for i in trees.size():
 		var local: Vector2 = trees[i][0]
 		var entry: Dictionary = trees[i][1]
-		var shape: Vector2 = TREES[entry.kind]*entry.size
+		var shape: Vector2 = TREES.get(entry.kind,SHRUB_CARDS.get(entry.kind,Vector2.ONE))*entry.size
 		var pos := Vector3(local.x,entry.y-0.02,local.y)
 		var pose := Transform3D(Basis.from_scale(Vector3(shape.x,shape.y,1.0)),pos)
 		mm.set_instance_transform(i,pose)
-		mm.set_instance_custom_data(i,Color(1.0 if entry.kind=="pine" else 0.0,fposmod(entry.yaw/TAU,1.0),0,0))
+		mm.set_instance_custom_data(i,Color(float(CARD_STYLES.find(entry.kind))/8.0,
+			fposmod(entry.yaw/TAU,1.0),float(entry.get("tone",0.5)),0))
 		var bounds := AABB(pose.origin-Vector3(shape.x*0.5,0.7,shape.x*0.5),Vector3(shape.x,shape.y+1.4,shape.x))
 		extent = bounds if i==0 else extent.merge(bounds)
 	mm.custom_aabb=extent
@@ -164,12 +177,12 @@ func _place(tile: Vector2i, road_caps: Dictionary, buildings: Array[Rect2], samp
 			var variant: float = anchor[2]
 			var distance := _clear_distance(p,road_caps)
 			var margin := _footprint(label,variant)
-			if distance < 3.0+margin or buildings.any(func(b:Rect2)->bool: return b.grow(margin).has_point(p-origin)):
+			if (not TREES.has(label) and props >= PROP_LIMIT) or distance < 3.0+margin or buildings.any(func(b:Rect2)->bool: return b.grow(margin).has_point(p-origin)):
 				continue
 			var y := float(sample_height.call(p))
 			if is_finite(y) and y>HEIGHT_FLOOR:
 				placements.append({"position":p,"kind":label,"y":y,"size":variant,"yaw":seed_.randf_range(-PI,PI),
-					"clearance_m":distance,"arrival":true})
+					"clearance_m":distance,"arrival":true,"tone":_tone(p)})
 				props += int(not TREES.has(label))
 	# Per-tile jittered lattice, with lower density downtown and forest-like
 	# groups in the outer blocks. Never align trees to a checkerboard.
@@ -189,13 +202,15 @@ func _place(tile: Vector2i, road_caps: Dictionary, buildings: Array[Rect2], samp
 			var near_road := _clear_distance(p,road_caps)
 			if near_road < 3.0:
 				continue # shoulders, sidewalks, painted islands and interiors
-			var key := "oak"
-			if prop_roll < (0.18 if urban else 0.31):
-				key="pine"
-			elif props < PROP_LIMIT:
-				if prop_roll > 0.86:
+			var key := _tree_kind(prop_roll,urban,a_roll)
+			if props < PROP_LIMIT and prop_roll > 0.74:
+				if prop_roll>0.948:
 					key="flowers"
-				elif prop_roll > 0.74:
+				elif prop_roll>0.876:
+					key="shrub_01"
+				elif prop_roll>0.808:
+					key="shrub_02"
+				else:
 					key="hedge"
 			var footprint := _footprint(key,q)
 			if placements.any(func(item:Dictionary)->bool: return p.distance_to(item.position) < maxf(3.0,footprint+1.0)):
@@ -210,12 +225,12 @@ func _place(tile: Vector2i, road_caps: Dictionary, buildings: Array[Rect2], samp
 			# Drop steep banks/terrain edges. Sample the same triangle surface as
 			# the actual camera/play surface, not the coarse GIS elevation grid.
 			var y := float(sample_height.call(p))
-			var span := 2.5 if key in ["oak","pine"] else 0.75
+			var span := 2.5 if TREES.has(key) else 0.75
 			if not is_finite(y) or y < HEIGHT_FLOOR:
 				continue
 			if absf(float(sample_height.call(p+Vector2.RIGHT*span))-y)>span*0.58 or 					absf(float(sample_height.call(p+Vector2.DOWN*span))-y)>span*0.58:
 				continue
-			placements.append({"position":p,"kind":key,"y":y,"size":q,"yaw":yaw,"clearance_m":near_road})
+			placements.append({"position":p,"kind":key,"y":y,"size":q,"yaw":yaw,"clearance_m":near_road,"tone":_tone(p)})
 			props += int(not TREES.has(key))
 	return placements
 
@@ -232,8 +247,31 @@ func _clear_distance(p:Vector2,road_caps:Dictionary)->float:
 	return nearest
 
 
+static func _tree_kind(roll:float,urban:bool,tint_roll:float)->String:
+	var conifers := 0.16 if urban else 0.34
+	if roll < conifers:
+		if roll < conifers*0.36:
+			return "pine"
+		return "spruce" if roll<conifers*0.69 else "scots"
+	if urban and tint_roll<0.07:
+		return "redmaple"
+	if roll<conifers+0.15:
+		return "birch"
+	if roll<conifers+0.32:
+		return "maple"
+	return "oak"
+
+
+static func _tone(p:Vector2)->float:
+	return float(posmod(hash(Vector2i((p*7.0).round())),1024))/1023.0
+
+
 func _footprint(kind:String,scale_:float)->float:
-	return minf(5.0,(TREES[kind] as Vector2).x*0.44)*scale_ if TREES.has(kind) else float(MODELS[kind][2])*scale_
+	if TREES.has(kind):
+		return minf(5.0,(TREES[kind] as Vector2).x*0.44)*scale_
+	if SHRUB_CARDS.has(kind):
+		return (SHRUB_CARDS[kind] as Vector2).x*0.55*scale_
+	return float(MODELS[kind][2])*scale_
 
 
 func _palette(k: String) -> Array:

@@ -53,6 +53,34 @@ class RochesterGreenery(unittest.TestCase):
             self.assertEqual(len(silhouettes),8)
             self.assertIn("mipmaps/generate=true",Path(str(path)+".import").read_text())
 
+    def test_variety_atlas_packs_seven_cc0_sources_in_one_texture(self):
+        book = json.loads((PATH/"SPECIES_ATLAS.json").read_text())
+        path = PATH/book["file"]
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),book["sha256"])
+        self.assertLess(path.stat().st_size,1024*1024)
+        self.assertEqual(book["azimuth_degrees"],list(range(0,360,45)))
+        self.assertEqual([slot["kind"] for slot in book["slots"]],
+                         ["maple","birch","spruce","scots","redmaple","shrub_01","shrub_02"])
+        image = Image.open(path).convert("RGBA").getchannel("A")
+        self.assertEqual(image.size,(768,2688))
+        for index, row in enumerate(book["slots"]):
+            self.assertEqual(row["slot"],index)
+            self.assertEqual(row["license"],"CC0-1.0")
+            self.assertTrue(row["upstream_files_sha256"])
+            masks = set()
+            for i in range(8):
+                x, y = (i % 4) * 192, (2*index + i//4) * 192
+                a = image.crop((x,y,x+192,y+192)).point(lambda a:255 if a>=86 else 0)
+                masks.add(hashlib.sha256(a.tobytes()).hexdigest())
+                left,top,right,bottom = a.getbbox()
+                self.assertGreaterEqual(left,1)
+                self.assertGreaterEqual(top,1)
+                self.assertLessEqual(right,191)
+                self.assertGreaterEqual(bottom,185)
+                self.assertLessEqual(bottom,192)
+            self.assertEqual(len(masks),8)
+        self.assertIn("mipmaps/generate=true",Path(str(path)+".import").read_text())
+
     def test_no_far_mesh_is_brighter_different_material(self):
         for tree in ("oak","pine"):
             color_sets=[]

@@ -4,13 +4,19 @@
 blender --background -t 2 --python tools/bake_rochester_tree_atlas.py -- TREE.glb scratch/
 Pack the 8 cells (PNG files) in row order into a 4 × 2 atlas afterwards.
 """
+import argparse
 import math
 import sys
 from pathlib import Path
 import bpy
 from mathutils import Vector
 
-src, output = sys.argv[sys.argv.index("--")+1:]
+cli = argparse.ArgumentParser(description=__doc__)
+cli.add_argument("source")
+cli.add_argument("output")
+cli.add_argument("--size", type=int, choices=(192,384), default=384)
+args = cli.parse_args(sys.argv[sys.argv.index("--")+1:])
+src, output = args.source,args.output
 root = Path(output)
 root.mkdir(parents=True,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -31,8 +37,8 @@ scene.cycles.use_denoising=False
 scene.cycles.max_bounces=2
 scene.render.threads_mode="FIXED"
 scene.render.threads=2
-scene.render.resolution_x=384
-scene.render.resolution_y=384
+scene.render.resolution_x=args.size
+scene.render.resolution_y=args.size
 scene.render.pixel_aspect_x=width/height
 scene.render.pixel_aspect_y=1.0
 scene.render.resolution_percentage=100

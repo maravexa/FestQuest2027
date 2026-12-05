@@ -7,7 +7,9 @@ render_mode cull_disabled, depth_draw_opaque, specular_disabled;
 uniform sampler2D oak : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D conifer : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 varying flat vec2 atlas_cell;
-varying flat float needle;
+uniform sampler2D species : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+varying flat float style;
+varying flat float tone;
 
 void vertex() {
 	vec3 pos = MODEL_MATRIX[3].xyz;
@@ -19,14 +21,15 @@ void vertex() {
 	float yaw = atan(facing.x,facing.z);
 	float frame = mod(floor(yaw * (8.0 / TAU) + INSTANCE_CUSTOM.g * 8.0 + 0.5),8.0);
 	atlas_cell = vec2(mod(frame,4.0),floor(frame/4.0));
-	needle = INSTANCE_CUSTOM.r;
+	style = floor(INSTANCE_CUSTOM.r*8.0+0.5);
+	tone = INSTANCE_CUSTOM.b;
 	// Instance scale preserves each crown width and elevation. Tilting the
 	// plane toward a chase camera would float the root, so rotate about Y only.
 	vec3 sizes = vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),1.0);
 	MODELVIEW_MATRIX = VIEW_MATRIX*mat4(vec4(right*sizes.x,0.0),
 		vec4(0.0,sizes.y,0.0,0.0),vec4(facing,0.0),vec4(pos,1.0));
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-	if (distance_xz > 265.0) {
+	if (distance_xz > (style >= 7.0 ? 92.0 : 265.0)) {
 		VERTEX = vec3(0.0); // Per-instance range even inside a visible cell.
 	}
 }
@@ -35,12 +38,16 @@ void fragment() {
 	// Keep filtering inside the edge-padded tile, never into another pose.
 	vec2 uv = (atlas_cell + clamp(UV,vec2(0.007),vec2(0.993)))/vec2(4.0,2.0);
 	vec4 leaf;
-	if (needle > 0.5) {
+	if (style < 0.5) {
+		leaf = texture(oak,uv);
+	} else if (style < 1.5) {
 		leaf = texture(conifer,uv);
 	} else {
-		leaf = texture(oak,uv);
+		vec2 packed = atlas_cell + vec2(0.0,(style-2.0)*2.0);
+		vec2 pack_uv = (packed + clamp(UV,vec2(0.012),vec2(0.988)))/vec2(4.0,14.0);
+		leaf = texture(species,pack_uv);
 	}
-	ALBEDO = leaf.rgb * vec3(0.92,0.96,0.93);
+	ALBEDO = leaf.rgb * mix(vec3(0.87,0.92,0.96),vec3(1.02,1.0,0.93),tone);
 	ALPHA = leaf.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.34;
 	// Blend toward above to keep a physical response to overhead sun instead of
