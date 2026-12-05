@@ -56,3 +56,36 @@ python3 -m unittest discover -s tools -p test_compile_rochester_i490_ledger.py
 ```
 
 The source hash set covers the effective endpoint graph, every native observation and selected direct provenance files; it is a diagnostic fingerprint, not the runtime pack signature. The branch search can under-include missing/unlabeled non-ramp components that do not join an existing port; independently index interchanges, bridges and entrances. Next: verify independent centerlines/stripe endpoints/usable lane envelopes, tie unresolved station intervals to actual apron geometry and validate lane/AI/GPS movement continuity before any replacement generator is accepted.
+
+## Exact inventory width sections (review only)
+
+Export exact registered intervals rather than transferring the native paint
+samples back into the generator. Then merge identical source widths and
+shoulders across directed GIS rows in corridor station coordinates. The
+separate artifact does **not** shape an alignment, reconstruct a physical
+taper, assign ramp lane permissions, or feed the runtime:
+
+```bash
+scene=res://tools/audit_rochester_i490_lane_truth.tscn
+"$GODOT" --headless --path . "$scene" -- "$OUT/main.json" --network "$OUT/graph.jsonl" --inventory "$OUT/registered.jsonl"
+python3 tools/compile_rochester_i490_ledger.py "$OUT/graph.jsonl" "$OUT/main.json" "$OUT/ledger.json.gz"
+python3 tools/compile_rochester_i490_lane_intents.py "$OUT/ledger.json.gz" "$OUT/registered.jsonl" "$OUT/intents.json.gz"
+PYTHONPATH=tools python3 -m unittest discover -s tools -p 'test_compile_rochester_i490*.py'
+```
+
+For the current native export this gives 449 spans across eight mainline
+chains; one identical cross-section spans 39 source rows. The spans
+partition 52.873 directional km into 42.342 km with registered through-width
+intent outside authored forks, 4.593 km on protected fork rows, and 5.938 km
+without applicable exact inventory outside those rows. These are exact
+source-band/whole-fork categories, not the rendered-strip bins above.
+The rounded source bands may weld endpoints within 2 mm. Longer gaps and
+ambiguous travel direction stay explicit; conflicting overlapping evidence
+or a different exact source port fails the build. The 34 registered
+lane-count changes and 267 width/shoulder changes between adjacent known
+sections are marked as unverified and include a source coordinate for the
+next inspection. That coordinate is **not** the physical taper. Use
+independent pavement and stripe evidence to constrain where each real
+transition starts, ends and preserves the adjacent through lanes. Build
+actual continuous cross-sections from those constraints before cutting
+tiles. No runtime behavior or playtest readiness changes here.

@@ -45,11 +45,23 @@ func _ready()->void:
 		if graph_i+1>=args.size():get_tree().quit(2);return
 		graph=FileAccess.open(args[graph_i+1],FileAccess.WRITE)
 		if graph==null:get_tree().quit(2);return
+	var inventory_export:FileAccess
+	var inventory_i:=args.find("--inventory")
+	if inventory_i>=0:
+		if inventory_i+1>=args.size():get_tree().quit(2);return
+		inventory_export=FileAccess.open(args[inventory_i+1],FileAccess.WRITE)
+		if inventory_export==null:get_tree().quit(2);return
 	var encoded:Dictionary={"source_rows":0,"source_m":0.0,"ris_m":0.0,"strips":0,"rendered_m":0.0,
 		"status_m":{},"status_strips":{},"source_lane_m":{},"source_width_m":{},"native_through_lane_m":{},
 		"max_offset_m":0.0,"flag_m":{},"flag_strips":{},"all_records":[]}
 	for tile:String in boot.roads:
 		for row:Array in boot.roads[tile]:
+			if inventory_export!=null and str(row[7])=="I-490":
+				var exact_bands:Array=row[10][Lanes.TABLE_FIELD] if Lanes.has(row) else []
+				var spec:=Fork.get_spec(row)
+				inventory_export.store_line(JSON.stringify({
+					"row":row_id(row),"a":port_id(row,true),"b":port_id(row,false),"flow":str(row[8]),
+					"fork":str(spec.get("site",{}).get("id","")),"bands":exact_bands}))
 			if graph!=null:
 				var f:=Fork.get_spec(row)
 				var e:Dictionary={"id":row_id(row),"source":str(row[9]),"a":port_id(row,true),"b":port_id(row,false),
@@ -143,6 +155,7 @@ func _ready()->void:
 	var collected:bool=encoded.source_rows>0 and encoded.strips>0 and (encoded.ris_m>0. or subset_i>=0)
 	encoded["lane_evidence_clear"]=collected and encoded.flag_strips.is_empty()
 	if graph!=null:graph.close()
+	if inventory_export!=null:inventory_export.close()
 	if not args.is_empty() and not args[0].begins_with("--"):
 		var dst:=FileAccess.open(args[0],FileAccess.WRITE)
 		if dst==null: get_tree().quit(2);return
