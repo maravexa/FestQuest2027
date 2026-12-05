@@ -21,6 +21,7 @@ class PedestrianContact extends StaticBody3D:
 	func receive_rochester_impact(_where: Vector3, _velocity: Vector3, closing: float) -> void:
 		contacts += 1
 		closing_speed = closing
+		set_deferred("collision_layer",0)
 
 
 func _ready() -> void:
@@ -40,7 +41,9 @@ func _run() -> void:
 		await _wall_strike(result[0],result[1],result[2])
 	wall.queue_free()
 	await get_tree().physics_frame
-	await _pedestrian_probe(car)
+	await _pedestrian_probe(car,20.0,0.71,29.0)
+	await _pedestrian_probe(bike,25.0,0.26,22.0)
+	await _fallen_bike_runout(bike)
 	await _two_vehicle_probe(car,bike)
 	await _debris_probe(car)
 	await _hard_landing_probe(car,7.0,false)
@@ -86,7 +89,7 @@ func _wall_strike(ride: CharacterBody3D, speed: float, should_eject: bool) -> vo
 	await _hold(2)
 
 
-func _pedestrian_probe(car: CharacterBody3D) -> void:
+func _pedestrian_probe(ride:CharacterBody3D,lane_x:float,offset:float,speed:float)->void:
 	var pedestrian := PedestrianContact.new()
 	pedestrian.collision_layer = Vehicle.PEDESTRIAN_CONTACT_LAYER
 	pedestrian.collision_mask = 0
@@ -97,16 +100,64 @@ func _pedestrian_probe(car: CharacterBody3D) -> void:
 	collider.shape = capsule
 	pedestrian.add_child(collider)
 	add_child(pedestrian)
-	pedestrian.global_position=Vector3(20.0,0.80,-9.0)
-	var actor := _seat(car,Vector3(20.0,0.19,-3.0))
+	pedestrian.global_position=Vector3(lane_x+offset,0.80,-15.0)
+	var actor := _seat(ride,Vector3(lane_x,0.19,-3.0))
 	await _hold(12)
-	_seed(car,12.0)
-	await _hold(65)
-	_check("separate pedestrian layer gets one deferred real contact, not proximity (%.2f m/s)" %
-		pedestrian.closing_speed,pedestrian.contacts==1 and pedestrian.closing_speed>8.0)
-	_retire_driver(car,actor)
+	_seed(ride,speed)
+	var inbound:=Vector3.ZERO
+	var outbound:=Vector3.ZERO
+	for i:int in range(70):
+		inbound=ride._motion
+		await get_tree().physics_frame
+		if pedestrian.contacts>0:
+			outbound=ride._motion
+			break
+	var lost:=inbound.length()-outbound.length()
+	var turn:=rad_to_deg(inbound.angle_to(outbound)) if not outbound.is_zero_approx() else 180.0
+	_check("%s actual offset pedestrian contact keeps course (%.2f°), slows %.2f m/s" %
+		[ride.name,turn,lost],pedestrian.contacts==1 and pedestrian.closing_speed>8.0
+		and turn<0.25 and lost>0.4 and lost<speed*0.20 and ride.driver==actor)
+	await _hold(10)
+	_check("%s clears pedestrian position without rebound or repeated contact" % ride.name,
+		ride.global_position.z < -15.0 and absf(ride.global_position.x-lane_x)<0.36 and pedestrian.contacts==1)
+	_retire_driver(ride,actor)
 	pedestrian.queue_free()
 	await _hold(2)
+
+
+func _fallen_bike_runout(bike:CharacterBody3D)->void:
+	var runs:Array[Dictionary]=[]
+	for spec:Array in [[Vector3(4.8,0,-3.6),0.0],[Vector3(4.8,0,-20.0),3.2]]:
+		var actor:=_seat(bike,Vector3(-6.0,0.19,74.0))
+		await _hold(12)
+		var begin:=bike.global_position
+		bike._motion=spec[0]
+		bike.velocity=Vector3(spec[0].x,spec[1],spec[0].z)
+		bike._eject_rider(Vector3(3,1,-2))
+		var rise:=0.0
+		var air:=0
+		var side_after_air:=0.0
+		for i:int in range(420):
+			await get_tree().physics_frame
+			rise=maxf(rise,bike.global_position.y-begin.y)
+			if not bike.is_on_floor():
+				air+=1
+				side_after_air=bike.global_position.x-begin.x
+			if not bike._settling_unoccupied:
+				break
+		var d:=bike.global_position-begin
+		var roll:=absf(bike._chassis.rotation.z)
+		runs.append({"m":Vector2(d.x,d.z).length(),"side":absf(d.x),"rise":rise,"air":air})
+		var ground_side:=absf(d.x-side_after_air)
+		_check("fallen bike settles leaned; ground drift %.2f m (%.2f m including air)" %
+			[ground_side,absf(d.x)],not bike._settling_unoccupied and bike.is_on_floor()
+			and ground_side<1.6 and roll>0.65)
+		_retire_driver(bike,actor)
+		await _hold(3)
+	var low:=runs[0];var high:=runs[1]
+	_check("seeded ejection runout scales with energy: low %.2f m, fast %.2f m, fast airborne %d ticks" %
+		[low.m,high.m,high.air],low.m>0.2 and low.m<4.0 and high.m>low.m*2.0
+		and high.air>3 and high.rise>0.12 and low.rise<0.10)
 
 
 func _two_vehicle_probe(car: CharacterBody3D,bike: CharacterBody3D) -> void:

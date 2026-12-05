@@ -37,6 +37,7 @@ var _crest_airborne := false
 var _crest_release_remaining := 0.0
 var _intake_wet := false
 var _settling_unoccupied := false
+var _bike_fallen_side := 0.0
 var _rear_brake := 0.0
 var _steering := 0.0
 var _camera_zoom_target: float
@@ -97,6 +98,11 @@ const RIDER_EJECT_CLOSING_SPEED := 11.0
 const HARD_LANDING_MIN_SPEED := 7.6
 const BIKE_HARD_LANDING_EJECT_SPEED := 13.5
 const IMPACT_CONTROL_RECOVERY := 0.26
+# Grounded frame/peg contact scrubs speed much faster than an upright tire.
+# An airborne bike is still ballistic and can rebound from hard landings.
+const BIKE_FALLEN_FORWARD_DRAG := 4.8
+const BIKE_FALLEN_SIDE_DRAG := 9.3
+const BIKE_FALLEN_LEAN := 0.98
 # Height above tire contact at which water covers each archetype's intake.
 # Hysteresis avoids restarting power on every ripple. Not real vehicle specs.
 const BIKE_INTAKE_M := 0.74
@@ -331,6 +337,9 @@ func try_enter(player: CharacterBody3D, animated: bool = false) -> bool:
 			return false
 	driver = player
 	_settling_unoccupied = false
+	_bike_fallen_side = 0.0
+	if motorcycle:
+		_chassis.rotation.z = 0.0
 	_cruise_requested = false
 	_cruise_limit_mph = 0
 	_build_controller = player.get_parent().get_node_or_null("BuildModeController") as BuildModeController
@@ -669,6 +678,9 @@ func reset_developer_motion() -> void:
 	_crest_release_remaining = 0.0
 	_intake_wet = false
 	_settling_unoccupied = false
+	_bike_fallen_side = 0.0
+	if motorcycle and is_instance_valid(_chassis):
+		_chassis.rotation.z = 0.0
 	_rear_brake = 0.0
 	_steering = 0.0
 	floor_snap_length = ROAD_SNAP_LENGTH
@@ -878,9 +890,14 @@ func _water_drag_factor(speed:float, immersion:float, dt:float)->float:
 func _settle_without_driver(dt:float)->void:
 	var wet:=_wheel_immersion(global_position)
 	_motion *= _water_drag_factor(_motion.length(),wet,dt)
-	_forward_speed = _motion.dot(-global_basis.z)
 	if is_on_floor():
-		_motion=_motion.move_toward(Vector3.ZERO,dt*_road_coast_rate(_motion.length()))
+		if motorcycle and _bike_fallen_side!=0.0:
+			var longitudinal := _motion.project(-global_basis.z)
+			var sideways := _motion-longitudinal
+			_motion = longitudinal.move_toward(Vector3.ZERO,dt*BIKE_FALLEN_FORWARD_DRAG) 				+ sideways.move_toward(Vector3.ZERO,dt*BIKE_FALLEN_SIDE_DRAG)
+		else:
+			_motion=_motion.move_toward(Vector3.ZERO,dt*_road_coast_rate(_motion.length()))
+	_forward_speed = _motion.dot(-global_basis.z)
 	if not world_map.ready_for_motion(global_position+_motion*dt):
 		return
 	var d:=smoothstep(0.04,1.15,wet)
@@ -895,7 +912,15 @@ func _settle_without_driver(dt:float)->void:
 	if is_on_floor() and not rebound:
 		floor_snap_length = ROAD_SNAP_LENGTH
 	if motorcycle:
+		var fallen:=_bike_fallen_side!=0.0
+		var roll_target:=_bike_fallen_side*BIKE_FALLEN_LEAN*(1.0 if is_on_floor() and not rebound else 0.48)
+		_chassis.rotation.z=lerpf(_chassis.rotation.z,roll_target,1.0-exp(-12.0*dt))
 		_align_bike_visual(dt,is_on_floor())
+		# Complete the settled pose even for an impact whose speed reaches
+		# zero before the visual spring would ordinarily stop ticking.
+		if fallen and is_on_floor() and not rebound and _motion.length_squared()<0.01:
+			_chassis.rotation.z=roll_target
+			_align_bike_visual(0.0,true)
 	if is_on_floor() and not rebound and velocity.y<=0.10 and _motion.length_squared()<0.01:
 		_motion=Vector3.ZERO
 		_forward_speed=0.0
@@ -1140,6 +1165,10 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 	var bounce := Vector3.ZERO
 	var pending_ejection := Vector3.ZERO
 	var strongest_rider_impulse := 0.0
+	var now := Time.get_ticks_msec()
+	var soft_contact := false
+	var pedestrian_loss := 0.0
+	var flat_incoming := Vector3(incoming.x,0.0,incoming.z)
 	for i in get_slide_collision_count():
 		var contact := get_slide_collision(i)
 		var surface_normal := contact.get_normal()
@@ -1161,9 +1190,16 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 			hits[id] = [contact,closing]
 		var pedestrian := other.has_method(&"receive_rochester_impact") \
 			and not other.has_method(&"receive_rochester_vehicle_impact")
-		var restitution := 0.12 if pedestrian else 0.25
-		# Non-moving walls are effectively infinite mass. Standing people,
-		# movable vehicles, and authored breakaway fixtures use game inertia.
+		if pedestrian:
+			# Transfer a small amount of speed along the incoming travel
+			# vector; the capsule's side normal must not steer the chassis.
+			# Repeated slides on the same actor are one contact, not new hits.
+			soft_contact=true
+			if now>=int(_impact_dispatch_cooldowns.get(id,0)):
+				pedestrian_loss=maxf(pedestrian_loss,closing*(0.16 if motorcycle else 0.075))
+			continue
+		# Non-moving walls are effectively infinite mass. Movable vehicles
+		# and authored breakaway fixtures use their own game inertia.
 		var transfer := 1.0
 		if other.has_method(&"rochester_chassis_inertia"):
 			var inertia: float = other.call(&"rochester_chassis_inertia")
@@ -1176,28 +1212,27 @@ func _resolve_crash_contacts(incoming: Vector3) -> void:
 			# share here to keep fallen hardware lighter than either chassis.
 			var inertia := clampf(other.mass*0.10,0.045,0.21)
 			transfer = inertia/(inertia+rochester_chassis_inertia())
-		elif pedestrian:
-			transfer = 0.28 if motorcycle else 0.10
 		var transferred := closing*transfer
 		if transferred > strongest:
 			strongest = transferred
-			bounce = Vector3(incoming.x,0.0,incoming.z)+normal*transferred*(1.0+restitution)
+			bounce = flat_incoming+normal*transferred*1.25
 		if transferred > strongest_rider_impulse:
 			strongest_rider_impulse = transferred
 			pending_ejection = (relative*0.36+normal*transferred*0.67).limit_length(10.0)
 			pending_ejection.y = clampf(transferred*0.12,0.8,2.0)
-	if strongest <= 0.0:
+	if strongest <= 0.0 and not soft_contact:
 		_motion = Vector3(velocity.x,0.0,velocity.z)
 		_forward_speed = _motion.dot(-global_basis.z)
 		return
-	_motion = bounce
+	# A simultaneous solid contact still takes precedence over a soft one.
+	_motion = bounce if strongest > 0.0 else flat_incoming.move_toward(Vector3.ZERO,pedestrian_loss)
 	_forward_speed = clampf(_motion.dot(-global_basis.z),-top_speed,top_speed)
 	velocity.x = _motion.x
 	velocity.z = _motion.z
-	_impact_recovery = IMPACT_CONTROL_RECOVERY
+	if strongest>0.0:
+		_impact_recovery = IMPACT_CONTROL_RECOVERY
 	cancel_autopilot("Autopilot off: collision")
 	# Defer receiver changes until the current physics contact iteration ends.
-	var now := Time.get_ticks_msec()
 	for id: int in _impact_dispatch_cooldowns.keys():
 		if now >= _impact_dispatch_cooldowns[id]:
 			_impact_dispatch_cooldowns.erase(id)
@@ -1290,6 +1325,10 @@ func _eject_rider(impulse_velocity: Vector3) -> void:
 	get_tree().create_timer(0.55,false,true).timeout.connect(_clear_rider_clearance.bind(weakref(passenger)),CONNECT_ONE_SHOT)
 	if not _release_driver_at(true,best,true):
 		return
+	# The rider and chassis now have independent trajectories. Keep this
+	# tick's physical rebound, then scrub frame contact only on the ground.
+	if motorcycle:
+		_bike_fallen_side=-1.0 if side.dot(global_basis.x)>0.0 else 1.0
 	driver_ejected.emit(passenger,impulse_velocity)
 	HumanoidRagdoll.start_rider(passenger,impulse_velocity)
 

@@ -33,18 +33,26 @@ func _exercise() -> void:
 		_check("E from actual controls mounts sedan", false)
 		tree.quit(1)
 		return
-	var actor := await _create_walker(map, course + Vector3(0, 0, -8.0))
+	var actor := await _create_walker(map, course + Vector3(0.48, 0, -8.0))
 	if actor.is_empty():
 		_check("Character Creator pedestrian available on test walk", false)
 		tree.quit(1)
 		return
-	_drive(car, 11.0)
+	_drive(car, 24.0)
+	var before_walk_contact := Vector3.ZERO
 	for tick in 85:
+		before_walk_contact=car._motion
+		await tree.physics_frame
 		if actor.has("ragdoll"):
 			break
-		await tree.physics_frame
 	_check("sedan physical player-controlled contact knocks down the actual Character Creator walker",
 		actor.has("ragdoll") and float(actor.health) < 100.0 and not actor.hitbox.impact_enabled)
+	var after_walk_contact:Vector3=car._motion
+	var slowdown:=before_walk_contact.length()-after_walk_contact.length()
+	var deviation:=rad_to_deg(before_walk_contact.angle_to(after_walk_contact))
+	print("ROCHESTER_LIVE_PEDESTRIAN_CONTACT speed_loss=",slowdown," heading_change_deg=",deviation)
+	_check("live pedestrian hit slows the sedan but does not deflect it",
+		deviation<0.25 and slowdown>0.4 and slowdown<4.0 and after_walk_contact.z<-12.0)
 	car.release_driver(true)
 	actor.node.get_parent().queue_free()
 	await tree.physics_frame
