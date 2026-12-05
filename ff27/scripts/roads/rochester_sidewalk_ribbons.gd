@@ -3,18 +3,24 @@
 extends RefCounted
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Corners = preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
+const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const WALK_WIDTH := 1.85
 const CURB_RISE := 0.145
 const END_SETBACK := 1.1
+const CLOSED_WALK_TAPER_M := 1.3
 
 
-static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable()) -> Dictionary:
+static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}) -> Dictionary:
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
+	var tactile:=SurfaceTool.new()
+	var tactile_count:=0
+	var bank_only:=false
 	var cap := 0
 	var walk_paths: Array = []
 	walk.begin(Mesh.PRIMITIVE_TRIANGLES)
 	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tactile.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var offset := Vector3(origin.x,0,origin.y)
 	for run: Dictionary in runs:
 		if tick.is_valid():
@@ -22,48 +28,99 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		var sections: Array = run.sections
 		if run.get("west_main",false) or sections.size() < 2 or not Kit.eligible_walk(run.row):
 			continue
-		var start: float = sections[0].station
-		var finish: float = sections[-1].station
-		var length := absf(finish-start)
-		# Compute each clearance only once per road end/side, not per tessellated segment.
+		# Use the plan's exact approach length (centreline arclength, not UV stations).
+		var station := PackedFloat32Array([0.0])
+		for i in range(1,sections.size()):
+			var delta:Vector3=_mid(sections[i])-_mid(sections[i-1])
+			station.append(station[-1]+Vector2(delta.x,delta.z).length())
+		var length:=float(station[-1])
+		var crossing:Dictionary=curb_crossings.get(run.row,{})
+		var ranges:Array[Vector2]=[]
+		if crossing.has(true):
+			var span:Vector2=crossing[true]
+			ranges.append(Ramps.range_for(span.x,span.y))
+		if crossing.has(false):
+			var span:Vector2=crossing[false]
+			ranges.append(Ramps.range_for(length-span.y,length-span.x))
 		var clearance := {1:Vector2(_setback(run,sections[0],true,1),_setback(run,sections[-1],false,1)),
 			-1:Vector2(_setback(run,sections[0],true,-1),_setback(run,sections[-1],false,-1))}
 		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
+		var bank_segments:Array=run.get("banks",[])
 		for i in range(1, sections.size()):
 			var a: Dictionary = sections[i-1]
 			var b: Dictionary = sections[i]
-			var da := absf(float(a.station)-start)
-			var db := absf(float(b.station)-start)
+			var da:float=station[i-1]
+			var db:float=station[i]
 			if db-da < 0.001:
 				continue
+			var banked:=banks!=null and sampler!=null and (bank_segments.is_empty() or bool(bank_segments[i-1]))
 			for side: int in [1,-1]:
 				var ends: Vector2 = clearance[side]
 				var inset_a := ends.x
 				var inset_b := ends.y
-				if length-inset_a-inset_b < 0.30:
+				var lo:=maxf(da,inset_a)
+				var hi:=minf(db,length-inset_b)
+				if length-inset_a-inset_b<0.30 or hi-lo<0.001:
+					if banked:
+						_bank(banks,sampler,a,b,0.0,1.0,side,offset)
+						bank_only=true
 					continue
-				var lo := clampf((inset_a-da)/(db-da),0.0,1.0)
-				var hi := clampf((length-inset_b-da)/(db-da),0.0,1.0)
-				if hi-lo < 0.001:
-					continue
-				var q0 := _section(a,b,lo,side,offset)
-				var q1 := _section(a,b,hi,side,offset)
-				var path: PackedVector3Array=paths[side]
-				var center_a:=q0[1].lerp(q0[2],0.48)+offset
-				var center_b:=q1[1].lerp(q1[2],0.48)+offset
-				if path.is_empty():
-					path.append(center_a)
-				path.append(center_b)
-				paths[side]=path
-				var av := lerpf(float(a.station),float(b.station),lo)
-				var bv := lerpf(float(a.station),float(b.station),hi)
-				_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,1.85,Vector3.UP)
-				_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP)
-				if banks!=null and sampler!=null:
-					var a_out:=Vector2(q0[2].x-q0[1].x,q0[2].z-q0[1].z)
-					var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
-					sampler.emit(banks,sampler.apron(q0[2]+offset,a_out),sampler.apron(q1[2]+offset,b_out),offset)
-				cap += 1
+				var cuts:Array[float]=[lo,hi]
+				for pos:float in [inset_a+CLOSED_WALK_TAPER_M,length-inset_b-CLOSED_WALK_TAPER_M]:
+					if pos>lo and pos<hi:
+						cuts.append(pos)
+				for ramp:Vector2 in ranges:
+					for pos:float in Ramps.split(lo,hi,ramp):
+						if not cuts.has(pos):
+							cuts.append(pos)
+				cuts.sort()
+				if banked and lo>da+0.001:
+					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset)
+				if banked and hi<db-0.001:
+					_bank(banks,sampler,a,b,(hi-da)/(db-da),1.0,side,offset)
+				for k in range(1,cuts.size()):
+					var sa:=cuts[k-1]
+					var sb:=cuts[k]
+					if sb-sa<0.001:
+						continue
+					var lip_a:=CURB_RISE
+					var lip_b:=CURB_RISE
+					var pad_start:float=INF
+					for ramp:Vector2 in ranges:
+						lip_a=minf(lip_a,Ramps.lip_at(sa,ramp,CURB_RISE))
+						lip_b=minf(lip_b,Ramps.lip_at(sb,ramp,CURB_RISE))
+						if Ramps.on_plateau((sa+sb)*.5,ramp):
+							pad_start=ramp.x
+					# Junction corners own the exact full-height mouth cross-section.
+					# Ramp blend must converge back to it, including across tile ownership.
+					lip_a=lerpf(CURB_RISE,lip_a,smoothstep(0.0,.55,minf(sa,length-sa)))
+					lip_b=lerpf(CURB_RISE,lip_b,smoothstep(0.0,.55,minf(sb,length-sb)))
+					var ta:float=(sa-da)/(db-da)
+					var tb:float=(sb-da)/(db-da)
+					var taper_a:=_taper(sa,length,inset_a,inset_b)
+					var taper_b:=_taper(sb,length,inset_a,inset_b)
+					var q0:=_section(a,b,ta,side,offset,lip_a,taper_a)
+					var q1:=_section(a,b,tb,side,offset,lip_b,taper_b)
+					var path:PackedVector3Array=paths[side]
+					var center_a:=q0[1].lerp(q0[2],0.48)+offset
+					var center_b:=q1[1].lerp(q1[2],0.48)+offset
+					if path.is_empty():
+						path.append(center_a)
+					path.append(center_b)
+					paths[side]=path
+					var av:=lerpf(float(a.station),float(b.station),ta)
+					var bv:=lerpf(float(a.station),float(b.station),tb)
+					_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,WALK_WIDTH,Vector3.UP)
+					_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP)
+					if is_finite(pad_start) and minf(taper_a,taper_b)>.99:
+						var p:=Ramps.pad(q0[1],q0[2],q1[1],q1[2])
+						_quad(tactile,p[0],p[1],p[2],p[3],sa-pad_start,sb-pad_start,0.0,Ramps.PAD_DEPTH_M,Vector3.UP)
+						tactile_count+=1
+					if banked:
+						var a_out:=Vector2(q0[2].x-q0[1].x,q0[2].z-q0[1].z)
+						var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
+						sampler.emit(banks,sampler.apron(q0[2]+offset,a_out if taper_a>.001 else _out(a,b,ta,side)),sampler.apron(q1[2]+offset,b_out if taper_b>.001 else _out(a,b,tb,side)),offset)
+					cap+=1
 		for side: int in [1,-1]:
 			var path: PackedVector3Array=paths[side]
 			if path.size()>=2 and path[0].distance_to(path[-1])>=10.0:
@@ -76,12 +133,16 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 	else:
 		cap += Corners.emit(walk,curb,patches,origin,banks,sampler)
 	if cap == 0:
-		return {}
+		return {"bank_only":true} if bank_only else {}
 	walk.index()
 	if tick.is_valid():
 		await tick.call()
 	curb.index()
-	return {"walk":walk.commit(),"curb":curb.commit(),"strips":cap,"walk_paths":walk_paths}
+	var result:Dictionary={"walk":walk.commit(),"curb":curb.commit(),"strips":cap,"walk_paths":walk_paths}
+	if tactile_count>0:
+		tactile.index()
+		result["tactile"]=tactile.commit()
+	return result
 
 
 static func _setback(run: Dictionary, section: Dictionary, start: bool, side: int) -> float:
@@ -97,7 +158,28 @@ static func _setback(run: Dictionary, section: Dictionary, start: bool, side: in
 	return maxf(END_SETBACK, float(section.width)+WALK_WIDTH+1.3-already_trimmed)
 
 
-static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3) -> Array[Vector3]:
+static func _taper(station:float,length:float,inset_a:float,inset_b:float)->float:
+	var a:=smoothstep(0.0,CLOSED_WALK_TAPER_M,station-inset_a) if inset_a>0.0 else 1.0
+	var b:=smoothstep(0.0,CLOSED_WALK_TAPER_M,length-inset_b-station) if inset_b>0.0 else 1.0
+	return minf(a,b)
+
+
+static func _out(a:Dictionary,b:Dictionary,t:float,side:int)->Vector2:
+	var across:Vector3=(((a.left as Vector3).lerp(b.left,t)-(a.right as Vector3).lerp(b.right,t)))*side
+	return Vector2(across.x,across.z)
+
+
+static func _mid(frame:Dictionary)->Vector3:
+	return (frame.left+frame.right)*.5
+
+
+static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary,lo:float,hi:float,side:int,shift:Vector3)->void:
+	var near:Vector3=(a.left as Vector3).lerp(b.left,lo) if side==1 else (a.right as Vector3).lerp(b.right,lo)
+	var far:Vector3=(a.left as Vector3).lerp(b.left,hi) if side==1 else (a.right as Vector3).lerp(b.right,hi)
+	sampler.emit(banks,sampler.edge_section(near,_mid(a).lerp(_mid(b),lo)),sampler.edge_section(far,_mid(a).lerp(_mid(b),hi)),shift)
+
+
+static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3,lip:float=CURB_RISE,taper:float=1.0) -> Array[Vector3]:
 	var plus: Vector3 = a.left.lerp(b.left,t)
 	var minus: Vector3 = a.right.lerp(b.right,t)
 	var edge := plus if side==1 else minus
@@ -107,19 +189,24 @@ static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vecto
 	# Retain the miter length in a joined edge pair instead of normalizing it:
 	# a bend's outside shoulder then meets its neighboring strip along one exact segment.
 	var half := maxf(0.1,lerpf(float(a.width),float(b.width),t))
-	outward *= 0.5/half
-	var inner := edge-shift+Vector3.UP*CURB_RISE
-	return [edge-shift,inner+outward*Corners.BEVEL_M,inner+outward*WALK_WIDTH+Vector3.UP*0.012]
+	outward *= 0.5/half*taper
+	var inner := edge-shift+Vector3.UP*(lip*taper)
+	return [edge-shift,inner+outward*Corners.BEVEL_M,inner+outward*WALK_WIDTH+Vector3.UP*(0.012*taper)]
 
 
 static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,
 		s0: float,s1: float,w0: float,w1: float,normal: Vector3) -> void:
 	var points := [a,b,c,d]
 	var uv := [Vector2(w0,s0),Vector2(w1,s0),Vector2(w1,s1),Vector2(w0,s1)]
-	var n := (b-a).cross(d-a).normalized()
+	var raw := (b-a).cross(d-a)
+	if raw.length_squared()<1e-12:
+		raw=(c-b).cross(d-b)
+	if raw.length_squared()<1e-12:
+		return
+	var n := raw.normalized()
 	if n.dot(normal) < 0.0:
 		n = -n
-	var winding := [0,2,1,0,3,2] if (b-a).cross(d-a).dot(normal)>0.0 else [0,1,2,0,2,3]
+	var winding := [0,2,1,0,3,2] if raw.dot(normal)>0.0 else [0,1,2,0,2,3]
 	for i: int in winding:
 		tool.set_normal(n)
 		tool.set_uv(uv[i])

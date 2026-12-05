@@ -2,6 +2,7 @@
 ## not a claim about municipal survey dimensions. All points are map meters.
 extends RefCounted
 
+const CurbRamps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const SourceBinding = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SIDEWALK_M := 2.1
 const CURB_WIDTH_M := 0.17
@@ -38,6 +39,7 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 	var curb_grades := PackedVector3Array()
 	var scoring := PackedVector3Array()
 	var crossings := PackedVector3Array()
+	var tactile:Array[Dictionary]=[]
 	var corner_count := 0
 	for i in range(arms.size()):
 		var a: Dictionary = arms[i]
@@ -81,22 +83,36 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		b.left_outer_height = (ha+hb)*0.5
 		corner_count += 1
 	for arm in arms:
-		_strip(walks,curb,shoulders,curb_grades,scoring,arm,-1.0,deck_at,terrain_at)
-		_strip(walks,curb,shoulders,curb_grades,scoring,arm,1.0,deck_at,terrain_at)
+		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,-1.0,deck_at,terrain_at)
+		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,1.0,deck_at,terrain_at)
 		_crosswalk(crossings,arm,deck_at)
 	return {"walks": walks,"curbs": curb,"shoulders": shoulders,"scoring": scoring,
-		"crossings": crossings,"curb_grades":curb_grades,"corners": corner_count,"arms": arms}
+		"crossings":crossings,"tactile":tactile,"curb_grades":curb_grades,"corners": corner_count,"arms": arms}
 
 
 static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders: PackedVector3Array,
-		curb_grades: PackedVector3Array, scoring: PackedVector3Array, arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
+		curb_grades: PackedVector3Array, scoring: PackedVector3Array, tactile:Array[Dictionary],arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
 	var first: float = arm.corner_left if side < 0.0 else arm.corner_right
 	var end: float = arm.length-0.12
 	var n := maxi(1,ceili((end-first)/SIDEWALK_STEP_M))
+	var plateau:=ramp_plateau(first)
+	var cuts:Array[float]=[first,end]
+	for i in range(1,n):
+		cuts.append(lerpf(first,end,float(i)/float(n)))
+	for point:float in CurbRamps.split(first,end,plateau):
+		if not cuts.has(point):
+			cuts.append(point)
+	cuts.sort()
 	var old := _section(arm,first,first,end,side,deck_at,terrain_at)
-	for i in range(1,n+1):
-		var station := lerpf(first,end,float(i)/float(n))
-		var next := _section(arm,station,first,end,side,deck_at,terrain_at)
+	for i in range(1,cuts.size()):
+		var station:=cuts[i]
+		var previous:=cuts[i-1]
+		if station-previous<.001:
+			continue
+		var lip:=ramp_lip(station,first)
+		var next := _section(arm,station,first,end,side,deck_at,terrain_at,lip)
+		if CurbRamps.on_plateau((station+previous)*.5,plateau):
+			tactile.append({"quad":CurbRamps.pad(old[0],old[1],next[0],next[1]),"from":previous-plateau.x,"to":station-plateau.x})
 		_quad(walk,old[0],next[0],next[1],old[1])
 		_quad(shoulders,old[1],next[1],next[2],old[2])
 		# Concrete at the curb bevel and collision come from the same faces.
@@ -107,7 +123,7 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 		var band_a: Vector3 = old[0].move_toward(old[1],CURB_WIDTH_M)+Vector3.UP*0.006
 		var band_b: Vector3 = next[0].move_toward(next[1],CURB_WIDTH_M)+Vector3.UP*0.006
 		_quad(curb,old[0]+Vector3.UP*0.006,next[0]+Vector3.UP*0.006,band_b,band_a)
-		if i < n-1:
+		if i < cuts.size()-1 and not CurbRamps.on_plateau(station,plateau):
 			var lo: Vector3 = band_b+(next[1]-next[0]).normalized()*0.08
 			var hi: Vector3 = next[1]+Vector3.UP*0.008
 			var along := _xyz(arm.dir*0.037,0.0)
@@ -115,12 +131,21 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 		old = next
 
 
+static func ramp_plateau(first:float)->Vector2:
+	var start:=maxf(first+.85,CurbRamps.range_for(1.1,3.25).x)
+	return Vector2(start,start+CurbRamps.PAD_WIDTH_M)
+
+
+static func ramp_lip(station:float,first:float)->float:
+	return lerpf(CURB_HEIGHT_M,CurbRamps.lip_at(station,ramp_plateau(first),CURB_HEIGHT_M),smoothstep(first,first+.85,station))
+
+
 static func _section(arm: Dictionary, at: float, start: float, end: float, side: float,
-		deck_at: Callable, terrain_at: Callable) -> Array[Vector3]:
+		deck_at: Callable, terrain_at: Callable,nominal_lip:float=CURB_HEIGHT_M) -> Array[Vector3]:
 	var outer_side: Vector2 = arm.right*side
 	var inner: Vector2 = arm.point+arm.dir*at+outer_side*_half_width(arm,at)
 	var factor := smoothstep(0.0,END_TAPER_M,end-at)
-	var lip := CURB_HEIGHT_M*factor
+	var lip := nominal_lip*factor
 	var base := _height(arm,at,deck_at)
 	var width := SIDEWALK_M*factor
 	var rim := inner+outer_side*width

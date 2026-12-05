@@ -88,6 +88,8 @@ func _exercise() -> void:
 	await tree.physics_frame
 	await tree.physics_frame
 	var supported := 0
+	var ramp_supported:=0
+	var out_of_profile:=0
 	var road_supported := 0
 	var shoulders_supported := 0
 	var cut_depth_min := INF
@@ -116,6 +118,10 @@ func _exercise() -> void:
 				var sidewalk_hit := _ray(map,p+right*side*(Street.VEHICLE_HALF_WIDTH_M+0.8),height)
 				if not sidewalk_hit.is_empty() and sidewalk_hit.collider.is_in_group("rochester_sidewalk_surface"):
 					supported += 1
+					var expected:=Street.ramp_lip(path_start+advance,path_start)
+					var actual:float=sidewalk_hit.position.y-height
+					ramp_supported+=int(expected<0.085 and actual<0.095)
+					out_of_profile+=int(absf(actual-expected)>0.055)
 					least_rise = minf(least_rise,sidewalk_hit.position.y-height)
 					greatest_rise = maxf(greatest_rise,sidewalk_hit.position.y-height)
 			var skirt := _ray(map,center+right*side*(Street.VEHICLE_HALF_WIDTH_M+2.35),deck)
@@ -129,7 +135,7 @@ func _exercise() -> void:
 			var near := _ray(map,base+right*side*(Street.VEHICLE_HALF_WIDTH_M+1.2),near_y)
 			outer_corners += int(not near.is_empty() and near.collider.is_in_group("rochester_sidewalk_surface"))
 	_check("all 40 sampled footpath points support walking with %.3f to %.3f m rise" % [least_rise,greatest_rise],
-		supported == 40 and least_rise > 0.09 and greatest_rise < 0.22)
+		supported == 40 and ramp_supported>=4 and out_of_profile==0 and least_rise>=0.008 and greatest_rise<0.22)
 	_check("eight near-corner footpath ports and all four asphalt arms have separate solid support",
 		outer_corners == 8 and road_supported == 4)
 	_check("graded shoulders connect to supported walkable terrain at every sampled side", shoulders_supported == 8)
@@ -138,10 +144,9 @@ func _exercise() -> void:
 	_check("eight curb backs meet adjacent ground within %.2f m over 0.43 m" % curb_ground_delta,
 		curb_ground_count==8 and curb_ground_delta<0.17)
 	var freeway := Vector2(5296.48,1229.01)
-	var raw: float = map.elevation_at(freeway.x,freeway.y)
-	_check("street cut does not lower the protected I-490/S-590 crossing",
-		is_equal_approx(float(map._deck_height(freeway,1.0,"I-490"))-raw,4.25) and
-		is_equal_approx(float(map._deck_height(freeway,0.0,"S-590"))-raw,0.25))
+	_check("street cut does not apply to either protected I-490/S-590 carriageway",
+		is_zero_approx(map._grade.cut_at(freeway,1.0,"I-490")) and
+		is_zero_approx(map._grade.cut_at(freeway,0.0,"S-590")))
 	var pilot_tiles := 0
 	for tile: Vector2i in map._loaded:
 		pilot_tiles += int(map._loaded[tile].has_node("RochesterSidewalk"))

@@ -18,6 +18,7 @@ const DISTANCE_M := 235.0
 const STEP_S := 0.15
 
 var sites_by_tile: Dictionary = {}
+var curb_crossings: Dictionary = {} # exact production arm, not street name/nearest match
 var sites: Dictionary = {}
 var loaded: Dictionary = {}
 var controllers: Dictionary = {}
@@ -34,6 +35,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 		yield_for_boot: Callable = Callable(), roads_by_tile:Dictionary={},custom_patch:Dictionary={},
 		prepared_bicycle: RefCounted = null, prepared_layouts: Variant = null) -> void:
 	sites_by_tile.clear()
+	curb_crossings.clear()
 	sites.clear()
 	for state: Dictionary in _routing_controls.values():
 		state.control.queue_free()
@@ -84,7 +86,10 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 				var cut:Dictionary=result.cuts.cuts[i]
 				if cut.source_id!=crossing.source_id:
 					continue
-				var ends:Dictionary=net.endpoints.get(result.rows[i],{})
+				var row:Array=result.rows[i]
+				var row_crossings:Dictionary=curb_crossings.get_or_add(row,{})
+				row_crossings[bool(cut.from_center)]=Vector2(float(crossing.near_station_m),float(crossing.far_station_m))
+				var ends:Dictionary=net.endpoints.get(row,{})
 				var port:Dictionary=ends.get(bool(cut.from_center),{})
 				if not port.is_empty():
 					port.active_transportation_paint_buffer_m=float(crossing.far_station_m)+0.36

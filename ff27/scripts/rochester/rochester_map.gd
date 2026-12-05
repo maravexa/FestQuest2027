@@ -39,6 +39,7 @@ const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/smooth_concr
 const RoadSurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const HighwayDividers := preload("res://ff27/scripts/roads/rochester_highway_dividers.gd")
 const BridgeFraming := preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
+const CurbRamps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
@@ -101,6 +102,7 @@ var _road_core_store: RefCounted
 var _road_base_sha256 := ""
 var _west_main_patch: Dictionary = {}
 var _west_main_streetscape: Dictionary = {}
+var _tactile_material:ShaderMaterial
 var _heights: PackedByteArray
 var _roads: Dictionary
 var _render_profile:=RenderProfile.new()
@@ -1308,6 +1310,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		TurnMarkings.limit_stripes(row,sections,_road_topology)
 		var paint := RoadSurfaceKit.paint_code(row)
 		var previous_fill: Array=[]
+		var ribbon_walk:=RoadSurfaceKit.eligible_walk(row) and cut.is_empty()
+		var ribbon_banks:Array[bool]=[]
 		for k in range(1,sections.size()):
 			var old: Dictionary=NetRoadSections.for_strip(sections[k-1],sections[k])
 			var fresh: Dictionary=NetRoadSections.for_strip(sections[k],sections[k-1])
@@ -1324,7 +1328,9 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				var mid: Vector3=fresh.mid
 				raised=mid.y-elevation_at(mid.x,mid.z)>0.9
 			NetRoadSections.emit_strip(asphalt,fascia,old,fresh,shift,paint,0.65 if raised else 0.38)
-			if raised:
+			if ribbon_walk:
+				ribbon_banks.append(not raised)
+			if raised or ribbon_walk:
 				previous_fill.clear()
 			else:
 				if previous_fill.is_empty():
@@ -1339,7 +1345,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			var junction_cuts: Dictionary=_network_junctions.endpoints.get(row,{})
 			edge_runs.append({"row":row,"sections":sections,"west_main":not cut.is_empty(),
 				"opening_a":sections[0].opening_a,"opening_b":sections[-1].opening_b,
-				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,
+				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,"banks":ribbon_banks,
 				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})
 	if count==0:
 		return
@@ -1394,9 +1400,11 @@ func _ensure_walkers() -> void:
 func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array,
 		banks: SurfaceTool, sampler: RefCounted, paced: bool) -> bool:
 	var tick := Callable(self,"_yield_if_budget") if paced else Callable()
-	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick)
+	var result: Dictionary = await NetworkWalks.bake(runs,origin,patches,banks,sampler,tick,_signal_network.curb_crossings)
 	if result.is_empty() or not is_instance_valid(root):
 		return false
+	if result.get("bank_only",false):
+		return true
 	_ensure_walkers()
 	_ambient_walkers.register_walks(root,result.get("walk_paths",[]))
 	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
@@ -1413,6 +1421,12 @@ func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Ar
 	var curb_body := root.get_child(-1) as StaticBody3D
 	curb_body.name = "RochesterNetworkCurbCollider"
 	curb_body.add_to_group("rochester_sidewalk_surface")
+	if result.has("tactile"):
+		if _tactile_material==null:
+			_tactile_material=CurbRamps.material()
+		var warnings:=_add_mesh(root,result.tactile,_tactile_material,false)
+		warnings.name="RochesterDetectableWarnings"
+		warnings.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return true
 
 
@@ -1446,6 +1460,19 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 			tool.generate_normals()
 		tool.index()
 		_add_mesh(root,tool.commit(),part[2],false).name = part[1]
+	var pads:Array=_west_main_streetscape.get("tactile",[])
+	if not pads.is_empty():
+		var tactile:=SurfaceTool.new()
+		tactile.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for pad:Dictionary in pads:
+			var q:PackedVector3Array=pad.quad
+			NetworkWalks._quad(tactile,q[0]-shift,q[1]-shift,q[2]-shift,q[3]-shift,pad.from,pad.to,0.0,CurbRamps.PAD_DEPTH_M,Vector3.UP)
+		tactile.index()
+		if _tactile_material==null:
+			_tactile_material=CurbRamps.material()
+		var warnings:=_add_mesh(root,tactile.commit(),_tactile_material,false)
+		warnings.name="RochesterWestMainDetectableWarnings"
+		warnings.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for vertex: Vector3 in _west_main_streetscape.get("curb_grades",PackedVector3Array()):
 		contacts.append(vertex-shift)
 	if not contacts.is_empty():
