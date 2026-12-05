@@ -225,6 +225,7 @@ func _run() -> void:
 			["irondequoit-bay-east-landing",Vector2(6878.78,-6411.49),Vector2(6998.88,-6441.43),"S-104",1.,1.65,1.4,"noon",0.0],
 			["irondequoit-bay-west-landing",Vector2(6300.98,-6254.87),Vector2(6392.0,-6277.43),"S-104",0.,1.65,-0.4,"noon",0.0],
 			["irondequoit-bay-south-oblique",Vector2(6765.0,-6085.0),Vector2(6610.0,-6340.0),"",-1.,103.,-78.0,"noon",0.0],
+			["irondequoit-bay-truss-and-piers",Vector2(6594.,-6180.),Vector2(6610.0,-6340.0),"",-1.,8.,10.,"noon",0.0],
 		]
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
@@ -308,6 +309,31 @@ func _run() -> void:
 				tree.quit(1)
 				return
 			print("FQ_SURVEY_RAY ",shot[0]," geometry=",hit.position.y," USGS=",expected_y)
+		if shot[0]=="irondequoit-bay-truss-and-piers":
+			await tree.physics_frame
+			var world:=map.get_world_3d().direct_space_state
+			var side:=Vector3(.240,0.,.970)
+			var lanes:=0
+			var barriers:=0
+			for course:Array in [[Vector3(6696.68,101.88,-6366.49),-1.],
+					[Vector3(6696.68,101.85,-6352.65),1.]]:
+				var mid:Vector3=course[0]
+				for offset:float in [-4.05,0.,4.05]:
+					var point:=mid+side*offset
+					var lane:=world.intersect_ray(PhysicsRayQueryParameters3D.create(point+Vector3.UP*.8,point-Vector3.UP*.7))
+					if not lane.is_empty() and lane.collider.is_in_group("rochester_road_surface"):lanes+=1
+				# Ray to the exterior, then toward the one common median.
+				for sign_:float in [course[1],-course[1]]:
+					var base:=mid+Vector3.UP*.50
+					var edge:=world.intersect_ray(PhysicsRayQueryParameters3D.create(base,base+side*sign_*12.))
+					if not edge.is_empty() and edge.collider.is_in_group("rochester_bridge_edge_barrier"):barriers+=1
+			var pier:=world.intersect_ray(PhysicsRayQueryParameters3D.create(
+				Vector3(6510.,80.5,-6313.70),Vector3(6550.,80.5,-6313.70)))
+			var pier_hit:=not pier.is_empty() and pier.collider.is_in_group("rochester_structure_support")
+			print("FQ_BAY_BRIDGE_PHYSICS travel_lane_hits=",lanes," rail_hits=",barriers," pier_hit=",pier_hit)
+			if lanes<6 or barriers<4 or not pier_hit:
+				tree.quit(1)
+				return
 		if shot[0]=="ford-exchange-approach":
 			await tree.physics_frame
 			var tested := _ford_contact_check(map)

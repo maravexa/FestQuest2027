@@ -52,7 +52,7 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	for run:Dictionary in plan.get("edge_rails",[]):
 		var run_length:=Vector3(run.a).distance_to(run.b)
 		if run.get("steel",false):
-			if steel==null:
+			if steel_collision==null:
 				steel=SurfaceTool.new()
 				steel.begin(Mesh.PRIMITIVE_TRIANGLES)
 				steel_collision=SurfaceTool.new()
@@ -75,10 +75,15 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 	for member:Array in special:
 		if member.size()==3:
 			_cell_shell(visual,physical if member[2] else null,member[0],shift,member[1])
+		elif member.size()>=7 and member[6]:
+			if steel==null:
+				steel=SurfaceTool.new()
+				steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+			_member(steel,physical if member[5] else null,member,shift)
 		else:
 			_member(visual,physical if member[5] else null,member,shift)
 	var batch:=ArrayMesh.new()
-	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1 or not special.is_empty():
+	if barrier_length-steel_length>.0001 or not plan.beams.is_empty() or not plan.supports.is_empty() or wings.size()>1 or special.any(func(m:Array)->bool:return m.size()<7 or not m[6]):
 		visual.set_material(m)
 		visual.index()
 		visual.commit(batch)
@@ -107,7 +112,7 @@ static func mount(root:Node3D,origin:Vector2,plan:Dictionary,m:Material)->Dictio
 				_add_collision(body,steel_collision,"SteelDeckEdgeRails")
 			body.add_to_group("rochester_bridge_edge_barrier")
 		root.add_child(body)
-	return {"special_members":special.size(),"special_ids":plan.get("special_ids",{}),"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
+	return {"bay_bridge":plan.get("bay_bridge",{}),"special_members":special.size(),"special_ids":plan.get("special_ids",{}),"metres":length,"edge_barrier_m":barrier_length,"steel_barrier_m":steel_length,"steel_posts":steel_posts,"heavy_feet":heavy_feet,"bays":plan.beams.size(),"supports":plan.supports.size(),
 		"bin_count":plan.inventory_ids.size(),"evidence":plan.evidence,"denied":plan.denied}
 
 

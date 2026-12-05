@@ -3,6 +3,7 @@ extends RefCounted
 
 const DeckRepairs = preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const Catalog = preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
+const Bay = preload("res://ff27/scripts/roads/rochester_bay_bridge.gd")
 const Special = preload("res://ff27/scripts/roads/rochester_special_bridge_framing.gd")
 const Rails = preload("res://ff27/scripts/roads/rochester_bridge_edge_rails.gd")
 const SurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
@@ -24,7 +25,7 @@ var _material:StandardMaterial3D
 static func needs_sections(row:Array)->bool:
 	if row.size()<10 or str(row[7]).is_empty() or str(row[7]) in ["Walkway","El Camino Trail","Parking Lot"]:
 		return false
-	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9])) or Special.source_needed(row)
+	return maxf(row[4],row[5])>=0.55 or Catalog.ROWS.has(str(row[9])) or Special.source_needed(row) or Bay.source_needed(row)
 
 
 func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
@@ -71,7 +72,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			var t:float=(lo.t+hi.t)*.5
 			var live:=_frame_between(lo,hi,.5,t)
 			var center:=_xz(live.mid)
-			if Special.owns(row,center) or _reserved(row,center) or (owned.is_valid() and bool(owned.call(center,row))):
+			if Bay.owns(row,center) or Special.owns(row,center) or _reserved(row,center) or (owned.is_valid() and bool(owned.call(center,row))):
 				_stat(denied,"bespoke")
 				continue
 			var span:=_source_at(profile,t)
@@ -173,12 +174,13 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			if not retaining_wings.is_empty():
 				_stat(evidence_counts,"retained_approach")
 	var special_members:Array=[];var special_ids:Dictionary={}
-	Special.add(special_members,special_ids,origin,roads,
-		func(r:Array,p:Vector2)->Dictionary:return _section_at(r,p,ready,sampler),
-		ground,func(p:Vector2,r:Array,top:float,upper:Dictionary,w:float,allow_wet:bool)->bool:
-			return (allow_wet or not wet.call(p)) and not _support_strikes(p,r,index,sampler,ready,w,top,upper))
+	var sample_frame:=func(r:Array,p:Vector2)->Dictionary:return _section_at(r,p,ready,sampler)
+	var support_allowed:=func(p:Vector2,r:Array,top:float,upper:Dictionary,w:float,allow_wet:bool)->bool:
+		return (allow_wet or not wet.call(p)) and not _support_strikes(p,r,index,sampler,ready,w,top,upper)
+	Special.add(special_members,special_ids,origin,roads,sample_frame,ground,support_allowed)
+	var bay_stats:=Bay.add(special_members,special_ids,edge_rails,origin,roads,sample_frame,ground,support_allowed)
 	inventory_ids.merge(special_ids)
-	return {"special_members":special_members,"special_ids":special_ids,"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails,"retaining_wings":retaining_wings}
+	return {"special_members":special_members,"special_ids":special_ids,"beams":beams,"supports":supports,"inventory_ids":inventory_ids,"evidence":evidence_counts,"denied":denied,"edge_rails":edge_rails,"retaining_wings":retaining_wings,"bay_bridge":bay_stats}
 
 
 static func _north_bank_wing(patches:Array,index:Dictionary,sampler:Callable,cache:Dictionary,
