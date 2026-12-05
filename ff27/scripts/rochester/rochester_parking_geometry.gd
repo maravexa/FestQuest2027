@@ -9,6 +9,7 @@ const PAD := [2.68,5.5]
 const MAX_RESAMPLE := 2.0
 
 var records: Dictionary
+var _parcel: RefCounted
 var report: Dictionary
 var slots: Array[Dictionary] = []
 var _pavement := SurfaceTool.new()
@@ -26,7 +27,8 @@ static func row_key(row:Array) -> String:
 		roundi(float(row[2])*100.0),roundi(float(row[3])*100.0)]
 
 
-func _init(data:Dictionary) -> void:
+func _init(data:Dictionary, parcel:RefCounted=null) -> void:
+	_parcel=parcel
 	records=data.get("roads",{})
 	report=data.get("report",{})
 	_pavement.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -38,6 +40,8 @@ func extend(row:Array,frames:Array,origin:Vector2,ground:Callable,reserved:Calla
 	if row.size()<10 or frames.size()<2 or maxf(absf(float(row[4])),absf(float(row[5])))>.10:
 		return []
 	var key := row_key(row)
+	if _parcel!=null and _parcel.ready and _parcel.matches(row):
+		return _extend_parcel(row,frames,origin)
 	if not records.has(key):
 		return []
 	var from := Vector2(row[0],row[1])
@@ -154,6 +158,89 @@ func extend(row:Array,frames:Array,origin:Vector2,ground:Callable,reserved:Calla
 		prev=frame
 		raw_previous=raw
 	return expanded
+
+
+## One orthophoto-traced parcel, not disconnected bay pockets. Copy the
+## matched imported aisle cross-sections onto the exact same analytic grade
+## as its wings; the production road writer still owns its centre strip.
+func _extend_parcel(row:Array,frames:Array,origin:Vector2) -> Array:
+	var positions:Array[float]=[]
+	for source:Dictionary in frames:
+		var at:Vector3=source.mid
+		var c:Vector2=_parcel.local(Vector2(at.x,at.z))
+		positions.append(c.x)
+	if positions[0]>float(_parcel.first) or positions[-1]<float(_parcel.last):
+		return []
+	var breaks:=positions.duplicate()
+	var start_tie:=maxf(positions[0],float(_parcel.first)-float(_parcel.TIE_MARGIN_M))
+	var finish_tie:=minf(positions[-1],float(_parcel.last)+float(_parcel.TIE_MARGIN_M))
+	breaks.append(start_tie)
+	breaks.append(finish_tie)
+	for x:Vector2 in _parcel.local_outline:
+		breaks.append(x.x)
+	var span:float=float(_parcel.last)-float(_parcel.first)
+	var intervals:=maxi(1,ceili(span/1.45))
+	for i in range(intervals+1):
+		breaks.append(lerpf(_parcel.first,_parcel.last,float(i)/intervals))
+	breaks.sort()
+	var sewn:Array[Dictionary]=[]
+	var boundary:Array[Dictionary]=[]
+	var prev:= -INF
+	var shift:=Vector3(origin.x,0,origin.y)
+	for s:float in breaks:
+		if s-prev<.001 or s<positions[0]-.001 or s>positions[-1]+.001:
+			continue
+		prev=s
+		var a:=_sample(frames,positions,s).duplicate()
+		var blend:=smoothstep(start_tie,_parcel.first,s)*(1.0-smoothstep(_parcel.last,finish_tie,s))
+		if blend>0.0:
+			for key:String in ["left","mid","right"]:
+				var p:Vector3=a[key]
+				var q:Vector2=_parcel.local(Vector2(p.x,p.z))
+				p.y=lerpf(p.y,_parcel.grade(q.x,q.y),blend)
+				a[key]=p
+			a.shading=PackedVector3Array() # use the actual shared plane normal
+		var b:=a.duplicate()
+		var band:Vector2=_parcel.cut(s)
+		if band.is_finite():
+			for side:int in [1,-1]:
+				var edge:=_rim(a,side)
+				var projected:Vector2=_parcel.local(Vector2(edge.x,edge.z))
+				var bound:=band.y if side==1 else band.x
+				if float(side)*(bound-projected.y)>.0001:
+					b["left" if side==1 else "right"]=_parcel.place(s,bound)
+		if not sewn.is_empty():
+			for side:int in [1,-1]:
+				var a0:=_rim(sewn[-1],side)-shift
+				var b0:=_rim(boundary[-1],side)-shift
+				var a1:=_rim(a,side)-shift
+				var b1:=_rim(b,side)-shift
+				if a0.distance_squared_to(b0)+a1.distance_squared_to(b1)>.000008:
+					_quad(_pavement,a0,a1,b1,b0,shift,Color.WHITE)
+		sewn.append(a)
+		boundary.append(b)
+	# Keep the logical NYS road, navigation and parking ids; publish
+	# the actual graded aisle surface through the existing writer.
+	frames.assign(sewn)
+	var source:=row_key(row)
+	for bank:Array in _parcel.BANKS:
+		var first:=float(bank[3])
+		var nose:=float(bank[4])
+		var mouth:=float(bank[5])
+		var count:=int(bank[2])
+		var id_root:="%s/%d/1/%d"%[source,int(bank[0]),roundi(float(bank[1])*100.0)]
+		var forward:Vector2=_parcel.across*signf(nose-mouth)
+		for n in range(count+1):
+			var s:=first+float(n)*float(PITCH[1])
+			_stripe(_parcel.place(s,mouth)-shift,_parcel.place(s,nose)-shift)
+			if n==count:
+				continue
+			var next:=s+float(PITCH[1])
+			_stripe(_parcel.place(s,nose)-shift,_parcel.place(next,nose)-shift)
+			var position:Vector3=_parcel.place((s+next)*.5,(nose+mouth)*.5)+Vector3.UP*.19
+			slots.append({"id":id_root+"/%d"%n,"position":position,"yaw":atan2(-forward.x,-forward.y),
+				"kind":&"lot","name":_parcel.NAME,"parcel":true})
+	return boundary
 
 
 func finish() -> Dictionary:

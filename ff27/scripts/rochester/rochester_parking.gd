@@ -16,6 +16,7 @@ const HOLD_DRIVABLE_RADIUS := 122.0
 const UPDATE_S := .18
 
 var source: Dictionary
+var parcel: RefCounted
 var _world: Node3D
 var _surfaces: Dictionary={}
 var _slots: Dictionary={}
@@ -36,15 +37,32 @@ func _ready() -> void:
 	_footprint.height=4.02
 
 
+func set_parcel(layout:RefCounted) -> void:
+	parcel=layout
+
+
 func begin_tile() -> RefCounted:
-	return Geometry.new(source)
+	return Geometry.new(source,parcel)
+
+
+func reserves_parcel(center:Vector2,extent:Vector2) -> bool:
+	if parcel==null or not parcel.ready:
+		return false
+	var bounds:=Rect2(center-extent,extent*2.0)
+	if not bounds.intersects(parcel.bounds):
+		return false
+	var rectangle:=PackedVector2Array([bounds.position,Vector2(bounds.end.x,bounds.position.y),
+		bounds.end,Vector2(bounds.position.x,bounds.end.y)])
+	return not Geometry2D.intersect_polygons(rectangle,parcel.outline).is_empty()
 
 
 func register_tile(owner:Node3D,data:Array[Dictionary]) -> void:
 	if data.is_empty():
 		return
 	var owner_id:=owner.get_instance_id()
+	var includes_parcel:=false
 	for slot:Dictionary in data:
+		includes_parcel=includes_parcel or bool(slot.get("parcel",false))
 		# A stable row + side + station key prevents a reloaded tile or
 		# replacement LOD from receiving a new occupancy roll.
 		var id:String=slot.id
@@ -67,6 +85,8 @@ func register_tile(owner:Node3D,data:Array[Dictionary]) -> void:
 	for entry:Dictionary in data:
 		ids.append(entry.id)
 	owner.tree_exiting.connect(_drop_tile.bind(owner_id,ids),CONNECT_ONE_SHOT)
+	if includes_parcel and parcel!=null:
+		parcel.mount_island(owner)
 	_budget=0.0
 
 
@@ -90,6 +110,8 @@ static func _plant_bucket(p:Vector2) -> Vector2i:
 
 
 func reserves_plant(p:Vector2) -> bool:
+	if parcel!=null and parcel.reserves(p,1.2):
+		return true
 	var cell:=_plant_bucket(p)
 	for dx in [-1,0,1]:
 		for dz in [-1,0,1]:

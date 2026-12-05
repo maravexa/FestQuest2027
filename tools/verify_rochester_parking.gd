@@ -101,9 +101,14 @@ func _exercise() -> void:
 		not parking._batches.is_empty() and int(coverage.near_meshes)<=PackedParking.MAX_NEAR
 		and int(coverage.far_meshes)<=PackedParking.MAX_FAR and int(coverage.collision_pool)<=PackedParking.MAX_CONTACT)
 
+	_check("Spring Street benchmark parcel compiled as a separate grading recipe",parking.parcel!=null and parking.parcel.ready)
+	if parking.parcel==null or not parking.parcel.ready:
+		tree.quit(1)
+		return
+	_verify_parcel_sections(city,parking,player)
 	if _capture_enabled:
 		await _capture_overview(city,parking,p0,&"street")
-		await _capture_overview(city,parking,p0,&"lot")
+		await _capture_parcel(city,parking)
 		if OS.get_environment("FQ_PARKING_PHOTOS_ONLY")=="1":
 			# Don't shut the rendering server down from frame_post_draw.
 			await tree.process_frame
@@ -116,7 +121,147 @@ func _exercise() -> void:
 	var lot:=await _enter_and_drive(city,parking,player,p0,&"lot")
 	if not lot.is_empty():
 		await _revisit(city,parking,player,lot)
+	await _drive_parcel_aisles(city,parking,player)
 	tree.quit(0 if _fail==0 else 1)
+
+
+## Sample the exact physical plane, including both sides of the former
+## road/apron seam, at the two cross aisles and throughout the stalls.
+func _verify_parcel_sections(city:Node3D,parking:Node3D,player:CharacterBody3D) -> void:
+	var layout:RefCounted=parking.parcel
+	var spaces:=0
+	for s:Dictionary in parking._slots.values():
+		if bool(s.get("parcel",false)):
+			spaces+=1
+	var zone:Node3D=city._loaded.get(Vector2i(-1,-1))
+	_check("one geometric parcel preserves all 39 source stall identities and its raised median",
+		spaces==39 and zone!=null and zone.has_node("SpringLotMedian/SpringLotMedianCollider"))
+	var maximum:=0.0
+	var probes:=0
+	var wrong:=0
+	var outside:=0
+	var plot:Array[Vector2]=[]
+	for s in range(26,105,2):
+		var band:Vector2=layout.cut(float(s))
+		if not band.is_finite():
+			continue
+		for j in 11:
+			var v:=lerpf(band.x+.3,band.y-.3,float(j)/10.0)
+			plot.append(Vector2(float(s),v))
+	for s:float in [32.0,45.0,57.0,72.0,86.0,96.0,102.0]:
+		for v:float in [-4.40,-4.26,-4.18,-4.04,0.0,4.04,4.18,4.26,4.4]:
+			var band:Vector2=layout.cut(s)
+			if band.is_finite() and v>band.x+.07 and v<band.y-.07:
+				plot.append(Vector2(s,v))
+	var island:=PackedVector2Array(layout.ISLAND)
+	for local:Vector2 in plot:
+		var point:Vector3=layout.place(local.x,local.y)
+		probes+=1
+		var hit:=_lot_surface(city,point,player)
+		if hit.is_empty():
+			wrong+=1
+			continue
+		var on_island:=Geometry2D.is_point_in_polygon(local,island)
+		if on_island != hit.collider.is_in_group("rochester_parking_island"):
+			wrong+=1
+			continue
+		var correction:=float(layout.ISLAND_RISE_M) if on_island else 0.0
+		maximum=maxf(maximum,absf(float(hit.position.y)-point.y-correction))
+		if not on_island and not hit.collider.is_in_group("rochester_road_surface"):
+			outside+=1
+	print("FQ_PARCEL_SEAMS ray_probes=",probes," bad=",wrong," non_pavement=",outside,
+		" max_fit_m=",maximum," grade=",layout.longitudinal_slope," cross_fall=",layout.CROSS_FALL)
+	_check("continuous swept pavement matches its designed grade and median across hundreds of probes",
+		probes>390 and wrong==0 and outside==0 and maximum<.009)
+	var s:Vector2=layout.WALK_ARRIVAL
+	var p:Vector3=layout.place(s.x,s.y)
+	var land:=_lot_surface(city,p,player)
+	var clear:=false
+	if not land.is_empty():
+		var body:=CapsuleShape3D.new()
+		body.radius=.36
+		body.height=1.82
+		var test:=PhysicsShapeQueryParameters3D.new()
+		test.shape=body
+		test.transform=Transform3D(Basis.IDENTITY,Vector3(land.position)+Vector3.UP*.94)
+		test.exclude=[player.get_rid()]
+		test.collision_mask=1|PackedParking.Vehicle.VEHICLE_CONTACT_LAYER
+		clear=city.get_world_3d().direct_space_state.intersect_shape(test,1).is_empty()
+	print("FQ_PARCEL_ARRIVAL ",layout.NAME," xz=",Vector2(p.x,p.z)," grade=",p.y," clear=",clear)
+	_check("named on-foot arrival is on the open north cross-aisle with standing-capsule clearance",
+		clear and land.collider.is_in_group("rochester_parking_surface"))
+
+
+func _lot_surface(city:Node3D,p:Vector3,player:CharacterBody3D) -> Dictionary:
+	var q:=PhysicsRayQueryParameters3D.create(p+Vector3.UP*1.2,p-Vector3.UP*.5,1,[player.get_rid()])
+	var space:=city.get_world_3d().direct_space_state
+	var hit:=space.intersect_ray(q)
+	if not hit.is_empty() and hit.collider.is_in_group("rochester_parked_vehicle"):
+		q.exclude.append(hit.rid)
+		hit=space.intersect_ray(q)
+	return hit
+
+
+func _drive_parcel_aisles(city:Node3D,parking:Node3D,player:CharacterBody3D) -> void:
+	var layout:RefCounted=parking.parcel
+	var sedan:=city.get_node_or_null("Sedan") as CharacterBody3D
+	if not is_instance_valid(sedan):
+		_check("real sedan exists for the parcel driving gate",false)
+		return
+	for v:float in [0.0,-20.8]:
+		var at:Vector3=layout.place(36.0,v)
+		var h:=_lot_surface(city,at,player)
+		if h.is_empty():
+			_check("aisle start is physically supported %s"%v,false)
+			continue
+		sedan.reset_developer_motion()
+		sedan.global_position=Vector3(h.position)+Vector3.UP*.19
+		var along:Vector2=layout.axis
+		sedan.rotation.y=atan2(-along.x,-along.y)
+		player.global_position=sedan.global_position+Vector3.UP*.90
+		player.velocity=Vector3.ZERO
+		if not sedan.try_enter(player,false):
+			_check("seated the production sedan for the aisle %s"%v,false)
+			continue
+		Input.action_press("move_forward")
+		await _physics(185)
+		Input.action_release("move_forward")
+		var q:Vector2=layout.local(Vector2(sedan.global_position.x,sedan.global_position.z))
+		print("FQ_PARCEL_DRIVE lateral=",v," station=",q.x," drift=",absf(q.y-v)," floor=",sedan.is_on_floor())
+		_check("drives through the real graded aisle %s without seams, snag or loss of ground"%v,
+			q.x>55.0 and q.x<103.0 and absf(q.y-v)<1.0 and sedan.is_on_floor())
+		sedan.release_driver(false)
+
+
+func _capture_parcel(city:Node3D,parking:Node3D) -> void:
+	var layout:RefCounted=parking.parcel
+	var previous:=get_viewport().get_camera_3d()
+	var camera:=Camera3D.new()
+	city.add_child(camera)
+	var center:Vector3=layout.place(63.0,-13.0)
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=115
+	camera.global_position=center+Vector3.UP*100.0
+	camera.look_at(center,Vector3.FORWARD)
+	camera.make_current()
+	city.set_process(false)
+	parking.tick(.25,center)
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	var folder:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	get_viewport().get_texture().get_image().save_png(folder+"/spring-lot-plan.png")
+	camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov=49.0
+	var approach:Vector3=layout.place(34.0,-20.8)
+	camera.global_position=approach+Vector3.UP*2.6
+	camera.look_at(layout.place(64.0,-20.8)+Vector3.UP*.60)
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(folder+"/spring-lot-approach.png")
+	city.set_process(true)
+	camera.queue_free()
+	if is_instance_valid(previous):
+		previous.make_current()
 
 
 func _enter_and_drive(city:Node3D,parking:Node3D,player:CharacterBody3D,focus:Vector3,kind:StringName) -> Dictionary:
