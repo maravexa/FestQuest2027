@@ -199,6 +199,25 @@ func _exercise() -> void:
 	_check("named West Main playtest lands back by the default spawn in Dev Mode",
 		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(foot) < 3.2)
 	await _key(KEY_M)
+	_pick_playtest(nav,Nav.DOWNTOWN_LOT_NAME)
+	var lot_icon: Vector2
+	# Close neighboring downtown markers are separate when viewed at street zoom.
+	view.focus_on(Nav.DOWNTOWN_LOT_PILOT,360.0)
+	lot_icon=view._to_view(Nav.DOWNTOWN_LOT_PILOT)
+	_check("Spring Street icon and Playtest item share the actual lot target",
+		nav.waypoint_position()==Nav.DOWNTOWN_LOT_PILOT
+		and view._travel_at(lot_icon).get("id",&"")==&"downtown_parking")
+	await _click_ui(lot_icon)
+	_check("Spring Street icon asks before moving",nav._fast_travel_dialog.visible
+		and nav._travel_candidate.get("id",&"")==&"downtown_parking")
+	await _capture_waypoint("map-spring-street-travel-prompt")
+	_press(nav._fast_travel_dialog,"Travel")
+	await _wait_travel(nav)
+	var lot_ground:=PhysicsRayQueryParameters3D.create(player.global_position+Vector3.UP,player.global_position-4.0*Vector3.UP,1,[player.get_rid()])
+	_check("Spring Street marker lands on physical ground beside the lot",
+		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(Nav.DOWNTOWN_LOT_PILOT)<3.2
+		and not map.get_world_3d().direct_space_state.intersect_ray(lot_ground).is_empty())
+	await _key(KEY_M)
 	nav.set_waypoint(Vector2(-48,-151))
 	_confirm_button_travel(nav)
 	await _wait_travel(nav)
@@ -595,7 +614,7 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 	var selected: Vector2 = nav.waypoint_position()
 	await _click_ui(nav._playtest_button.get_global_rect().get_center())
 	await get_tree().process_frame
-	var expected_pilots := 5+int(nav._waterfront_spot.is_finite())+int(nav._high_falls_spot.is_finite())
+	var expected_pilots: int = nav._base_travel_sites.size()+int(nav._waterfront_spot.is_finite())+int(nav._high_falls_spot.is_finite())
 	_check("compact Playtest keeps all available locations above the footer",
 		nav._playtest_menu.visible and nav._playtest_choices.get_child_count()==expected_pilots
 		and viewport.encloses(nav._playtest_menu.get_global_rect())

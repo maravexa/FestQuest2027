@@ -284,10 +284,16 @@ func _observe(label: String, launch: Callable, target: StringName) -> bool:
 			_check(label+": an unmeasurable phase never inherits a count", not _bad_progress)
 			if label=="title_to_rochester":
 				_check("complete shell dependencies are counted", _resource_count >= 2)
-				_check("boot names worker, actual tile, vehicle and map readiness in order",
-					_ordered_activities(["Loading game assets", "Opening the game world", "Building terrain and road junctions",
-						"Building the downtown spawn area", "Preparing the sedan", "Preparing the motorcycle",
-						"Preparing the map and HUD", "Preparing the first view"]) and _spawn_count == 9)
+				# Workers may perform several internal sub-phases between two
+				# rendered frames. The initial worker phase and the explicit
+				# presentation milestones still must appear in order.
+				var ordered := _ordered_activities(["Loading game assets", "Opening the game world",
+					"Reading Rochester survey and street data", "Building the downtown spawn area",
+					"Preparing the sedan", "Preparing the motorcycle", "Preparing the map and HUD",
+					"Preparing the first view"])
+				if not ordered or _spawn_count != 9:
+					print("FQ_LOADING observed_activities=",_activities," tiles=",_spawn_count)
+				_check("boot names worker, actual tile, vehicle and map readiness in order",ordered and _spawn_count == 9)
 				_check("opaque veil exists before shell attach",_first_visible_us>0 and (_first_visible_us-_start_us)<125000)
 				if DisplayServer.get_name()!="headless":
 					_check("real renderer presented a live loading screen",_draws>20)

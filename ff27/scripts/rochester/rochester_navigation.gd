@@ -13,6 +13,9 @@ const ROUTE_REFRESH_METRES := 5.0
 const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
+# Spring Street fixture: land on the north apron, not in an occupied stall.
+const DOWNTOWN_LOT_PILOT := Vector2(-192.9606,-110.2647)
+const DOWNTOWN_LOT_NAME := "Spring Street · Parking Lot"
 const SOUTH_BROAD_PAINT_PILOT := Vector2(390.21, -246.9)
 const SOUTH_BROAD_LABEL := "South & Broad"
 const MINIMAP_EDGE := 24.0
@@ -203,24 +206,26 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_playtest_choices = VBoxContainer.new()
 	_playtest_choices.add_theme_constant_override("separation",4)
 	_playtest_menu.add_child(_playtest_choices)
-	_playtest_choices.add_child(_map_button("I-490 Light Pilot","Mark the upper deck at the I-590 / S-590 interchange.",
-		_pick_playtest.bind(_choose_light_pilot),44.0))
-	_playtest_choices.add_child(_map_button("West Main Playtest","Mark West Main and Fitzhugh.",
-		_pick_playtest.bind(_choose_named_pilot.bind(playtest_point,"West Main Playtest")),44.0))
-	_playtest_choices.add_child(_map_button("Park Ave Playtest","Mark the Park Avenue and Oxford Street building pilot.",
-		_pick_playtest.bind(_choose_named_pilot.bind(PARK_AVENUE_PILOT,"Park Ave Playtest")),44.0))
-	_playtest_choices.add_child(_map_button(SOUTH_BROAD_LABEL,"Mark the South Avenue approach to East Broad.",
-		_pick_playtest.bind(_choose_named_pilot.bind(SOUTH_BROAD_PAINT_PILOT,SOUTH_BROAD_LABEL)),44.0))
+	# One catalogue feeds the keyboard-accessible Playtest list and map glyphs.
+	# Keep existing named fixtures stable for QA and saved waypoint workflows.
 	var airport_door := preload("res://ff27/airports/kroc/layout.gd").entrance()
-	_playtest_choices.add_child(_map_button("KROC Observatory","Mark the public viewing entrance at the terminal.",
-		_pick_playtest.bind(_choose_named_pilot.bind(airport_door,"KROC Observatory")),44.0))
 	_base_travel_sites=[
-		{"point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true},
-		{"point":playtest_point,"label":"West Main Playtest","upper":false},
-		{"point":PARK_AVENUE_PILOT,"label":"Park Ave Playtest","upper":false},
-		{"point":SOUTH_BROAD_PAINT_PILOT,"label":SOUTH_BROAD_LABEL,"upper":false},
-		{"point":airport_door,"label":"KROC Observatory","upper":false},
+		{"id":&"i490_crossing","point":LIGHT_PILOT,"label":LIGHT_PILOT_NAME,"upper":true,
+			"button":"I-490 Light Pilot","hint":"Mark the upper deck at the I-590 / S-590 interchange."},
+		{"id":&"downtown_parking","point":DOWNTOWN_LOT_PILOT,"label":DOWNTOWN_LOT_NAME,"upper":false,
+			"button":DOWNTOWN_LOT_NAME,"hint":"Inspect the graded lot, painted bays and drivable parking."},
+		{"id":&"west_main","point":playtest_point,"label":"West Main Playtest","upper":false,
+			"button":"West Main Playtest","hint":"Mark West Main and Fitzhugh."},
+		{"id":&"park_oxford","point":PARK_AVENUE_PILOT,"label":"Park Ave Playtest","upper":false,
+			"button":"Park Ave Playtest","hint":"Mark the Park Avenue and Oxford Street building and terrain pilot."},
+		{"id":&"south_broad","point":SOUTH_BROAD_PAINT_PILOT,"label":SOUTH_BROAD_LABEL,"upper":false,
+			"button":SOUTH_BROAD_LABEL,"hint":"Mark the South Avenue approach to East Broad."},
+		{"id":&"kroc","point":airport_door,"label":"KROC Observatory","upper":false,
+			"button":"KROC Observatory","hint":"Mark the public viewing entrance at the terminal."},
 	]
+	for site: Dictionary in _base_travel_sites:
+		var select_site := _choose_named_pilot.bind(site.point,site.label,site.upper)
+		_playtest_choices.add_child(_map_button(site.button,site.hint,_pick_playtest.bind(select_site),44.0))
 	_refresh_travel_sites()
 	_playtest_menu.hide()
 	_overlay.add_child(_playtest_menu)
@@ -532,18 +537,11 @@ func _choose_map_location(point: Vector2) -> void:
 		set_waypoint(point)
 
 
-func _choose_light_pilot() -> void:
+func _choose_named_pilot(point: Vector2, label: String, upper := false) -> void:
 	if not _open or _travel_busy:
 		return
-	set_waypoint(LIGHT_PILOT,LIGHT_PILOT_NAME,true)
-	_map_view.center_on(LIGHT_PILOT)
-
-
-func _choose_named_pilot(point: Vector2, label: String) -> void:
-	if not _open or _travel_busy:
-		return
-	set_waypoint(point, label)
-	_map_view.center_on(point)
+	if set_waypoint(point,label,upper):
+		_map_view.center_on(point)
 
 
 func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:
