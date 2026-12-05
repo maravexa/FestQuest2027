@@ -20,6 +20,53 @@ const DRIVER_MAX_ABOVE_SEAT := 0.55
 const CIVILIAN_SEAT := Vector3(-0.392,0.702,-0.410)
 const CIVILIAN_MAX_ABOVE_SEAT := 0.630
 const MAX_ACTORS := 68
+const MAX_CRASH_BODIES := 8
+const PEDESTRIAN_HITBOX_LAYER := 1 << 10
+const ON_FOOT_PLAYER_HITBOX_LAYER := 1 << 13
+const HUMAN_IMPACT_MASK := PEDESTRIAN_HITBOX_LAYER | ON_FOOT_PLAYER_HITBOX_LAYER
+
+# Keep identity keyed to the pooled traffic contact, not to a particular mesh
+# or tile. The player vehicle can send this same message to other actors later.
+class TrafficContact extends AnimatableBody3D:
+	var impact_handler: Callable
+
+	func receive_rochester_vehicle_impact(point: Vector3, normal: Vector3,
+			incoming: Vector3, motorcycle: bool) -> void:
+		if impact_handler.is_valid():
+			impact_handler.call(self, point, normal, incoming, motorcycle)
+
+
+# Only cars that physically crash are promoted out of the traffic animator.
+# All other cars retain cheap, rail-routed movement and instanced visuals.
+class CrashedTrafficCar extends RigidBody3D:
+	var impact_frame: Dictionary = {}
+
+	func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+		for i in state.get_contact_count():
+			var other: Object = state.get_contact_collider_object(i)
+			if not is_instance_valid(other):
+				continue
+			var point := state.get_contact_local_position(i)
+			var contact_impulse := state.get_contact_impulse(i)
+			var severity := contact_impulse.length() / mass
+			if severity < 1.1 or not is_finite(severity):
+				continue
+			var id := other.get_instance_id()
+			var tick := Engine.get_physics_frames()
+			if tick - int(impact_frame.get(id, -100)) < 30:
+				continue
+			impact_frame[id] = tick
+			var incoming := -contact_impulse / mass
+			if other.has_method("receive_rochester_impact"):
+				other.call_deferred("receive_rochester_impact", point, incoming, severity)
+			elif other.has_method("apply_rochester_vehicle_contact"):
+				other.call_deferred("apply_rochester_vehicle_contact",
+					state.get_contact_collider_shape(i), -incoming.normalized(), incoming, false)
+			elif other.has_method("receive_rochester_vehicle_impact"):
+				other.call_deferred("receive_rochester_vehicle_impact",
+					point, -incoming.normalized(), incoming, false)
+		if impact_frame.size() > 32:
+			impact_frame.clear()
 const DETAIL_M := 100.0
 const DRAW_M := 520.0
 const KEEP_M := 720.0
@@ -57,6 +104,7 @@ var _visual_first_usec:=-1
 var _contact: Array[AnimatableBody3D] = []
 var _contact_ids:=PackedInt32Array()
 var _contacts_enabled:=true
+var _crash_bodies: Dictionary = {}
 var _actors: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _budget := 0.0
@@ -103,6 +151,9 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 	_interest=eye
 	_player_obstacle=player_vehicle.global_position if is_instance_valid(player_vehicle) else eye
 	if teleport:
+		for body: RigidBody3D in _crash_bodies.values():
+			body.queue_free()
+		_crash_bodies.clear()
 		_actors.clear()
 		_reservations.clear()
 		_player_regulatory_stop.clear()
@@ -304,6 +355,22 @@ func _step(dt:float)->void:
 		if float(_reservations[key].ttl)<=0.0:
 			_reservations.erase(key)
 	for actor:Dictionary in _actors:
+		var crash: RigidBody3D = _crash_bodies.get(int(actor.id))
+		if is_instance_valid(crash):
+			actor.prev = actor.pose
+			actor.pose = crash.global_position
+			actor.prev_heading = actor.heading
+			actor.heading = -crash.global_basis.z
+			actor.speed = crash.linear_velocity.length()
+			actor.paint_brake = 1.0
+			continue
+		var hold_after_contact := float(actor.get("crash_hold", 0.0))
+		if hold_after_contact > 0.0:
+			actor.crash_hold = maxf(0.0, hold_after_contact - dt)
+			actor.prev = actor.pose
+			actor.speed = 0.0
+			actor.paint_brake = 1.0
+			continue
 		var position:Vector3=actor.pose
 		var heading:Vector3=actor.heading
 		var arc:Dictionary=actor.arc
@@ -364,7 +431,7 @@ func _step(dt:float)->void:
 		var d:=_horizontal_distance(actor.pose,_interest)
 		# Dead ends can turn around after stopping; never disappear in front
 		# of a player inspecting a short public road terminal.
-		if actor.next.is_empty() and float(actor.stall)>3.0:
+		if not _crash_bodies.has(int(actor.id)) and actor.next.is_empty() and float(actor.stall)>3.0:
 			var reverse:Dictionary=_router.traffic_arc(int(actor.arc.id)^1)
 			if not reverse.is_empty() and d>DETAIL_M:
 				actor.station=float(reverse.length)-float(actor.station)
@@ -372,6 +439,10 @@ func _step(dt:float)->void:
 				actor.prior={}
 				_choose_next(actor,{})
 		if d>KEEP_M or (d>DRAW_M and float(actor.stall)>13.0):
+			var body: RigidBody3D = _crash_bodies.get(int(actor.id))
+			if is_instance_valid(body):
+				body.queue_free()
+				_crash_bodies.erase(int(actor.id))
 			_actors.remove_at(i)
 	_index_actors()
 
@@ -612,7 +683,8 @@ func _build_contacts()->void:
 	var shape:=BoxShape3D.new()
 	shape.size=Vector3(1.72,1.1,4.13)
 	for i in 18:
-		var hazard:=AnimatableBody3D.new()
+		var hazard:=TrafficContact.new()
+		hazard.impact_handler = _on_traffic_contact
 		hazard.name="TrafficContact_%d"%i
 		hazard.sync_to_physics=false
 		hazard.collision_layer=0
@@ -622,8 +694,90 @@ func _build_contacts()->void:
 		collider.position.y=0.62
 		collider.shape=shape
 		hazard.add_child(collider)
+		var pedestrian_overlap := Area3D.new()
+		pedestrian_overlap.collision_layer = 0
+		pedestrian_overlap.collision_mask = 0
+		pedestrian_overlap.monitorable = false
+		var overlap_hull := CollisionShape3D.new()
+		overlap_hull.position = collider.position
+		overlap_hull.shape = shape
+		pedestrian_overlap.add_child(overlap_hull)
+		hazard.add_child(pedestrian_overlap)
+		pedestrian_overlap.body_entered.connect(_on_traffic_pedestrian_overlap.bind(hazard))
 		_contact.append(hazard)
 		_contact_ids.append(-1)
+
+
+func _on_traffic_pedestrian_overlap(pedestrian: Node3D, contact: AnimatableBody3D) -> void:
+	var slot := _contact.find(contact)
+	if slot < 0 or not pedestrian.has_method("receive_rochester_impact"):
+		return
+	var id := int(_contact_ids[slot])
+	for actor: Dictionary in _actors:
+		if int(actor.id) != id:
+			continue
+		var speed := float(actor.speed)
+		if speed < 2.7:
+			return
+		var forward := Vector3(actor.heading).normalized()
+		# Tests the moving front/corner rather than an NPC walking into a
+		# slow/stationary car's rear while waiting at a crossing.
+		if (pedestrian.global_position - contact.global_position).dot(forward) > -0.45:
+			pedestrian.call_deferred("receive_rochester_impact",
+				pedestrian.global_position + Vector3.UP * 0.5, forward * speed, speed)
+		return
+
+
+func _on_traffic_contact(contact: AnimatableBody3D, point: Vector3, normal: Vector3,
+		incoming: Vector3, motorcycle: bool) -> void:
+	var slot := _contact.find(contact)
+	if slot < 0 or not incoming.is_finite() or not normal.is_finite():
+		return
+	var id := int(_contact_ids[slot])
+	var closing := maxf(0.0, -normal.dot(incoming))
+	if id < 0 or closing < 2.0 or _crash_bodies.has(id):
+		return
+	for actor: Dictionary in _actors:
+		if int(actor.id) != id:
+			continue
+		# Full pool still gains a stopped car on its real route; it doesn't
+		# displace an existing physical collision or disappear under the camera.
+		if _crash_bodies.size() >= MAX_CRASH_BODIES:
+			actor.crash_hold = 1.8
+			actor.speed = 0.0
+			return
+		var body := CrashedTrafficCar.new()
+		body.name = "CrashedTraffic_%d" % id
+		body.mass = 10.0
+		body.collision_layer = 1
+		body.collision_mask = 1 | HUMAN_IMPACT_MASK
+		body.continuous_cd = true
+		body.contact_monitor = true
+		body.max_contacts_reported = 6
+		body.linear_damp = 1.15
+		body.angular_damp = 2.0
+		var material := PhysicsMaterial.new()
+		material.bounce = 0.30
+		material.friction = 0.62
+		body.physics_material_override = material
+		var collider := contact.get_child(0) as CollisionShape3D
+		var hull := CollisionShape3D.new()
+		hull.position = collider.position
+		hull.shape = collider.shape
+		body.add_child(hull)
+		var old_pose := contact.global_transform
+		contact.collision_layer = 0
+		(contact.get_child(1) as Area3D).collision_mask = 0
+		_contact_ids[slot] = -1
+		add_child(body)
+		body.global_transform = old_pose
+		_crash_bodies[id] = body
+		var carried := Vector3(actor.heading) * float(actor.speed)
+		body.linear_velocity = carried * 0.62 - normal * minf(12.0, closing * (0.11 if motorcycle else 0.48))
+		if point.is_finite():
+			var lever := (point - (old_pose.origin + Vector3.UP * hull.position.y)).limit_length(2.0)
+			body.angular_velocity = lever.cross(-normal).limit_length(2.0) * minf(2.0, closing * 0.09)
+		return
 
 
 func _batch(label:String,mesh:Mesh,count:int)->void:
@@ -660,12 +814,14 @@ func _render(t:float,eye:Vector3)->void:
 		var civilian:=_is_civilian(int(actor.id))
 		if civilian and not _civilian_done:
 			continue # Do not flicker from a visible sports car to a sedan.
-		var at:=Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
+		var crash: RigidBody3D = _crash_bodies.get(int(actor.id))
+		var physical := is_instance_valid(crash)
+		var at:=crash.global_position if physical else Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
 		var dist:=_horizontal_distance(at,eye)
 		if dist>DRAW_M or (_loaded.is_valid() and not bool(_loaded.call(at))):
 			continue
 		var f:=Vector3(actor.prev_heading).lerp(Vector3(actor.heading),t).normalized()
-		var basis:=Basis.looking_at(f,Vector3.UP)
+		var basis:=crash.global_basis if physical else Basis.looking_at(f,Vector3.UP)
 		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id,
 			"civilian":civilian and _civilian_base>=0}
 		visible.append(entry)
@@ -673,7 +829,7 @@ func _render(t:float,eye:Vector3)->void:
 		if dist<(NEAR_EXIT_M if was_near else NEAR_ENTER_M):
 			entry.quality=dist*(0.78 if was_near else 1.0)
 			near.append(entry)
-		if _contacts_enabled and dist<DETAIL_M+16.0:
+		if _contacts_enabled and not physical and dist<DETAIL_M+16.0:
 			contact_forms[int(actor.id)]={"transform":Transform3D(basis,at),"distance":dist}
 	near.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		return float(a.quality)<float(b.quality) if a.quality!=b.quality else int(a.id)<int(b.id))
@@ -715,6 +871,7 @@ func _sync_contacts(forms:Dictionary)->void:
 			continue
 		if id>=0:
 			_contact[i].set_deferred("collision_layer",0)
+			_contact[i].get_child(1).set_deferred("collision_mask",0)
 			_contact_ids[i]=-1
 			continue # Wait one render interval before recycling the old shape.
 		open.append(i)
@@ -731,6 +888,7 @@ func _sync_contacts(forms:Dictionary)->void:
 		_contact_ids[slot]=id
 		_contact[slot].transform=forms[id].transform
 		_contact[slot].set_deferred("collision_layer",1)
+		_contact[slot].get_child(1).set_deferred("collision_mask",HUMAN_IMPACT_MASK)
 
 
 ## Geometry-only/physics benchmark harnesses can isolate the road surface
