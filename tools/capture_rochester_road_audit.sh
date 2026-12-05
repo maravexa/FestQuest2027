@@ -32,7 +32,13 @@ case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac
 godot=${FQ_AUDIT_GODOT:-$(command -v godot || true)}
 test -x "$godot" || { echo "Set FQ_AUDIT_GODOT to the pinned Godot executable." >&2; exit 2; }
 for tool in dbus-run-session kwin_wayland timeout; do command -v "$tool" > /dev/null || exit 2; done
-p=$(mktemp -d "${TMPDIR:-/tmp}/fq-road-audit.XXXXXX")
+# These retained captures contain traces, screenshots and shader caches. Keep
+# the default on disk rather than consuming the desktop's shared /tmp quota.
+scratch_root=${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/festquest/qa}
+if [[ -z "${TMPDIR:-}" ]]; then
+  (umask 077; mkdir -p -- "$scratch_root")
+fi
+p=$(mktemp -d "$scratch_root/fq-road-audit.XXXXXX")
 mkdir -m 700 "$p"/{runtime,config,cache,data,compositor}
 echo "Audit screenshots and counters: $p"
 # Optional video preferences only; the private capture never reads player saves.
