@@ -21,7 +21,7 @@ with stale residuals.
 |---|---|---|
 | Conservative | Existing 16 / 8 / 4 m geometry | No finer pack or added terrain shading |
 | Balanced | Same existing 16 / 8 / 4 m | 8 m broad terrain; 4 m up to 28 geometry-qualified tiles; existing scanned stone only on visible steep surfaces |
-| High | Same existing 16 / 8 / 4 m | Balanced plus 2 m in eight selected 256 m cells; more natural rock projection at close range |
+| High | Same existing 16 / 8 / 4 m | Balanced plus 2 m in eight relief-selected 256 m cells and the four Park/Oxford test cells; more natural rock projection at close range |
 
 Re-enter Rochester to apply a density change. No local-/remote-file
 changes are needed at run time. Mini games and VR maps use their
@@ -54,7 +54,7 @@ existing settings paths.
   more work: about 284 ms CPU sampling in that same fixture, paced in
   the actual streaming path. These are not device FPS, GPU/frame time, or
   a maximum across all urban GIS profiles. Off-patch triangle counts stay
-  unchanged; use Balanced for the playtest default.
+  unchanged. The Park/Oxford higher-density comparison uses High.
 - The surface is bare earth as observed, not building/canopy geometry,
   a survey of bridge decks, or sonar. Water, clipping corrections,
   retaining edge grades, waterfalls and route beds keep game-authored
@@ -89,6 +89,35 @@ tiles and rejects missing-data sentinels. No runtime service is contacted.
 Visual validation uses `tools/capture_rochester_terrain_detail.gd` with
 a private compositor/save and the production menu path. Compare identical
 camera coordinates across `FQ_TERRAIN_TIER=0` and `FQ_TERRAIN_TIER=2`.
+
+## Park Avenue / Oxford benchmark
+
+High uses four contiguous 256 m cells of **2 m visual and physical
+geometry** from the pre-existing measured residual coverage, not a global
+density increase. The total benchmark is 0.262 km² (game X 1792–2304 m,
+Z 256–768 m; see the source receipt for UTM bounds). It does not shrink or
+exaggerate Rochester. Balanced and Conservative are unchanged. The four
+tiles require 131,072 terrain triangles total instead of 26,624 in the
+preceding High layout; the deliberately bounded cost is why this is not a
+citywide change. No new DEM samples ship and the residual data is identical;
+only four density records are added to the compressed pack.
+
+The recorded 1 m source reference is from the pinned native **x28y479**
+GeoTIFF and its two SHA-256-checked raster blocks. Relative to 172,800
+off-lattice 1 m reference samples in tile interiors, the 2 m triangulated
+bare-earth source model has 1.82 cm RMSE (3.67 cm absolute p95), versus
+3.76 cm RMSE for 4 m and 7.51 cm for 8 m. This compares representations of
+the same source: it excludes mismatched-density borders and does not
+measure USGS absolute survey accuracy, final engineered road height,
+roadside edits, or render quality. The additional 1 m reference is for
+offline evaluation, not an alternate runtime grid. Changing the physics
+lattice would require changes to the pavement cooker, seams, and collision,
+plus a new performance budget.
+
+After a terrain-density change, rebake the pavement envelope before
+publishing or cooking near-ground chunks. On live geometry High retains
+the same 2 m lattice for both renderer and collision, and all boundaries
+still use the coarser neighboring edge segments when needed.
 
 ## Asphalt clearance, including the edge of the lower Inner Loop
 

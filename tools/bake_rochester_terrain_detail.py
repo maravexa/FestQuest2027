@@ -42,6 +42,17 @@ PATCHES = (
 # field-proved cells. Balanced 64-grid relies on actual residual magnitude.
 FINE_LIMIT = 8
 BALANCED_LIMIT = 28
+# One named 512 m × 512 m test area on the measured 2 m residual lattice;
+# rank 3 promotes High only, preserving the earlier Balanced cell budgets.
+PARK_RECT = (1792, 256, 2304, 768)
+PARK_TILES = ((7, 1), (7, 2), (8, 1), (8, 2))
+PARK_SOURCE = "x28y479"
+PARK_ETAG = '"9c2ff6d0cf2dbb2373fc26f2a02b7996-65"'
+PARK_HEADER_SHA = "8ef986f90ef9ac33a72281752dd2f5fdd1f022ebe8e0f5d184ae08d12893683c"
+PARK_BLOCK_SHA = {
+    359: "3d6ee13a4a806dfdd18eb3cd0eff4221a7befe295bf60d369bf47a7a19a0d943",
+    378: "c74f6c444a6209f79a03f8fb4243b43c2311fad906ddad4532aa2a000cae34a1",
+}
 HEADER = struct.Struct("<4sHH32s")
 PATCH = struct.Struct("<iiHH")
 DENSITY = struct.Struct("<hhB")
@@ -90,6 +101,8 @@ class Source:
         else:
             header, self.etag = header_path.read_bytes(), etag_path.read_text()
         self.header_sha = sha(header)
+        if name == PARK_SOURCE and (self.etag != PARK_ETAG or self.header_sha != PARK_HEADER_SHA):
+            raise ValueError("Park/Oxford USGS source revision changed; re-verify independently")
         with Image.open(BytesIO(header)) as img:
             tag = img.tag_v2
             geo = dict(zip(tag[34735][4::4], zip(tag[34735][5::4], tag[34735][6::4], tag[34735][7::4])))
@@ -111,6 +124,8 @@ class Source:
         else:
             blob, _ = remote(self.url, offset, offset+count-1, self.etag)
             file.write_bytes(blob)
+        if self.name == PARK_SOURCE and index in PARK_BLOCK_SHA and sha(blob) != PARK_BLOCK_SHA[index]:
+            raise ValueError(f"Park/Oxford source block changed: {self.name}/{index}")
         # Use Pillow/libtiff to decode the selected float/predictor tile with a
         # small one-tile TIFF envelope; no home-grown LZW or byte-order guessing.
         tags = {256:(4,512),257:(4,512),258:(3,32),259:(3,5),262:(3,1),277:(3,1),
@@ -154,6 +169,45 @@ def coarse_patch(raw, xs, zs):
     return upper*(1-az)+lower*az
 
 
+def reconstruct_bare_earth(lattice, step):
+    """Use the same upper-left diagonal partition as the runtime ground mesh."""
+    axis = np.arange(PARK_RECT[2]-PARK_RECT[0]+1)
+    z, x = np.meshgrid(axis, axis, indexing="ij")
+    i = np.minimum(x//step, lattice.shape[1]-2)
+    j = np.minimum(z//step, lattice.shape[0]-2)
+    u, v = x/step-i, z/step-j
+    a, b, c, d = lattice[j,i], lattice[j,i+1], lattice[j+1,i], lattice[j+1,i+1]
+    return np.where(u+v <= 1.0, a+(b-a)*u+(c-a)*v, d+(c-d)*(1.0-u)+(b-d)*(1.0-v))
+
+
+def park_receipt(source, mesh_2m):
+    xmin, zmin, xmax, zmax = PARK_RECT
+    xs, zs = np.arange(xmin,xmax+1),np.arange(zmin,zmax+1)
+    truth = source.inclusive_nodes(E0+xs,N0-zs)
+    # Exclude all tile edges (+8 m) and exact 2m vertices so this measures
+    # interpolated bare-earth fidelity, not copies of the same input nodes.
+    x, z = np.meshgrid(xs,zs,indexing="xy")
+    compare = ((x%TILE>=8)&(x%TILE<TILE-8)&(z%TILE>=8)&(z%TILE<TILE-8)
+               & ((x%2!=0)|(z%2!=0)))
+    errors = {}
+    for pitch in (2,4,8):
+        stride = pitch//STEP
+        error = np.abs(reconstruct_bare_earth(mesh_2m[::stride,::stride],pitch)-truth)[compare]
+        errors[str(pitch)] = {"rmse_m":round(float(np.sqrt(np.mean(error**2))),4),
+                              "p95_absolute_m":round(float(np.percentile(error,95)),4)}
+    return {
+        "name":"Park / Oxford High geometry benchmark",
+        "rect_m":list(PARK_RECT),"tiles":[list(tile) for tile in PARK_TILES],
+        "projection":"EPSG:26918","horizontal_utm_m":[E0+xmin,N0-zmax,E0+xmax,N0-zmin],
+        "vertical_datum":"NAVD88","runtime_tier":"High only","runtime_geometry_step_m":STEP,
+        "source_file":source.url,"source_etag":source.etag,"source_header_sha256":source.header_sha,
+        "source_lzw_blocks_sha256":PARK_BLOCK_SHA,
+        "native_1m_reference_nodes_sha256":sha(truth.astype("<f4").tobytes()),
+        "bare_earth_interior_only":{"reference_step_m":1,"holdout_nodes":int(compare.sum()),
+                                     "quantized_mesh_error_by_step_m":errors},
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
@@ -165,6 +219,7 @@ def main():
     base_raw = json.loads(gzip.decompress(base))
     source = {}
     regions, scores, reports = [],[],[]
+    park_grid = None
     for name,xmin,zmin,xmax,zmax in PATCHES:
         xs,zs = np.arange(xmin,xmax+1,STEP),np.arange(zmin,zmax+1,STEP)
         east,north = E0+xs,N0-zs
@@ -181,6 +236,10 @@ def main():
         # Fixed-size signed deltas permit allocation-free random access in-game;
         # no GDScript decompression loop and no decoded per-node Dictionary.
         scaled = np.round(residual*UNITS).astype("<i2")
+        ax, az, bx, bz = PARK_RECT
+        if xmin<=ax<=bx<=xmax and zmin<=az<=bz<=zmax:
+            x0,z0,x1,z1=(ax-xmin)//STEP,(az-zmin)//STEP,(bx-xmin)//STEP,(bz-zmin)//STEP
+            park_grid=(old+scaled/UNITS)[z0:z1+1,x0:x1+1]
         regions.append(PATCH.pack(xmin,zmin,len(xs),len(zs))+scaled.tobytes())
         reports.append({"region":name,"rect_m":[xmin,zmin,xmax,zmax],"nodes":int(residual.size),
                         "area_km2":(xmax-xmin)*(zmax-zmin)/1.0e6,
@@ -208,6 +267,10 @@ def main():
         if len(selected)>=BALANCED_LIMIT:
             break
         selected.setdefault((x,z),1)
+    if park_grid is None or len(selected)+len(PARK_TILES)>40 or any(tile in selected for tile in PARK_TILES):
+        raise ValueError("Park/Oxford High-only cells must be in measured coverage and separate from terrain ranks")
+    selected.update(dict.fromkeys(PARK_TILES,3))
+    park = park_receipt(source[PARK_SOURCE],park_grid)
     detail = b"".join(DENSITY.pack(*key,value) for key,value in sorted(selected.items()))
     packed=HEADER.pack(b"FQTD",len(regions),len(selected),hashlib.sha256(base).digest())+b"".join(regions)+detail
     blob=gzip.compress(packed,compresslevel=9,mtime=0)
@@ -216,7 +279,7 @@ def main():
             "references":[{"file":v.url,"etag":v.etag,"header_sha256":v.header_sha}
                           for _,v in sorted(source.items())],"base_sha256":sha(base),"sha256":sha(blob),
             "quantization_m":1/UNITS,"grid_step_m":STEP,"bytes":len(blob),"raw_bytes":len(packed),
-            "regions":reports,"fine_tiles":[[x,z,v] for (x,z),v in sorted(selected.items())]}
+            "regions":reports,"park_oxford_benchmark":park,"fine_tiles":[[x,z,v] for (x,z),v in sorted(selected.items())]}
     if args.report:
         args.report.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))

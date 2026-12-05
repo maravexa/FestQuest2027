@@ -26,7 +26,10 @@ func _run()->void:
 	before.pavement_envelope=null
 	var after:RefCounted=d.grade.independent_sampler()
 	var old:=0
-	var sites:=[["North Street / Inner Loop",Vector2(881,-1018),105.0],["Gates I-390 / rail",Vector2(-4415,1469),100.0]]
+	var sites:=[["North Street / Inner Loop",Vector2(881,-1018),105.0],["Gates I-390 / rail",Vector2(-4415,1469),100.0],
+		["Park Avenue / Oxford",Vector2(2150.62,392.96),108.0],
+		["Oxford south tile edge",Vector2(2103.65,512),38.0],
+		["Oxford north tile edge",Vector2(2206.60,256),38.0]]
 	for site:Array in sites:
 		var worst_after:=-INF;var worst_before:=-INF;var old_count:=0;var new_count:=0;var count:=0;var worst_pos:=Vector2.ZERO
 		var worst_after_pos:=Vector2.ZERO
@@ -57,7 +60,8 @@ func _run()->void:
 		old+=old_count
 	var seam_gap:=0.0
 	var intervals:=0
-	var candidates:=[Vector2i(13,5),Vector2i(2,-4),Vector2i(-17,5),Vector2i(0,-4),Vector2i(-1,-3)]
+	var candidates:=[Vector2i(13,5),Vector2i(2,-4),Vector2i(-17,5),Vector2i(0,-4),Vector2i(-1,-3),Vector2i(6,1),Vector2i(6,2),
+		Vector2i(7,0),Vector2i(8,0),Vector2i(7,1),Vector2i(8,1),Vector2i(7,2),Vector2i(8,2)]
 	for tile:Vector2i in candidates:
 		for dir:Vector2i in [Vector2i.DOWN,Vector2i.RIGHT]:
 			var neighbor:=tile+dir

@@ -24,11 +24,11 @@
     }
   ],
   "base_sha256": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa",
-  "sha256": "a694e0dab739d9d42d5cb05f961444ed7199757a6581c81ff20748a6c5183ba2",
+  "sha256": "c3e592e96f1c08d3e2acce18ee1596a3b9197eb04d6426fbe3a08a87a80c76a9",
   "quantization_m": 0.05,
   "grid_step_m": 2,
-  "bytes": 2122421,
-  "raw_bytes": 8665310,
+  "bytes": 2122435,
+  "raw_bytes": 8665330,
   "regions": [
     {
       "region": "Genesee gorge and east rim",
@@ -73,6 +73,69 @@
       "residual_absolute_max_m": 5.893
     }
   ],
+  "park_oxford_benchmark": {
+    "name": "Park / Oxford High geometry benchmark",
+    "rect_m": [
+      1792,
+      256,
+      2304,
+      768
+    ],
+    "tiles": [
+      [
+        7,
+        1
+      ],
+      [
+        7,
+        2
+      ],
+      [
+        8,
+        1
+      ],
+      [
+        8,
+        2
+      ]
+    ],
+    "projection": "EPSG:26918",
+    "horizontal_utm_m": [
+      289342,
+      4780332,
+      289854,
+      4780844
+    ],
+    "vertical_datum": "NAVD88",
+    "runtime_tier": "High only",
+    "runtime_geometry_step_m": 2,
+    "source_file": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/NY_FEMAR2_Central_2018_D19/TIFF/USGS_1M_18_x28y479_NY_FEMAR2_Central_2018_D19.tif",
+    "source_etag": "\"9c2ff6d0cf2dbb2373fc26f2a02b7996-65\"",
+    "source_header_sha256": "8ef986f90ef9ac33a72281752dd2f5fdd1f022ebe8e0f5d184ae08d12893683c",
+    "source_lzw_blocks_sha256": {
+      "359": "3d6ee13a4a806dfdd18eb3cd0eff4221a7befe295bf60d369bf47a7a19a0d943",
+      "378": "c74f6c444a6209f79a03f8fb4243b43c2311fad906ddad4532aa2a000cae34a1"
+    },
+    "native_1m_reference_nodes_sha256": "655f86d01ba29173a9dddf3aabfe7a46381f3b0dbf9dad713ba9700ff4f60995",
+    "bare_earth_interior_only": {
+      "reference_step_m": 1,
+      "holdout_nodes": 172800,
+      "quantized_mesh_error_by_step_m": {
+        "2": {
+          "rmse_m": 0.0182,
+          "p95_absolute_m": 0.0367
+        },
+        "4": {
+          "rmse_m": 0.0376,
+          "p95_absolute_m": 0.078
+        },
+        "8": {
+          "rmse_m": 0.0751,
+          "p95_absolute_m": 0.1582
+        }
+      }
+    }
+  },
   "fine_tiles": [
     [
       -14,
@@ -183,6 +246,26 @@
       1,
       -4,
       1
+    ],
+    [
+      7,
+      1,
+      3
+    ],
+    [
+      7,
+      2,
+      3
+    ],
+    [
+      8,
+      1,
+      3
+    ],
+    [
+      8,
+      2,
+      3
     ],
     [
       11,

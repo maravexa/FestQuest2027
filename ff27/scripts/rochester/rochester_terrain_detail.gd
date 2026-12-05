@@ -11,6 +11,9 @@ const SAMPLE_M := 0.05
 const MAX_PACK_BYTES := 16*1024*1024
 const MAX_REGIONS := 8
 const MAX_FOCUS := 40
+const RANK_BALANCED := 1
+const RANK_HIGH := 2
+const RANK_HIGH_ONLY := 3
 
 var _raw: PackedByteArray
 var _regions: Array[Rect2i] = []
@@ -70,7 +73,7 @@ func load_pack(tier: int, base_hash: String, path: String = PATH) -> bool:
 	for i: int in range(focus):
 		var tile := Vector2i(record.decode_s16(offset),record.decode_s16(offset+2))
 		var rank := record[offset+4]
-		if not coverage.has(tile) or priority.has(tile) or not rank in [1,2]:
+		if not coverage.has(tile) or priority.has(tile) or not rank in [RANK_BALANCED,RANK_HIGH,RANK_HIGH_ONLY]:
 			return false
 		priority[tile]=rank
 		offset+=5
@@ -89,8 +92,10 @@ func covers(tile: Vector2i) -> bool:
 
 func density_at(tile: Vector2i) -> int:
 	var rank: int = _priority.get(tile,0)
-	if rank>0:
-		return 128 if quality==2 and rank==2 else 64
+	if quality==2 and rank in [RANK_HIGH,RANK_HIGH_ONLY]:
+		return 128
+	if rank in [RANK_BALANCED,RANK_HIGH]:
+		return 64
 	return 32 if _coverage.has(tile) else 0
 
 

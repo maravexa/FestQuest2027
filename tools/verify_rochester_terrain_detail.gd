@@ -5,6 +5,8 @@ const Grade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const Banks = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const SOURCE := "res://ff27/data/rochester/rochester.gis.gz"
 const WIDTH := 1153
+const PARK_TILES := [Vector2i(7,1),Vector2i(7,2),Vector2i(8,1),Vector2i(8,2)]
+const PARK_RECEIPT := "res://ff27/data/rochester/rochester-terrain-detail-source.json"
 
 var _passed := 0
 var _failed := 0
@@ -212,5 +214,66 @@ func _run() -> void:
 	original.initialize(tile+Vector2i.LEFT,external.div,external.vertices,high_grade)
 	var outside := Vector2(3390.38,1410.22)
 	_check("Road bank sampling across a boundary agrees with freshly mounted neighbor",absf(original.sample(outside)-samples.sample(outside))<0.0001)
+	await _verify_park(base_hash,low,medium,high,high_grade)
 	print("Rochester terrain detail: ",_passed," passed, ",_failed," failed.")
 	get_tree().quit(0 if _failed==0 else 1)
+
+func _verify_park(base_hash: String,low: RefCounted,medium: RefCounted,high: RefCounted,grade: RefCounted) -> void:
+	var receipt: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PARK_RECEIPT))
+	var park: Dictionary = receipt.get("park_oxford_benchmark",{})
+	var errors: Dictionary = park.get("bare_earth_interior_only",{}).get("quantized_mesh_error_by_step_m",{})
+	_check("Park/Oxford receipt pins actual pack, base and expected 1m USGS source revision",
+		receipt.get("base_sha256")==base_hash and receipt.get("sha256")==FileAccess.get_sha256(Detail.PATH)
+		and str(park.get("source_file")).ends_with("USGS_1M_18_x28y479_NY_FEMAR2_Central_2018_D19.tif")
+		and park.get("source_header_sha256")=="8ef986f90ef9ac33a72281752dd2f5fdd1f022ebe8e0f5d184ae08d12893683c"
+		and str(park.get("source_etag")).contains("9c2ff6d0cf2dbb2373fc26f2a02b7996-65")
+		and park.get("native_1m_reference_nodes_sha256")=="655f86d01ba29173a9dddf3aabfe7a46381f3b0dbf9dad713ba9700ff4f60995"
+		and park.get("rect_m")==[1792.0,256.0,2304.0,768.0])
+	_check("Measured off-lattice bare-earth fit improves at 2m against native 1m reference",
+		park.get("bare_earth_interior_only",{}).get("holdout_nodes",0)>170000
+		and float(errors.get("2",{}).get("rmse_m",100.0))<0.025
+		and float(errors.get("2",{}).get("rmse_m",100.0))<float(errors.get("4",{}).get("rmse_m",0.0))
+		and float(errors.get("4",{}).get("rmse_m",100.0))<float(errors.get("8",{}).get("rmse_m",0.0)))
+	var samples_ok := true
+	for p: Vector2 in [Vector2(1792,768),Vector2(2304,256)]:
+		var expected := 154.416 if p.x<2000 else 152.824
+		samples_ok = samples_ok and absf(_coarse(p.x,p.y)+high.residual_at(p)-expected)<=0.027
+	_check("Western/eastern Park/Oxford corners recover independent bare-earth spot heights",samples_ok)
+	var made := {}
+	var triangles := 0
+	var ranks_ok := true
+	for tile: Vector2i in PARK_TILES:
+		ranks_ok = ranks_ok and high.density_at(tile)==128 and medium.density_at(tile)==32 and low.density_at(tile)==0
+		var terrain_patch := _mesh_grade(grade,tile)
+		var solid := StaticBody3D.new()
+		var faces := 0
+		for shape: ConcavePolygonShape3D in terrain_patch.slices:
+			var hitbox := CollisionShape3D.new()
+			hitbox.shape=shape
+			solid.add_child(hitbox)
+			faces+=shape.get_faces().size()/3
+		triangles+=faces
+		solid.position=Vector3(tile.x*256.0,0.0,tile.y*256.0)
+		add_child(solid)
+		made[tile]=solid
+	_check("Exactly four named 2m Park patches; Balanced and Conservative unchanged",
+		ranks_ok and made.size()==4 and triangles==131072
+		and high.density_at(Vector2i(6,1))<128 and high.density_at(Vector2i(9,2))<128
+		and high.density_at(Vector2i(7,0))<128 and high.density_at(Vector2i(8,3))<128)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var space := get_viewport().find_world_3d().direct_space_state
+	var max_y := 0.0
+	var hits := 0
+	# Straddle the inside X and Z seams where their edges are both 2m.
+	for p: Vector2 in [Vector2(2047.99,365.71),Vector2(2048.01,365.71),
+			Vector2(2110.03,511.99),Vector2(2110.03,512.01),
+			Vector2(2097.28,511.99),Vector2(2097.28,512.01),
+			Vector2(1915.37,624.69),Vector2(2241.56,639.47)]:
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(p.x,400.0,p.y),Vector3(p.x,65.0,p.y))
+		var hit := space.intersect_ray(ray)
+		if hit.get("collider")==made[Vector2i(floori(p.x/256.0),floori(p.y/256.0))]:
+			hits+=1
+			max_y=maxf(max_y,absf(hit.position.y-float(grade.triangle_height(p))))
+	print("FQ_PARK_PHYSICAL tiles=",made.size()," triangles=",triangles," hits=",hits," max_ray_delta_m=",max_y)
+	_check("Park/Oxford physical rays match the seamed High visual triangle heights",hits==8 and max_y<0.003)
