@@ -1,7 +1,7 @@
 # Rochester road audit: Dewitt Road over NY-104
 
 HeimTasks #195 follow-up. **Confirmed missing source coverage, not an
-additional NY-104 grade defect.** This note does not change either road.
+additional NY-104 grade defect.** This initial finding preceded the restoration documented below.
 
 - The [NYS ITS orthoimage](https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export?bbox=294960,4787520,295250,4787760&bboxSR=26918&imageSR=26918&size=1160,960&format=jpg&f=image)
   shows a two-lane local road crossing over the divided highway in Webster,
@@ -40,3 +40,5 @@ The five local Dewitt features were not enough to make a reachable road. Two omi
 `tools/bake_rochester_dewitt.py --check` reproduces the topology, fitted survey profile and framing inputs from the bounded public-source cache. It uses the full northward tile bounds, not a downtown-only clip. The upper road is fitted to 27 local class-17 deck stations and the independent class-2 approaches, with the fitted bands blending to the existing road raster at the two same-grade source endpoints. Exact peak game grades, route proof and physical collision use separate native tools, `tools/verify_rochester_dewitt.tscn` and `tools/verify_rochester_dewitt_physics.tscn`.
 
 Native source/network checks measured a 2.68% maximum grade on the nine fitted Dewitt rows, zero same-level endpoint step, and 6.61 / 6.98 m upper-to-lower roadway separation over the westbound/eastbound centerlines. The measured upper samples are 123.50 / 123.58 m. The lower game surfaces are unchanged at 116.89 / 116.60 m. The framing planner builds 14 beam sections, 28 rail spans and two approach bearings. Native route checks traversed the mapped Bay Road ramps, both approaches and the deck in both directions; a through route on lower NY‑104 remained entirely on its own carriageway.
+
+The fresh High/Forward+ game boot on Xena passed all 38 physical pavement probes after the shared cut-and-fill bake: 32 upper deck/approach contacts and six lower highway contacts. The scene mounted a 51.60 m girder span, two approach bearings, and 99.39 m of collidable steel rail across both edges. The isolated `--dewitt` capture records the aerial and the highway-height views; the horizontal highway remains independently drivable. Existing intermittent NY‑104 road paint is visible in the screenshots but wasn't changed as part of this crossing.

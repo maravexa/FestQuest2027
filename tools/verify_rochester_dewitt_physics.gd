@@ -69,8 +69,14 @@ func _capture()->void:
 	var view:=get_viewport();var camera:=Camera3D.new();add_child(camera)
 	var spot:=Vector3(CENTER.x,121.0,CENTER.y)
 	camera.global_position=spot+Vector3(59.,36.,35.);camera.look_at(spot,Vector3.UP);camera.current=true
+	await _save_view(view,"dewitt-ny104.png")
+	camera.global_position=Vector3(7603.,118.95,-6557.8)
+	camera.look_at(Vector3(7556.,119.9,-6555.),Vector3.UP)
+	await _save_view(view,"dewitt-ny104-underpass.png")
+	camera.queue_free()
+
+func _save_view(view:Viewport,filename:String)->void:
 	for k in 20:await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var image:=view.get_texture().get_image()
-	if image:image.save_png(OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/dewitt-ny104.png")
-	camera.queue_free()
+	if image:image.save_png(OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/"+filename)
