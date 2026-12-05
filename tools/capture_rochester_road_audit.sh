@@ -19,6 +19,7 @@ case "${1:-}" in
   --high-falls) capture=tools/verify_rochester_high_falls.gd; required=result.json ;;
   --terrace-trail) export FQ_ROCHESTER_CAPTURE=1; capture=tools/verify_rochester_terrace_trail.gd; required=result.json ;;
   --park-actors) export FQ_PARK_LOD_PRODUCTION=1 FQ_PARK_LOD_CAPTURE=1; capture=tools/verify_rochester_park_actor_lod.gd; required=park-oak-near.png ;;
+  --residential-frontage) export FQ_RESIDENTIAL_CAPTURE=1 FQ_RESIDENTIAL_DIAGNOSTICS=1; capture=tools/verify_rochester_residential_frontage.gd; required=neighborhood_house-exterior.png ;;
   --building-units) export FQ_BUILDING_CAPTURE=1; capture=tools/verify_rochester_enterable_buildings.gd; required=victorian-exterior.png ;;
   --followup-bridges) export FQ_FOLLOWUP_CAPTURE=1; capture=tools/verify_rochester_followup_bridge_physics.gd; required=bridge-3368180.png ;;
   --dewitt) export FQ_DEWITT_CAPTURE=1; capture=tools/verify_rochester_dewitt_physics.gd; required=dewitt-ny104.png ;;
@@ -29,7 +30,7 @@ case "${1:-}" in
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--curb-ramps|--fixture-clearance|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--curb-ramps|--fixture-clearance|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--residential-frontage|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac
@@ -91,5 +92,5 @@ test -s "$p/$required"
 if [[ "$required" == result.json ]]; then
   cat "$p/result.json"
 else
-  grep -E '^FQ_(PARK_LOD|CELESTIAL|ROC|LOADING|PAVEMENT|FOLLOWUP|DEWITT)' "$p/run.log"
+  grep -E '^FQ_(PARK_LOD|CELESTIAL|ROC|RESIDENTIAL|LOADING|PAVEMENT|FOLLOWUP|DEWITT)' "$p/run.log"
 fi

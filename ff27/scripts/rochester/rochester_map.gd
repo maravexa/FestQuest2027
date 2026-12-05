@@ -1391,10 +1391,17 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	var sidewalk:=func(at:Vector2,road_direction:Vector2)->Vector3:
 		return BuildingAccess.cooked_sidewalk(at,road_direction,accepted_walks)
 	var cooked_roads:={}
+	var frontage_slots:Array=root.get_meta("parking_slots",[])
 	var roadside:=func(at:Vector2,row:Array)->Dictionary:
 		if not cooked_roads.has(row):
 			cooked_roads[row]=_sample_production_sections(row)
-		return BuildingAccess.roadside_apron(at,cooked_roads[row])
+		var access:=BuildingAccess.roadside_apron(at,cooked_roads[row])
+		if not access.is_empty() and BuildingAccess.residential_road(row):
+			# The optional driveway must connect to a locally emitted street
+			# and leave any stable public parking berth intact.
+			access.driveway_clear=FixtureClearance.hits([root],access.road,0.055,true) and \
+				BuildingAccess.driveway_parking_clear(access.edge,access.outward,frontage_slots)
+		return access
 	var covered:bool=await _building_coverage.mount_tile(root,tile,ground_sampler.sample,_building_pilot.reserved_for_generated,
 		_reserve_rochester_landmark,_rochester_building_water,_block_building_entry_access,building_slice,sidewalk,roadside)
 	if not is_instance_valid(root):
@@ -1405,6 +1412,9 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	if not is_instance_valid(root):
 		return
 	await _enterable_buildings.mount_tile(root,tile,building_slice)
+	if not is_instance_valid(root):
+		return
+	await _building_coverage.mount_residential_fences(root,tile,ground_sampler.sample,_rochester_building_water,building_slice)
 	if not is_instance_valid(root):
 		return
 	var t3 := Time.get_ticks_usec() if sample_perf else 0

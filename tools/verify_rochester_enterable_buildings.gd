@@ -81,7 +81,7 @@ func _exercise()->void:
 	if OS.get_environment("FQ_BUILDING_SINGLE_WALK")=="1":
 		await _clean_exit(tree,0 if _found.get(&"victorian",false) and _fail==0 else 1)
 		return
-	_check("all seven families publish from ordinary footprint data and pass their entrance and hollow-room physics: "+str(_found),
+	_check("all eight families publish from ordinary footprint data and pass their entrance and hollow-room physics: "+str(_found),
 		_found.size()==Kit.TITLES.size() and not false in _found.values())
 	print("FQ_ENTERABLE start_ms=",first_spawn," full_ms=",Time.get_ticks_msec()-began)
 	await _clean_exit(tree,0 if _fail==0 else 1)
@@ -101,8 +101,8 @@ func _check_art_inputs()->void:
 	for i in 100:
 		var style:=Kit.family_for(Vector2(2200,520),Vector3(9,7,12),&"house",StringName("historical_%d"%i))
 		found[style]=true
-	_check("Park Avenue zoning recognizes five stable historical house forms",
-		found.size()==5 and not found.has(&"") and Kit.family_for(Vector2.ZERO,Vector3(9,8,10),&"house",&"lot")==&"")
+	_check("Park Avenue keeps five stable historical forms and other homes use the standard kit",
+		found.size()==5 and not found.has(&"") and Kit.family_for(Vector2.ZERO,Vector3(9,8,10),&"house",&"lot")==Kit.STANDARD_HOME)
 	_check("qualified commercial and industrial footprints select strip and warehouse respectively",
 		Kit.family_for(Vector2.ZERO,Vector3(31,8,12),&"storefront",&"lot")==&"retail_strip" and
 			Kit.family_for(Vector2.ZERO,Vector3(31,8,12),&"industrial",&"lot")==&"big_box")
@@ -166,7 +166,7 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 		var road_hit:=_ray(map,player,apron_ref+Vector3.UP*0.35,apron_ref-Vector3.UP*0.25)
 		# The approach stays outside the traveled deck and has ordinary
 		# ground support beside it rather than inventing a painted sidewalk.
-		apron=site.family==&"big_box" and not road_hit.is_empty() and road_hit.collider.is_in_group("rochester_road_surface") and \
+		apron=(site.family==&"big_box" or site.base_family==&"house") and not road_hit.is_empty() and road_hit.collider.is_in_group("rochester_road_surface") and \
 			not sidewalk_hit.is_empty() and not sidewalk_hit.collider.is_in_group("rochester_road_surface")
 	var before:=_ray(map,player,front,inside)
 	var floor_hit:=_ray(map,player,center+Vector3.UP*0.45,center-Vector3.UP*0.35)

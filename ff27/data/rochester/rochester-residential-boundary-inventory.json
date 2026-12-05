@@ -1,0 +1,39 @@
+{
+  "classification": [
+    210,
+    215,
+    220,
+    230,
+    240,
+    250,
+    260,
+    280,
+    283
+  ],
+  "density_percent": 37,
+  "geometry_only": true,
+  "holes_or_slivers": 488,
+  "metres": 2165457.2,
+  "outer_rings": 124117,
+  "pack_sha256": "168511db2b88f616372625d9616ec90f94d1a18ee401954e705b369e62f98a8c",
+  "selected_boundaries": 69795,
+  "shared_residential_boundaries": 188309,
+  "short_segments_skipped": 6553,
+  "source": "https://maps.monroecounty.gov/server/rest/services/Hosted/Parcels_Public/FeatureServer/0",
+  "source_fields_only": [
+    "objectid",
+    "propertyclass",
+    "geometry"
+  ],
+  "source_residential_rows": 124443,
+  "source_scope": "map",
+  "source_sha256": "71fa6eadcee270049e198bb69d95d3d61e80d50f7dfd67640cc7018a9775e382",
+  "style_counts": [
+    42235,
+    28508,
+    10709
+  ],
+  "tile_count": 3548,
+  "tile_fragments": 81452,
+  "unshared_or_ambiguous_segments": 562258
+}

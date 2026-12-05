@@ -8,23 +8,24 @@ const Frontage := preload("res://ff27/scripts/rochester/rochester_frontage_kit.g
 const WindowLights := preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
 const Access := preload("res://ff27/scripts/rochester/rochester_building_access.gd")
 const Park := Rect2(1820,175,1200,675)
+const STANDARD_HOME := &"neighborhood_house"
 const HISTORIC := [&"gothic_revival",&"victorian",&"tudor",&"rowhouse",&"porch_duplex"]
 const TITLES := {
 	&"gothic_revival":"Gothic Revival house", &"victorian":"Victorian house", &"tudor":"Tudor house",
-	&"rowhouse":"Rowhouse", &"porch_duplex":"Porched duplex", &"retail_strip":"Retail unit", &"big_box":"Warehouse",
+	&"neighborhood_house":"House", &"rowhouse":"Rowhouse", &"porch_duplex":"Porched duplex", &"retail_strip":"Retail unit", &"big_box":"Warehouse",
 }
 const WALLS := {
 	&"gothic_revival":Color("#867f74"),&"victorian":Color("#9ba29a"),&"tudor":Color("#d0bf9e"),
-	&"rowhouse":Color("#a97466"),&"porch_duplex":Color("#a9ad98"),
+	&"neighborhood_house":Color("#aeb1a7"), &"rowhouse":Color("#a97466"),&"porch_duplex":Color("#a9ad98"),
 	&"retail_strip":Color("#b7aaa0"),&"big_box":Color("#a7a69d"),
 }
 const ACCENT := {
 	&"gothic_revival":Color("#665244"),&"victorian":Color("#733a42"),&"tudor":Color("#42352e"),
-	&"rowhouse":Color("#57484a"),&"porch_duplex":Color("#3f6054"),
+	&"neighborhood_house":Color("#4e5753"), &"rowhouse":Color("#57484a"),&"porch_duplex":Color("#3f6054"),
 	&"retail_strip":Color("#3d545a"),&"big_box":Color("#747d80"),
 }
 const MATERIAL_FAMILY := {&"gothic_revival":1,&"victorian":2,&"tudor":4,
-	&"rowhouse":0,&"porch_duplex":2,&"retail_strip":0,&"big_box":4}
+	&"neighborhood_house":2,&"rowhouse":0,&"porch_duplex":2,&"retail_strip":0,&"big_box":4}
 const NEAR := 2.55
 const THICK := 0.22
 const DOOR_H := 2.24
@@ -36,7 +37,19 @@ var _gable := PrismMesh.new()
 var _material := StandardMaterial3D.new()
 var _path_material := StandardMaterial3D.new()
 var _masonry := ShaderMaterial.new()
+var _drive_material := StandardMaterial3D.new()
+var _compact_target: CompactFaces
 var _frontage := Frontage.new()
+
+
+class CompactFaces extends RefCounted:
+	var vertices:=PackedVector3Array()
+
+	func box(pose:Transform3D,h:Vector3)->void:
+		var v:=[Vector3(-h.x,-h.y,-h.z),Vector3(h.x,-h.y,-h.z),Vector3(h.x,h.y,-h.z),Vector3(-h.x,h.y,-h.z),
+			Vector3(-h.x,-h.y,h.z),Vector3(h.x,-h.y,h.z),Vector3(h.x,h.y,h.z),Vector3(-h.x,h.y,h.z)]
+		for i:int in [0,1,2,0,2,3, 5,4,7,5,7,6, 4,0,3,4,3,7, 1,5,6,1,6,2, 3,2,6,3,6,7, 4,5,1,4,1,0]:
+			vertices.append(pose*v[i])
 
 
 func _init()->void:
@@ -47,6 +60,10 @@ func _init()->void:
 	_path_material.albedo_color=Color("#98928b")
 	_path_material.roughness=0.96
 	_path_material.cull_mode=BaseMaterial3D.CULL_DISABLED
+	_drive_material.albedo_color=Color("#aaaba2")
+	_drive_material.albedo_texture=preload("res://ff27/assets/rochester_surfaces/concrete_pavement_02.webp")
+	_drive_material.roughness=0.94
+	_drive_material.cull_mode=BaseMaterial3D.CULL_DISABLED
 
 
 static func family_for(center:Vector2,size:Vector3,base_family:StringName,stable_id:StringName)->StringName:
@@ -55,6 +72,8 @@ static func family_for(center:Vector2,size:Vector3,base_family:StringName,stable
 		if minf(size.x,size.z)<6.75:
 			styles.erase(&"porch_duplex")
 		return styles[posmod(str(stable_id).hash(),styles.size())]
+	if base_family==&"house" and minf(size.x,size.z)>=3.7:
+		return STANDARD_HOME
 	if base_family==&"storefront" and maxf(size.x,size.z)>=10.0 and minf(size.x,size.z)>=5.5:
 		return &"retail_strip"
 	if base_family==&"industrial" and maxf(size.x,size.z)>=18.0 and minf(size.x,size.z)>=8.0:
@@ -63,7 +82,7 @@ static func family_for(center:Vector2,size:Vector3,base_family:StringName,stable
 
 
 static func plan(id:StringName,center:Vector2,size:Vector3,yaw:float,base_family:StringName,
-		roads:Dictionary,ground:Callable,blocked:Callable,sidewalk:Callable=Callable(),roadside:Callable=Callable())->Dictionary:
+		roads:Dictionary,ground:Callable,blocked:Callable,sidewalk:Callable=Callable(),roadside:Callable=Callable(),source_cache:Array=[])->Dictionary:
 	var family:=family_for(center,size,base_family,id)
 	if family.is_empty():
 		return {}
@@ -78,10 +97,11 @@ static func plan(id:StringName,center:Vector2,size:Vector3,yaw:float,base_family
 			low=minf(low,h)
 	# A procedurally discovered cliff lot needs authored grading, not fake
 	# doors leading into buried or floating floors.
-	if top-low>0.87:
+	if top-low>(1.25 if family==STANDARD_HOME else 0.87):
+		if base_family==&"house": Access.diagnostic("home.foundation_spread")
 		return {}
 	var floor_y:=top+0.07
-	var doors:=Access.plan(center,size,yaw,floor_y,str(id).hash(),family,roads,ground,blocked,sidewalk,roadside)
+	var doors:=Access.plan(center,size,yaw,floor_y,str(id).hash(),family,roads,ground,blocked,sidewalk,roadside,source_cache)
 	if doors.is_empty():
 		return {}
 	return {"id":id,"center":center,"size":size,"yaw":yaw,"floor":floor_y,"low":low-0.18,
@@ -111,6 +131,9 @@ func mount_tile(root:Node3D,tile:Vector2i,slice:Callable=Callable())->void:
 	var leaf_rows:Array=[]
 	var doors:Array=[]
 	var paths:=PackedVector3Array()
+	var driveways:=PackedVector3Array()
+	var compact_faces:=CompactFaces.new()
+	var presence:={}
 	var fittings:={"panes":[],"reveals":[],"trim":[],"boxy":[],"roofs":[],"lit":[],"signs":[]}
 	var tile_pos:=Vector3(tile.x*TILE,0,tile.y*TILE)
 	for site:Dictionary in plans:
@@ -120,7 +143,13 @@ func mount_tile(root:Node3D,tile:Vector2i,slice:Callable=Callable())->void:
 				return
 		var wall_begin:=walls.size()
 		var gable_begin:=peaks.size()
-		_emit_site(site,tile_pos,owner,walls,trims,peaks,paths,leaf_rows,doors)
+		# No allocations for static residential box collision. The tile
+		# owns the shared body; only animated leaves remain separate.
+		_compact_target=compact_faces if site.family==STANDARD_HOME else null
+		# No yield between setting and resetting this synchronous builder.
+		_emit_site(site,tile_pos,owner,walls,trims,peaks,paths,driveways,leaf_rows,doors)
+		_compact_target=null
+		presence[site.id]={"family":site.family,"entries":site.entries.size(),"driveway":site.entries[0].has("driveway")}
 		var material_code:=Color(float(MATERIAL_FAMILY[site.family])*0.25,0,0,1)
 		for i in range(wall_begin,walls.size()):
 			walls[i].append(material_code)
@@ -152,13 +181,18 @@ func mount_tile(root:Node3D,tile:Vector2i,slice:Callable=Callable())->void:
 			entry.multimesh=leaves.multimesh
 	if not paths.is_empty():
 		_mount_paths(root,owner,paths)
+	if not driveways.is_empty():
+		_mount_paths(root,owner,driveways,true)
+	if not compact_faces.vertices.is_empty():
+		_mount_static_mesh(owner,compact_faces.vertices)
+	root.set_meta(&"rochester_residential_frontage",presence)
 	if skin:
 		skin.set_meta("procedural_lots",plans.size())
 	root.set_meta(&"rochester_entry_doors",doors)
 
 
 func _emit_site(site:Dictionary,tile_pos:Vector3,owner:StaticBody3D,walls:Array,trims:Array,peaks:Array,
-		paths:PackedVector3Array,leaf_rows:Array,doors:Array)->void:
+		paths:PackedVector3Array,driveways:PackedVector3Array,leaf_rows:Array,doors:Array)->void:
 	var dims:Vector3=site.size
 	var p:=Vector3(site.center.x,site.floor,site.center.y)-tile_pos
 	var basis:=Basis(Vector3.UP,site.yaw)
@@ -167,14 +201,14 @@ func _emit_site(site:Dictionary,tile_pos:Vector3,owner:StaticBody3D,walls:Array,
 	var d:=dims.z if int(site.front)%2==0 else dims.x
 	var family:StringName=site.family
 	var shade:=float(posmod(str(site.id).hash(),11))*0.018
-	var wall:Color=WALLS[family].darkened(shade)
+	var wall:Color=(Frontage.wall_color({},&"house",site.id) if family==STANDARD_HOME else WALLS[family]).darkened(shade)
 	var trim:Color=ACCENT[family]
-	var entry_width:=1.24 if family in HISTORIC else 1.64
+	var entry_width:=1.24 if site.base_family==&"house" else 1.64
 	var footing:=float(site.floor-site.low)
 	_piece(walls,owner,p,basis,Vector3(0,-footing*0.5,0),Vector3(dims.x,footing,dims.z),wall.darkened(0.32))
 	# The ceiling is solid too; the upper architecture is intentionally
 	# non-enterable. The whole ground floor is one empty room.
-	var ceiling:=maxf(DOOR_H+0.54,minf(dims.y-0.6,3.18 if family in HISTORIC else (6.0 if family==&"big_box" else 4.2)))
+	var ceiling:=maxf(DOOR_H+0.54,minf(dims.y-0.6,3.18 if site.base_family==&"house" else (6.0 if family==&"big_box" else 4.2)))
 	_piece(walls,owner,p,basis,Vector3(0,ceiling+0.12,0),Vector3(dims.x,0.24,dims.z),wall.lightened(0.12))
 	for side in 4:
 		var face:=basis*Basis(Vector3.UP,side*PI*0.5)
@@ -189,7 +223,9 @@ func _emit_site(site:Dictionary,tile_pos:Vector3,owner:StaticBody3D,walls:Array,
 			_wall_run(walls,owner,p,face,cursor,jamb,plane,0.0,dims.y,wall)
 			_wall_run(walls,owner,p,face,jamb,jamb+entry_width,plane,DOOR_H,dims.y,wall)
 			_entry(trims,leaf_rows,doors,owner,p,face,depth,entry_width,trim,access,site)
-			_path(paths,access.path,tile_pos)
+			_path(paths,access.path,tile_pos,Access.WALK_HALF,access.banks)
+			if access.has("driveway"):
+				_path(driveways,access.driveway.path,tile_pos,float(access.driveway.half),access.driveway.banks)
 			cursor=jamb+entry_width
 		_wall_run(walls,owner,p,face,cursor,width*0.5,plane,0.0,dims.y,wall)
 	var primary:Array=site.entries.filter(func(entry:Dictionary)->bool:return not entry.secondary)
@@ -214,7 +250,7 @@ func _entry(trims:Array,leaf_rows:Array,doors:Array,owner:StaticBody3D,p:Vector3
 	_piece(trims,null,p,face,Vector3(x,DOOR_H+0.083,z-0.087),Vector3(width+0.29,0.166,0.15),accent.darkened(0.24))
 	var leaf_dimensions:=Vector3(width-0.035,DOOR_H-0.035,0.095)
 	var local:=Vector3(x,DOOR_H*0.5,z)
-	var leaf:=_piece(leaf_rows,owner,p,face,local,leaf_dimensions,accent)
+	var leaf:=_piece(leaf_rows,owner,p,face,local,leaf_dimensions,accent,true)
 	leaf.name="%s_door_%d"%[site.id,doors.size()]
 	var hinge:=p+face*(local-Vector3(width*0.5,0,0))
 	doors.append({"id":site.id,"type":site.family,"street":access.street,"source":access.source,
@@ -228,6 +264,11 @@ func _facade(trims:Array,peaks:Array,owner:StaticBody3D,site:Dictionary,p:Vector
 	var front_z:=-d*0.5
 	var seed:=str(site.id).hash()
 	var style:StringName=site.family
+	if style==STANDARD_HOME:
+		var rise:=minf(2.7,w*(0.16+float(posmod(seed,9))*0.012))
+		_piece(peaks,null,p,face,Vector3(0,h+rise*0.5,0),Vector3(w+0.10,rise,d),wall)
+		_roof_pair(trims,p,face,w+0.27,d+0.27,h,rise,trim,owner)
+		return
 	if style in [&"gothic_revival",&"victorian",&"tudor",&"porch_duplex"]:
 		var rise:float={&"gothic_revival":0.46,&"victorian":0.35,&"tudor":0.49,&"porch_duplex":0.24}[style]*w
 		_piece(peaks,null,p,face,Vector3(0,h+rise*0.5,0),Vector3(w+0.12,rise,d),wall)
@@ -316,10 +357,13 @@ func _wall_run(out:Array,owner:StaticBody3D,p:Vector3,face:Basis,one:float,two:f
 	_piece(out,owner,p,face,Vector3((one+two)*0.5,(low+high)*0.5,z),Vector3(two-one,high-low,THICK),tint)
 
 
-func _piece(out:Array,owner:StaticBody3D,p:Vector3,basis:Basis,delta:Vector3,size:Vector3,tint:Color)->CollisionShape3D:
+func _piece(out:Array,owner:StaticBody3D,p:Vector3,basis:Basis,delta:Vector3,size:Vector3,tint:Color,moving_leaf:=false)->CollisionShape3D:
 	var at:=p+basis*delta
 	out.append([Transform3D(basis.scaled_local(size),at),tint])
 	if not owner:
+		return null
+	if _compact_target!=null and not moving_leaf:
+		_compact_target.box(Transform3D(basis,at),size*0.5)
 		return null
 	var state:=CollisionShape3D.new()
 	var box:=BoxShape3D.new()
@@ -330,26 +374,43 @@ func _piece(out:Array,owner:StaticBody3D,p:Vector3,basis:Basis,delta:Vector3,siz
 	return state
 
 
-func _path(vertices:PackedVector3Array,walk:PackedVector3Array,tile_pos:Vector3)->void:
+func _path(vertices:PackedVector3Array,walk:PackedVector3Array,tile_pos:Vector3,half:=Access.WALK_HALF,banks:PackedVector2Array=PackedVector2Array())->void:
 	for i in range(walk.size()-1):
 		var a:=walk[i]-tile_pos
 		var b:=walk[i+1]-tile_pos
-		var side:=Vector3(b.z-a.z,0,a.x-b.x).normalized()*Access.WALK_HALF
-		vertices.append_array(PackedVector3Array([a+side,b+side,a-side,a-side,b+side,b-side]))
+		var side:=Vector3(b.z-a.z,0,a.x-b.x).normalized()*half
+		var left:=Vector3(banks[i].x,0,banks[i].y) if banks.size()==walk.size() else side
+		var right:=Vector3(banks[i+1].x,0,banks[i+1].y) if banks.size()==walk.size() else side
+		var top:=[a+left,b+right,a-left,b-right]
+		vertices.append_array(PackedVector3Array([top[0],top[1],top[2],top[2],top[1],top[3]]))
+		# Short retained edges hide even the deepest allowed grade transition and
+		# remain in the same tile collision/mesh as the walking surface.
+		var bottom:=Vector3.DOWN*0.72
+		for edge:int in [0,2]:
+			var pa:Vector3=top[edge]
+			var pb:Vector3=top[edge+1]
+			vertices.append_array(PackedVector3Array([pa,pb,pa+bottom,pa+bottom,pb,pb+bottom]))
 
 
-func _mount_paths(root:Node3D,owner:StaticBody3D,vertices:PackedVector3Array)->void:
+func _mount_paths(root:Node3D,owner:StaticBody3D,vertices:PackedVector3Array,drive:=false)->void:
 	var mesh:=SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for v:Vector3 in vertices:
-		mesh.set_uv(Vector2(v.x,v.z)*0.35)
-		mesh.set_normal(Vector3.UP)
-		mesh.add_vertex(v)
+	for i in range(0,vertices.size(),3):
+		var normal:=Plane(vertices[i],vertices[i+1],vertices[i+2]).normal
+		for j in range(i,i+3):
+			var v:=vertices[j]
+			mesh.set_uv(Vector2(v.x+v.y*absf(normal.z),v.z+v.y*absf(normal.x))*0.35)
+			mesh.set_normal(normal)
+			mesh.add_vertex(v)
 	var ribbon:=MeshInstance3D.new()
-	ribbon.name="RochesterEntryPaths"
+	ribbon.name="RochesterResidentialDriveways" if drive else "RochesterEntryPaths"
 	ribbon.mesh=mesh.commit()
-	ribbon.material_override=_path_material
+	ribbon.material_override=_drive_material if drive else _path_material
 	root.add_child(ribbon)
+	_mount_static_mesh(owner,vertices)
+
+
+static func _mount_static_mesh(owner:StaticBody3D,vertices:PackedVector3Array)->void:
 	var slab:=CollisionShape3D.new()
 	var collider:=ConcavePolygonShape3D.new()
 	collider.set_faces(vertices)

@@ -169,6 +169,13 @@ static func _window(set: Dictionary, center: Vector3, face: Basis, local: Vector
 		_box_at(set.boxy,center,face,local+Vector3(0,0,-0.165),Vector3(0.051,aperture.y*0.89,0.039),rail)
 
 
+## For a solid fallback shell that cannot safely connect to the public
+## street, reuse the house face without registering an interactive door.
+static func closed_house_door(set:Dictionary,center:Vector3,face:Basis,depth:float,width:float,id:StringName)->void:
+	var tint:=wall_color({},&"house",id)
+	_entrance(set,center,face,depth,width,2.9,tint.darkened(0.12),tint.darkened(0.48),&"house",id)
+
+
 static func _entrance(set: Dictionary, center: Vector3, face: Basis, d: float, w: float, story: float,
 		trim: Color, accent: Color, family: StringName, id: StringName) -> void:
 	var house := family == &"house"
