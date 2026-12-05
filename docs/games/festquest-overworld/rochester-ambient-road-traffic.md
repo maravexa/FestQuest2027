@@ -5,13 +5,12 @@ Rochester traffic takes legal directed arcs from the same grade-aware graph as G
 ## Simulation and Draw Budget
 
 - Vehicles have a stable ID, position, lane, color and a procedural driver's skin and clothing seed. Motion is capped at 68 kinematic actors with eight updates per second. At typical streaming speeds an actor continues into the near ring instead of being replaced by a different car. A long teleport deliberately reseeds; no vehicles are simulated permanently across the whole map or carried between saves.
-- Eight pooled mesh batches draw two real-car detail tiers from the same CC0
-  Spectral GT RS used by the player: paint/bodywork, trim/wheels, clear glass,
-  and head/tail lamps. The near tier retains the closed doors, real window
-  frames and tire silhouette, draws bounded near shadows, and adds one shared
-  seated MakeHuman driver batch. Both tiers are baked offline; the distant tier
-  still has the actual car shape. The renderer never replaces an approaching
-  car with a different simulated ID. It switches tiers with distance hysteresis.
+- Each car model has eight pooled mesh batches across two real-car tiers:
+  paint/bodywork, trim/wheels, clear glass, and head/tail lamps. The fleet uses
+  the CC0 Spectral GT RS and an ordinary Innerscene sedan. The civilian model is
+  assigned to 70% of stable traffic IDs. Near detail is capped at 16 cars across
+  both models, with one shared seated MakeHuman driver batch and bounded near
+  shadows. Both tiers are baked offline and maintain the real model shape.
   Lamp faces brighten on braking without allocating dynamic lights per car.
   A collision pool of at most 18 contacts is separate from both visual tiers.
 - Segment changes blend adjacent lane samples. Grade-separated roads keep separate route connections and signal checks reject wrong headings or decks. Existing collision/detail readiness controls drawing; it never rerolls a vehicle's itinerary. The first ambient population is built only after the world can be entered.
@@ -36,8 +35,7 @@ metres from the pin.
 
 `tools/verify_rochester_road_traffic.tscn` exercises route IDs, one-way lanes, grade-aware ports, red/yellow and crossing policy, lead pacing, population bounds, tile-readiness gating and identity continuity. `tools/verify_rochester_live_traffic.tscn` opens the stock menus and checks spawned traffic, deck collisions and validated signal plans in downtown Rochester. Run both with a disposable Godot user-data directory; the live fixture also requires `FQ_CONTRACT_USER_ROOT` to name its parent.
 
-The current traffic lineup uses a single credible car model with color
-variation. There are no opportunistic lane changes, network-wide OD journeys,
+The two current traffic models additionally vary in paint color. There are no opportunistic lane changes, network-wide OD journeys,
 blocked-route replanning, parking lifecycle, or real-time agency counts. Keep the visual and collision budgets when adding any higher-detail traffic models; don't instance the full player avatar and vehicle scenes at every spawn. Keep road graph legality authoritative when refining junction conflict behavior and mapped stop control.
 
 On native Compatibility (RX 6700 XT), the real-car pack installed its shared

@@ -89,13 +89,14 @@ func _ready()->void:
 	_expect(start.actors.size()>=12 and start.actors.size()<=24 and start.batches==0,
 		"seeded population starts with async asset loading (no fallback boxes): "+str(start))
 	var deadline:=Time.get_ticks_msec()+6000
-	while Time.get_ticks_msec()<deadline and control.debug_snapshot().batches==0:
+	while Time.get_ticks_msec()<deadline and not control.debug_snapshot().civilian_ready:
 		await get_tree().process_frame
 		control.tick(0.0,seed_eye)
 	start=control.debug_snapshot()
-	_expect(start.batches==8,"real shared car meshes mounted after lazy request: "+str(start))
+	_expect(start.batches==16 and bool(start.civilian_ready),
+		"two real car variants mounted asynchronously after play: "+str(start))
 	var triangles: Array=start.triangles_by_mesh
-	if triangles.size()==8:
+	if triangles.size()==16:
 		var near_tri:=int(triangles[0])+int(triangles[1])+int(triangles[2])+int(triangles[3])
 		var far_tri:=int(triangles[4])+int(triangles[5])+int(triangles[6])+int(triangles[7])
 		_expect(near_tri>=7000 and near_tri<=10500 and far_tri>=1300 and far_tri<=2100,"two genuine bounded exterior tiers")
@@ -105,6 +106,20 @@ func _ready()->void:
 			"real baked near and far profiles retain the scaled length")
 		_expect(control._layout[1].mesh.get_aabb().position.y>-0.01 and control._layout[1].mesh.get_aabb().position.y<0.03,
 			"real tire contact matches simulation ground plane")
+		var ci:=control._civilian_base
+		var c_near:=int(triangles[ci])+int(triangles[ci+1])+int(triangles[ci+2])+int(triangles[ci+3])
+		var c_far:=int(triangles[ci+4])+int(triangles[ci+5])+int(triangles[ci+6])+int(triangles[ci+7])
+		_expect(c_near<=7000 and c_near>=5500 and c_far<=2100 and c_far>1300,"civilian variant fits the shared traffic budget")
+		var c_shell:=control._layout[ci].mesh.get_aabb()
+		var c_far_shell:=control._layout[ci+4].mesh.get_aabb()
+		_expect(c_shell.end.y>body.end.y+0.13 and absf(c_shell.size.z-c_far_shell.size.z)<0.12,
+			"distinct sedan silhouette remains consistent across its LODs")
+		_expect(control._layout[ci+1].mesh.get_aabb().position.y>-0.015 and control._layout[ci+1].mesh.get_aabb().position.y<0.04,
+			"civilian tire geometry rests at road height")
+		var civilians:=0
+		for id in range(1,31):
+			civilians+=int(control._is_civilian(id))
+		_expect(civilians==21,"ordinary sedans comprise 70 percent of persistent IDs")
 	_expect(start.visible==0,"unloaded tile never draws a floating vehicle")
 	control._sync_contacts({701:{"transform":Transform3D(Basis.IDENTITY,Vector3(14,4,0)),"distance":14.0},
 		702:{"transform":Transform3D(Basis.IDENTITY,Vector3(5,4,0)),"distance":5.0}})

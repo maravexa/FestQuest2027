@@ -30,14 +30,15 @@ func _exercise()->void:
 		return
 	var first:Dictionary=traffic.debug_snapshot()
 	var visual_end:=Time.get_ticks_msec()+6000
-	while first.batches==0 and Time.get_ticks_msec()<visual_end:
+	while not first.civilian_ready and Time.get_ticks_msec()<visual_end:
 		await tree.process_frame
 		first=traffic.debug_snapshot()
 	print("Live traffic first: ",first)
 	_check("ambient actors rendered after first tile publish",int(first.visible)>5 and int(first.visible)<=68)
-	_check("ambient traffic uses eight real-car batches plus at most one driver batch",
-		int(first.batches) in [8,9] and int(first.near)<=16)
-	_check("distant traffic uses actual decimated car geometry by default",int(first.far)>0)
+	_check("each real model has eight batches and both share a global cap of 16 near cars",
+		int(first.batches) in [16,17] and int(first.near)<=16)
+	_check("both actual car models render as distant geometry by default",
+		int(first.far_spectral)>0 and int(first.far_civilian)>0)
 	var positions:Dictionary={}
 	for actor:Dictionary in traffic._actors:
 		positions[actor.id]=actor.pose
@@ -76,6 +77,8 @@ func _capture_live(map:Node3D,traffic:Node3D)->void:
 	var actor:Dictionary={}
 	var nearest:=INF
 	for candidate:Dictionary in traffic._actors:
+		if not traffic._is_civilian(int(candidate.id)):
+			continue
 		var pos:Vector3=candidate.pose
 		var d:=pos.distance_to(MapContext.instance.player.global_position)
 		if d>510.0 or d>=nearest or not map.ready_for_motion(pos):
@@ -95,17 +98,18 @@ func _capture_live(map:Node3D,traffic:Node3D)->void:
 	camera.look_at(at+turn*0.55+Vector3.UP*0.85,Vector3.UP)
 	camera.fov=67.0
 	camera.make_current()
-	if traffic._layout.size()==8:
+	if traffic._driver_batch<0:
 		traffic._mount_driver_batch()
 	traffic._render(1.0,camera.global_position)
 	var close_snapshot:Dictionary=traffic.debug_snapshot()
 	print("Native close/matched geometry: ",close_snapshot)
-	_check("native close camera sees actual near bodies",int(close_snapshot.near)>0)
+	_check("native close view sees a distinct civilian body",int(close_snapshot.near_civilian)>0)
 	if ResourceLoader.exists("res://ff27/data/rochester/rochester_driver.res"):
 		_check("actual seated MakeHuman drivers render in nearby cabins",int(close_snapshot.drivers)>0)
 		if int(close_snapshot.drivers)>0:
-			var head_y:float=traffic.DRIVER_SEAT.y + traffic._layout[8].mesh.get_aabb().end.y * traffic._driver_scale
-			_check("seated avatar head fits below actual car roof surface",head_y<1.31)
+			var head_y:float=traffic.CIVILIAN_SEAT.y + traffic._layout[traffic._driver_batch].mesh.get_aabb().end.y * traffic._civilian_driver_scale
+			var roof_y:float=traffic._layout[traffic._civilian_base].mesh.get_aabb().end.y
+			_check("seated avatar fits below the civilian roof",head_y<roof_y-0.025 and head_y>1.26)
 	tree_paused(true)
 	for frame in 3:
 		await RenderingServer.frame_post_draw
@@ -128,19 +132,14 @@ func _capture_live(map:Node3D,traffic:Node3D)->void:
 	var on_b:=await _frame_sample()
 	print("Native traffic static-camera present intervals ms, on/off/on: ",[on_a,off,on_b],
 		" final geometry: ",traffic.debug_snapshot())
-	var full_pack:=load("res://ff27/assets/vehicles/rochester_sedan/rochester_sedan.tscn") as PackedScene
-	var full:=full_pack.instantiate() as Node3D
-	map.add_child(full)
-	var full_basis:=Basis.looking_at(turn,Vector3.UP).scaled_local(Vector3(1.09,1.12,1.16))
-	full.global_transform=Transform3D(full_basis,at+Vector3.UP*0.237)
-	camera.global_position=at+turn*6.8-right*4.3+Vector3.UP*2.5
-	camera.look_at(at+turn*0.55+Vector3.UP*0.85,Vector3.UP)
-	traffic.hide()
+	camera.global_position=at+turn*1.7-right*4.0+Vector3.UP*1.9
+	camera.look_at(at+Vector3.UP*1.05,Vector3.UP)
+	traffic._render(1.0,camera.global_position)
 	for frame in 3:
 		await RenderingServer.frame_post_draw
 	shot=get_viewport().get_texture().get_image()
-	if shot.save_png(where+"/traffic-full-source.png")==OK:
-		print("FQ_ROC matched source reference: ",where+"/traffic-full-source.png")
+	if shot.save_png(where+"/traffic-cabin-side.png")==OK:
+		print("FQ_ROC traffic cabin side: ",where+"/traffic-cabin-side.png")
 	tree_paused(false)
 
 

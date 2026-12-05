@@ -8,6 +8,7 @@ const Signals = preload("res://ff27/scripts/roads/rochester_signal_network.gd")
 const MPH_TO_MPS := 0.44704
 const STEP_S := 0.12
 const VISUAL_PACK := "res://ff27/assets/vehicles/rochester_sedan/spectral_traffic_lods.scn"
+const CIVILIAN_PACK := "res://ff27/assets/vehicles/rochester_sedan/civilian_traffic_lods.scn"
 const DRIVER_VIEW := "res://ff27/scripts/rochester/rochester_character_view.gd"
 const GROUPS := ["NearPaint","NearTrim","NearGlazing","NearLamps",
 	"FarPaint","FarTrim","FarGlazing","FarLamps"]
@@ -16,6 +17,8 @@ const NEAR_EXIT_M := 91.0
 const NEAR_MAX := 16
 const DRIVER_SEAT := Vector3(-0.334,0.728,0.222)
 const DRIVER_MAX_ABOVE_SEAT := 0.55
+const CIVILIAN_SEAT := Vector3(-0.35,0.748,-0.025)
+const CIVILIAN_MAX_ABOVE_SEAT := 0.666
 const MAX_ACTORS := 68
 const DETAIL_M := 100.0
 const DRAW_M := 520.0
@@ -42,6 +45,11 @@ var _request_failed:=false
 var _driver_factory:Script
 var _driver_checked:=false
 var _driver_scale:=1.0
+var _civilian_driver_scale:=1.0
+var _driver_batch:=-1
+var _civilian_base:=-1
+var _civilian_done:=false
+var _civilian_install_usec:=-1
 var _near_ids:Dictionary={}
 var _triangles:Array[int]=[]
 var _visual_first_usec:=-1
@@ -82,8 +90,11 @@ func tick(delta: float, eye: Vector3, player_vehicle: Node3D = null) -> void:
 	var begin_usec:=Time.get_ticks_usec() if _first_tick_usec<0 else -1
 	if _layout.is_empty():
 		_refresh_visuals()
-	elif _layout.size()==8 and not _near_ids.is_empty():
-		_mount_driver_batch()
+	else:
+		if not _civilian_done:
+			_refresh_civilian()
+		if _driver_batch<0 and not _near_ids.is_empty():
+			_mount_driver_batch()
 	var teleport:=not _previous_eye.is_finite() or eye.distance_to(_previous_eye)>RESEED_M
 	_previous_eye=eye
 	_interest=eye
@@ -451,6 +462,7 @@ func _refresh_visuals()->void:
 		return
 	if not _request_made:
 		_request_made=true
+		_civilian_done=ResourceLoader.load_threaded_request(CIVILIAN_PACK,"PackedScene")!=OK
 		if ResourceLoader.load_threaded_request(VISUAL_PACK,"PackedScene")!=OK:
 			_request_failed=true
 			push_error("Rochester ambient traffic geometry could not be requested")
@@ -468,10 +480,31 @@ func _refresh_visuals()->void:
 		_request_failed=true
 		push_error("Rochester ambient traffic geometry has an incomplete LOD pack")
 		return
+	_build_contacts()
 	_visual_first_usec=Time.get_ticks_usec()-begin_usec
 
 
-func _mount_visual_pack(pack:PackedScene)->bool:
+func _refresh_civilian()->void:
+	var status:=ResourceLoader.load_threaded_get_status(CIVILIAN_PACK)
+	if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	_civilian_done=true
+	if status!=ResourceLoader.THREAD_LOAD_LOADED:
+		return
+	var begin_usec:=Time.get_ticks_usec()
+	var pack:=ResourceLoader.load_threaded_get(CIVILIAN_PACK) as PackedScene
+	var base:=_layout.size()
+	if pack!=null and _mount_visual_pack(pack,"Civilian"):
+		_civilian_base=base
+		_civilian_install_usec=Time.get_ticks_usec()-begin_usec
+
+
+func _is_civilian(id:int)->bool:
+	# No separate draw randomization: identity persists across views and tiles.
+	return posmod(id,10)<7
+
+
+func _mount_visual_pack(pack:PackedScene,prefix:String="")->bool:
 	# Instantiated once outside the tree to unwrap immutable baked meshes.
 	# Nothing is duplicated, loaded, decimated, or attached per vehicle.
 	var template:=pack.instantiate()
@@ -484,8 +517,7 @@ func _mount_visual_pack(pack:PackedScene)->bool:
 		meshes.append(part.mesh)
 	template.free()
 	for i in GROUPS.size():
-		_batch(GROUPS[i],meshes[i],NEAR_MAX if i<4 else MAX_ACTORS)
-	_build_contacts()
+		_batch(prefix+GROUPS[i],meshes[i],NEAR_MAX if i<4 else MAX_ACTORS)
 	return true
 
 
@@ -503,6 +535,8 @@ func _mount_driver_batch()->void:
 		# coupe roof clearance; fit the complete silhouette, not its head alone.
 		var above_seat:=mesh.get_aabb().end.y
 		_driver_scale=minf(1.0,DRIVER_MAX_ABOVE_SEAT/maxf(0.01,above_seat))
+		_civilian_driver_scale=minf(1.0,CIVILIAN_MAX_ABOVE_SEAT/maxf(0.01,above_seat))
+		_driver_batch=_layout.size()
 		_batch("NearDrivers",mesh,NEAR_MAX)
 
 
@@ -536,7 +570,7 @@ func _batch(label:String,mesh:Mesh,count:int)->void:
 	var instance:=MultiMeshInstance3D.new()
 	instance.name=label
 	instance.multimesh=mm
-	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if label=="NearPaint" or label=="NearTrim" \
+	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if label.ends_with("NearPaint") or label.ends_with("NearTrim") \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	_layout.append(mm)
@@ -555,13 +589,17 @@ func _render(t:float,eye:Vector3)->void:
 	var visible:Array[Dictionary]=[]
 	var near:Array[Dictionary]=[]
 	for actor:Dictionary in _actors:
+		var civilian:=_is_civilian(int(actor.id))
+		if civilian and not _civilian_done:
+			continue # Do not flicker from a visible sports car to a sedan.
 		var at:=Vector3(actor.prev).lerp(Vector3(actor.pose),t)+Vector3.UP*0.035
 		var dist:=_horizontal_distance(at,eye)
 		if dist>DRAW_M or (_loaded.is_valid() and not bool(_loaded.call(at))):
 			continue
 		var f:=Vector3(actor.prev_heading).lerp(Vector3(actor.heading),t).normalized()
 		var basis:=Basis.looking_at(f,Vector3.UP)
-		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id}
+		var entry:Dictionary={"at":at,"basis":basis,"actor":actor,"dist":dist,"id":actor.id,
+			"civilian":civilian and _civilian_base>=0}
 		visible.append(entry)
 		var was_near:=_near_ids.has(int(actor.id))
 		if dist<(NEAR_EXIT_M if was_near else NEAR_ENTER_M):
@@ -579,7 +617,8 @@ func _render(t:float,eye:Vector3)->void:
 		var basis:Basis=entry.basis
 		var actor:Dictionary=entry.actor
 		var near_view:=_near_ids.has(int(entry.id))
-		var base:=0 if near_view else 4
+		var civilian:=bool(entry.civilian)
+		var base:=(_civilian_base if civilian else 0)+(0 if near_view else 4)
 		_draw(base,count,basis,at,PALETTES[int(actor.paint)])
 		_draw(base+1,count,basis,at,Color.WHITE)
 		_draw(base+2,count,basis,at,Color.WHITE)
@@ -587,8 +626,10 @@ func _render(t:float,eye:Vector3)->void:
 		_draw(base+3,count,basis,at,Color.WHITE)
 		var braking:=float(actor.speed)<1.0 or float(actor.get("paint_brake",0.0))>0.2
 		_layout[base+3].set_instance_custom_data(lamp,Color(1.0 if braking else 0.0,0.0,0.0,1.0))
-		if near_view and _layout.size()==9:
-			_draw(8,count,basis.scaled_local(Vector3.ONE*_driver_scale),at+basis*DRIVER_SEAT,Color.WHITE)
+		if near_view and _driver_batch>=0:
+			var seat:=CIVILIAN_SEAT if civilian else DRIVER_SEAT
+			var driver_scale:=_civilian_driver_scale if civilian else _driver_scale
+			_draw(_driver_batch,count,basis.scaled_local(Vector3.ONE*driver_scale),at+basis*seat,Color.WHITE)
 	for i in _layout.size():
 		_layout[i].visible_instance_count=count[i]
 	_sync_contacts(contact_forms)
@@ -642,11 +683,16 @@ func debug_snapshot()->Dictionary:
 		ids.append(int(actor.id))
 	var near_count: int=_layout[0].visible_instance_count if not _layout.is_empty() else 0
 	var far_count: int=_layout[4].visible_instance_count if not _layout.is_empty() else 0
-	var driver_count: int=_layout[8].visible_instance_count if _layout.size()==9 else 0
+	var driver_count: int=_layout[_driver_batch].visible_instance_count if _driver_batch>=0 else 0
+	var near_civ: int=_layout[_civilian_base].visible_instance_count if _civilian_base>=0 else 0
+	var far_civ: int=_layout[_civilian_base+4].visible_instance_count if _civilian_base>=0 else 0
 	var drawn:=0
 	for i in _layout.size():
 		drawn+=_triangles[i]*_layout[i].visible_instance_count
 	return {"actors":ids,"batches":_layout.size(),"first_tick_usec":_first_tick_usec,
 		"visual_install_usec":_visual_first_usec,"visual_failed":_request_failed,
-		"visible":near_count+far_count,"near":near_count,"far":far_count,"drivers":driver_count,
+		"civilian_install_usec":_civilian_install_usec,"civilian_ready":_civilian_base>=0,
+		"visible":near_count+far_count+near_civ+far_civ,"near":near_count+near_civ,"far":far_count+far_civ,
+		"drivers":driver_count,"near_civilian":near_civ,"far_civilian":far_civ,
+		"near_spectral":near_count,"far_spectral":far_count,
 		"visible_triangles":drawn,"triangles_by_mesh":_triangles.duplicate()}
