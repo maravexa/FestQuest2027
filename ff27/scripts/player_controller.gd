@@ -13,6 +13,8 @@ const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
 # The meter-scale Overworld has deliberate paces; keep the festival/VR arcade profile intact.
 const OverworldFootGait := preload("res://ff27/scripts/overworld_foot_gait.gd")
 const ROCHESTER_MAP_ID: StringName = &"fq_rochester"
+const RochesterRagdoll := preload("res://ff27/scripts/rochester/rochester_humanoid_ragdoll.gd")
+const ROCHESTER_FOOT_CONTACT_LAYER := 1 << 13
 const OVERWORLD_SPRINT_FOV_THRESHOLD_MPS := 4.5
 
 # Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 6× while
@@ -188,6 +190,7 @@ const SWIM_DRAIN_PER_SEC: float = 12.0
 enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, CLIMBING, LOCKED_ON, STANCE, BUILD }
 
 var _input_enabled: bool = true
+var _rochester_knockdown := false
 var _foot_gait := OverworldFootGait.new()
 var _foot_sprinting := false
 ## Coconut-to-the-head stun: while > 0 the player is frozen (input + movement) and plays the hit-react.
@@ -640,6 +643,8 @@ func _refresh_equipment() -> void:
 	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _rochester_knockdown:
+		return
 	# V toggles the top-down isometric RTS camera. Handled before the build-mode guard
 	# below so the editing view can be switched to isometric while building. Guarded by
 	# _input_enabled so it stays inert while a menu (CyberGIRL) owns input.
@@ -871,6 +876,11 @@ func _cancel_foot_gesture() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Pooled NPC car sensors target this bit, not thousands of world colliders.
+	var contact_layer := collision_layer|ROCHESTER_FOOT_CONTACT_LAYER if _rochester_foot_contact() \
+			else collision_layer & ~ROCHESTER_FOOT_CONTACT_LAYER
+	if contact_layer != collision_layer:
+		collision_layer = contact_layer
 	if _camera_rig.is_birds_eye():
 		# The map-locked overhead view ignores the follow-cam rig and is driven straight
 		# from the world geometry, so the player can keep walking/flying underneath it.
@@ -884,7 +894,7 @@ func _physics_process(delta: float) -> void:
 
 	if not _overworld_gait_available():
 		_cancel_foot_gesture()
-	if not _input_enabled:
+	if not is_input_enabled():
 		return
 
 	# Coconut stun: frozen in place for the duration, hit-react playing (no input, no movement).
@@ -2554,6 +2564,25 @@ func _process_boat(delta: float) -> void:
 	velocity = Vector3.ZERO
 
 
+func _rochester_foot_contact() -> bool:
+	return _normal_foot_controls() and visible and (collision_layer & 1)!=0 and _is_rochester_world()
+
+
+## Ambient traffic and breakaway props may touch the real Rochester foot capsule.
+## Existing player death/health/regen handling remains the single authority.
+func receive_rochester_impact(world_point: Vector3, impact_velocity: Vector3, severity: float) -> bool:
+	if not _rochester_foot_contact() or not impact_velocity.is_finite() or not is_finite(severity) or severity<2.4:
+		return false
+	var velocity_at_contact := impact_velocity.limit_length(21.0)*0.47+Vector3.UP*0.75
+	var knocked_down := RochesterRagdoll.start_rider(self,velocity_at_contact,world_point)
+	# Do not duplicate fall/vitals logic or allow an unsupported cosmetic rig
+	# to grant immunity. For a poor rig, existing stun animates the shorter hit.
+	if not knocked_down:
+		_stun_timer = maxf(_stun_timer,0.45)
+	PlayerVitals.damage(clampi(roundi(4.0+severity*1.25),1,33))
+	return true
+
+
 func _is_rochester_world() -> bool:
 	var context := MapContext.instance
 	var world := context.active_map if context != null else null
@@ -2574,7 +2603,7 @@ func _is_overworld_layer() -> bool:
 
 
 func _normal_foot_controls() -> bool:
-	return _input_enabled and not (_dead or _build_mode or _fly_mode or _swimming
+	return is_input_enabled() and not (_dead or _build_mode or _fly_mode or _swimming
 		or _climbing or _mantle_timer > 0.0 or _mounted_horse != null or _mounted_boat != null)
 
 
@@ -2604,7 +2633,17 @@ func world_feet_y() -> float:
 ## True while normal player input is live (no menu / overlay owns it). The cheat console reads this so it
 ## won't open over a deeper menu, and restores exactly this state on close.
 func is_input_enabled() -> bool:
-	return _input_enabled
+	return _input_enabled and not _rochester_knockdown
+
+
+## Independent gate: timed impact recovery never reopens input owned by an
+## overlay, transition, or death screen.
+func set_rochester_knockdown(active: bool) -> void:
+	if _rochester_knockdown == active:
+		return
+	_rochester_knockdown = active
+	if active:
+		_clear_disabled_control_state()
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
@@ -2615,16 +2654,17 @@ func set_input_enabled(enabled: bool) -> void:
 		return
 	_input_enabled = enabled
 	if not enabled:
-		_cancel_foot_gesture()
-		velocity = Vector3.ZERO
-		# Don't leave the breath drain's regen pause stuck on while a menu owns input.
-		PlayerVitals.set_regen_suppressed(false)
-		# Don't leave the underwater tint stuck on behind a menu.
-		_set_underwater(false, 0.0)
-		# Drop any charging / in-progress swing or spell so a menu can't strand a held attack.
-		_cancel_attacks()
-		# Drop the block stance too, so a menu can't leave the guard pose / half-speed stuck on.
-		_set_blocking(false)
+		_clear_disabled_control_state()
+
+
+func _clear_disabled_control_state() -> void:
+	_cancel_foot_gesture()
+	velocity = Vector3.ZERO
+	# Don't leave breath drain, underwater tint or a held attack/block active.
+	PlayerVitals.set_regen_suppressed(false)
+	_set_underwater(false, 0.0)
+	_cancel_attacks()
+	_set_blocking(false)
 
 
 ## True while the favorites quick-equip popup is open — polled by OverworldHUD to show/hide the popup.
@@ -2644,7 +2684,7 @@ func set_favorites_open(open: bool) -> void:
 	if open == _favorites_open:
 		return
 	# Never open over a deeper menu / build mode that already owns input.
-	if open and (_build_mode or not _input_enabled):
+	if open and (_build_mode or not is_input_enabled()):
 		return
 	_favorites_open = open
 	if open:
@@ -2740,6 +2780,9 @@ func _on_died() -> void:
 func revive() -> void:
 	if not _dead:
 		return
+	var knockdown := get_node_or_null("RochesterImpactRecovery")
+	if is_instance_valid(knockdown):
+		knockdown.cancel_rider_recovery()
 	_dead = false
 	if _animator != null:
 		_animator.set_dead(false)

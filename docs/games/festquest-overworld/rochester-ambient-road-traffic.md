@@ -62,3 +62,26 @@ the marginal price of the new sedan compared with the old one.
 The runtime shape pool deliberately delays recycling a retired contact and
 does not add a new collider within eight metres of the player. Geometry-only
 fixtures can disable contacts without changing normal-campaign defaults.
+
+## Physical pedestrian contacts
+
+When its actual Character Creator view mounts, a walker also gains a
+dedicated kinematic capsule. The road, terrain queries and ordinary camera
+do not see this capsule. Vehicle and breakaway-device callers share
+`receive_rochester_impact(point, velocity, gameplay_severity)`; a graze
+does not knock a person down, and a downed actor ignores repeat standing
+contacts. All values tune game feel, not real-world injury.
+The actual on-foot Rochester player's capsule exposes its own dedicated
+traffic sensor bit, with no new hit receiver in VR.
+
+The same skinned mesh, animation rig and clothes survive the impact:
+Godot's physical-bone modifier briefly simulates eleven mapped limbs.
+Only struck walkers allocate bodies (four concurrent NPC simulations).
+Surviving pedestrians rest briefly and rejoin their route. A downed
+walker occupying a crossing stays represented in the traffic-yield
+query. Motorcycle ejection reuses this component with a separate player
+recovery gate; menu input, travel and death remain separate authorities.
+An unsupported custom rig does not leave its controls disabled.
+
+Game-only physics verification:
+`godot --headless --path . res://tools/verify_rochester_actor_impacts.tscn`.

@@ -7,7 +7,12 @@ const WALK_RANGE := 105.0
 const CROSS_RANGE := 145.0
 const CAP := 18
 const CharacterView = preload("res://ff27/scripts/rochester/rochester_character_view.gd")
+const Hitbox = preload("res://ff27/scripts/rochester/rochester_pedestrian_hitbox.gd")
+const Ragdoll = preload("res://ff27/scripts/rochester/rochester_humanoid_ragdoll.gd")
 const VIEW_BUILD_PERIOD := 0.12
+const RAGDOLL_CAP := 4
+const KNOCKDOWN_TIME := 4.0
+const DOWN_KEEP_M := 125.0
 
 var _network: Node
 var _actors: Dictionary = {}
@@ -19,6 +24,8 @@ var _templates: Dictionary = {}
 var _parked: Dictionary = {}
 var _view_build_left := 0.0
 var _views_created := 0
+var _knocked_down := 0
+var _impact_count := 0
 
 
 func configure(network: Node) -> void:
@@ -37,7 +44,8 @@ func render_stats() -> Dictionary:
 	var parked := 0
 	for views: Array in _parked.values():
 		parked += views.size()
-	return {"active":active,"parked":parked,"templates":_templates.size(),"created":_views_created}
+	return {"active":active,"parked":parked,"templates":_templates.size(),"created":_views_created,
+		"ragdolls":_knocked_down,"impacts":_impact_count}
 
 
 func register_walks(tile: Node3D, paths: Array) -> void:
@@ -65,6 +73,18 @@ func tick(dt: float, eye: Vector3) -> void:
 		var p: Vector3
 		var heading: Vector3
 		var walking := true
+		if is_instance_valid(a.get("ragdoll")):
+			# Navigation cannot continue dragging the unstable rig along its old path.
+			# Current path and Character Creator view survive the knockdown.
+			a.down_time = float(a.down_time)+dt
+			var torso: Vector3 = a.ragdoll.core_position()
+			if a.has("site") and torso.is_finite():
+				var path_a: Vector3 = a.path.a
+				var path_b: Vector3 = a.path.b
+				a.crossing_now = Geometry3D.get_closest_point_to_segment(torso,path_a,path_b).distance_to(torso) < 1.35
+			if float(a.down_time) < KNOCKDOWN_TIME or float(a.health) <= 0.0:
+				continue
+			_release_impact(a,torso)
 		if a.has("site"):
 			var path: Dictionary=a.path
 			var x: Vector3=path.a if not a.reverse else path.b
@@ -99,6 +119,15 @@ func tick(dt: float, eye: Vector3) -> void:
 			heading=(pts[i]-pts[i-1])*(-1.0 if backward else 1.0)
 		heading.y=0
 		var actor: Node3D=a.node
+		if a.has("rejoin_at"):
+			var from: Vector3 = a.rejoin_at
+			var next := from.move_toward(p,maxf(WALK_MPS*dt*1.35,0.0))
+			heading = next-from
+			a.rejoin_at = next
+			if next.distance_to(p)>0.18:
+				p = next
+			else:
+				a.erase("rejoin_at")
 		actor.position=p+Vector3.UP*0.02
 		if heading.length_squared()>0.0001:
 			actor.rotation.y=atan2(-heading.x,-heading.z)
@@ -145,7 +174,13 @@ func _scan(eye: Vector3) -> void:
 	# Don't remove someone standing in moving traffic when the camera crosses an LOD boundary.
 	for key:String in _actors:
 		var a: Dictionary=_actors[key]
-		if bool(a.get("crossing_now",false)):
+		var nearby_fall := false
+		if is_instance_valid(a.get("ragdoll")):
+			var position: Vector3 = a.ragdoll.core_position()
+			if not position.is_finite():
+				position = a.node.global_position
+			nearby_fall = position.distance_to(eye)<DOWN_KEEP_M
+		if (bool(a.get("crossing_now",false)) and not is_instance_valid(a.get("ragdoll"))) or nearby_fall:
 			keep[key]=true
 	for o: Dictionary in options:
 		if keep.size()>=CAP:
@@ -155,6 +190,7 @@ func _scan(eye: Vector3) -> void:
 			_spawn(o)
 	for key:String in _actors.keys():
 		if not keep.has(key):
+			_release_impact(_actors[key],Vector3.INF)
 			_park_view(_actors[key])
 			_actors[key].node.queue_free()
 			_actors.erase(key)
@@ -166,8 +202,12 @@ func _spawn(option: Dictionary) -> void:
 	var root:=Node3D.new()
 	root.name="AmbientPedestrian"
 	add_child(root)
+	var hitbox := Hitbox.new()
+	hitbox.name = "PedestrianHitbox"
+	root.add_child(hitbox)
+	hitbox.impact_received.connect(_hit.bind(key))
 	var a: Dictionary={"node":root,"path":option.path,"offset":float(n%110),
-		"style":CharacterView.style_of(n),"view":null}
+		"style":CharacterView.style_of(n),"view":null,"hitbox":hitbox,"health":100.0}
 	if option.has("site"):
 		a.site=option.site
 		a.reverse=n%2==1
@@ -217,6 +257,48 @@ func _mount_view(actor: Dictionary) -> void:
 	view.reparent(actor.node,false)
 	view.restart_pose(roundi(float(actor.offset)))
 	actor.view = view
+	actor.hitbox.set_contact_active(true)
+
+
+func _hit(point: Vector3, velocity: Vector3, severity: float, key: String) -> void:
+	var actor: Dictionary = _actors.get(key,{})
+	if actor.is_empty() or not is_instance_valid(actor.get("view")) or is_instance_valid(actor.get("ragdoll")) \
+			or _knocked_down>=RAGDOLL_CAP:
+		return
+	var ragdoll := Ragdoll.new()
+	ragdoll.name = "PedestrianImpactReaction"
+	actor.node.add_child(ragdoll)
+	# Use the source velocity plus a small stylized lift; rigid limbs determine
+	# the rest. Damage is RPG knockdown state, not a human injury prediction.
+	var momentum := velocity.limit_length(21.0)*0.48+Vector3.UP*0.7
+	if not ragdoll.begin(actor.view,point,momentum):
+		ragdoll.queue_free()
+		return
+	actor.ragdoll = ragdoll
+	actor.hitbox.set_contact_active(false)
+	actor.health = maxf(0.0,float(actor.health)-clampf(5.0+(severity-Hitbox.MIN_IMPACT)*3.2,5.0,100.0))
+	actor.down_time = 0.0
+	_knocked_down += 1
+	_impact_count += 1
+
+
+func _release_impact(actor: Dictionary, torso: Vector3) -> void:
+	if not is_instance_valid(actor.get("ragdoll")):
+		return
+	var ragdoll: Node = actor.ragdoll
+	ragdoll.dispose()
+	ragdoll.queue_free()
+	actor.erase("ragdoll")
+	actor.crossing_now = false
+	_knocked_down = maxi(0,_knocked_down-1)
+	if torso.is_finite():
+		var hit := get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(torso+Vector3.UP*0.2,torso-Vector3.UP*2.0,1))
+		if not hit.is_empty():
+			actor.rejoin_at = hit.position
+	if is_instance_valid(actor.get("view")):
+		actor.view.restart_pose(roundi(float(actor.offset)))
+		actor.hitbox.set_contact_active(true)
 
 
 func _park_view(actor: Dictionary) -> void:
