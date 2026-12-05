@@ -77,3 +77,15 @@ visible height and use a narrower fitted footprint to preserve the shoulder.
 Steel stays on its existing profile. The larger concrete shape drives both
 rendering and collision and is withheld where its protected fit fails; this
 is not a field claim about the barrier installed on any given road.
+
+## Railing finishes
+
+Galvanized steel and weathered timber use CC0 Poly Haven albedo, roughness
+and OpenGL normal maps. The 1K source maps were resampled to 512² WebP with
+mipmaps, preserving the source grain direction. There is no cross-section
+or route behavior change from switching finish.
+
+- [Galvanized Sheet Metal](https://polyhaven.com/a/galvanized_sheet_metal):
+  `rail_galvanized_{color,rough,normal}.webp`.
+- [Rough Wood](https://polyhaven.com/a/rough_wood), Rob Tuytel:
+  `rail_weathered_timber_{color,rough,normal}.webp`.

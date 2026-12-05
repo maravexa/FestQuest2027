@@ -187,6 +187,7 @@ func prepare(proof_enabled: bool, supplied_store: RefCounted, terrain_density: i
 	topology=result.topology
 	junctions=result.junctions
 	stations=result.stations
+	terrace_trail.fit_bridge_approach(roads,_sample_sections)
 	grade.motorway_fork_seat=result.seat
 	if grade.pavement_envelope!=null and not str(west_main_patch.get("applied_revision","")).is_empty():
 		_extend_authored_clearance()

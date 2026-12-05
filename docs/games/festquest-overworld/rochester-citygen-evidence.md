@@ -157,3 +157,21 @@ Pilot input fingerprints (the source images themselves are not shipped):
   `42c93e85f7cdd552f222e4b0e2fe8dcb8080de8b79a60c3e7580f504ee64fd39`.
 - USGS 3DEP terrain export, 390 × 390 F32 metres:
   `173f10ee003f5a588aefc6a1ea37cbb4060af533350f74484204b13726de4da8`.
+
+### Trail entrance and railing finishes
+
+At the east bridge landing, the last driven Platt Street approach
+(`437628563`) still owns its pavement. The path's loft is clipped against
+the **fitted production road cross-sections**, including each section's
+left/right widths and trims. Both the visible trail and its collision are
+built from the clipped faces, and the supporting edge is clipped too. There
+is no paint decal or hidden sidewalk collider under the travel lane. The
+normal bridge-to-overlook walk can use the intact asphalt for the small
+overlap rather than crossing a raised path over it.
+
+The member UVs follow the length of each post and beam so the PBR scans read
+correctly on bent and vertical parts. High Falls defaults to galvanized
+steel; other park paths can select weathered timber through the same
+component's finish field. The shape, rail collider and draw batches are
+unchanged by a material swap. The native comparison uses matching close-up
+framing and does not alter the player's game settings.
