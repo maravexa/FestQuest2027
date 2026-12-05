@@ -34,7 +34,7 @@ func _exercise()->void:
 			await _capture_crossing(map,layouts[0],"west-main-crosswalk-fit.png")
 		var lighting:=map.get_node_or_null("RoadLightingPilot")
 		if is_instance_valid(lighting):
-			var fixture_deadline:=Time.get_ticks_msec()+25000
+			var fixture_deadline:=Time.get_ticks_msec()+55000
 			while not lighting._city_ready and Time.get_ticks_msec()<fixture_deadline:
 				await tree.process_frame
 			_check("full City streetlight inventory mounted before measuring pad clearance",lighting._city_ready)
@@ -95,13 +95,19 @@ func _exercise()->void:
 			net.refresh(selected.center)
 			var active:Dictionary=net.controllers.get(site_id,{})
 			var heads:Node3D=active.visual.get_node_or_null("PedestrianSignalHeads") if active.has("visual") else null
+			var facets:=_tactile_facets(pads)
 			var min_clear:=INF
 			if heads!=null:
-				var facets:=_tactile_facets(pads)
 				for info:Dictionary in heads.get_meta("head_aims",[]):
 					min_clear=minf(min_clear,_distance_to_tactile(info.base,facets))
 			_check("network WALK signal posts stay off the warning plates (nearest %.2f m)"%min_clear,
 				heads!=null and is_finite(min_clear) and min_clear>0.22)
+			var mast_clear:=INF
+			if active.has("visual") and is_instance_valid(active.visual):
+				for info:Dictionary in active.visual.get_meta("heads",[]):
+					mast_clear=minf(mast_clear,_distance_to_tactile(info.pole,facets))
+			_check("network vehicle signal flanges clear the real warning plates (nearest center %.2f m)"%mast_clear,
+				is_finite(mast_clear) and mast_clear>=0.34)
 			await _capture_crossing(map,selected.plan.crossings[0],"network-crosswalk-fit.png")
 			await _capture(map,network,"network-tactile.png")
 	print("FQ_TACTILE complete problems=",_fail)

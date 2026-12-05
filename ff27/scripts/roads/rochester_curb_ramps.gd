@@ -64,6 +64,46 @@ static func _paint_point(approach:Dictionary,centers:Vector2,across:float,along:
 	return Vector2((across*2.0-1.0)*width,station)
 
 
+## Traffic mast flanges have a 0.28 m radius. Reserve a further 10 cm
+## around both warning plates without changing the signal's span or aim.
+static func clear_mast_location(crossings:Array,point:Vector2,bevel_m:float,walk_width_m:float)->Vector2:
+	const CLEAR_M:=0.38
+	var footprints:Array[Dictionary]=[]
+	var affected:Dictionary={}
+	for crossing:Dictionary in crossings:
+		for end:Array in [[crossing.a,crossing.b,crossing.out_a],[crossing.b,crossing.a,crossing.out_b]]:
+			var tangent:Vector2=end[2]
+			var origin:=Vector2(end[0].x,end[0].z)
+			var across:=origin-Vector2(end[1].x,end[1].z)
+			var normal:=tangent.orthogonal()
+			if normal.dot(across)<0.0:
+				normal=-normal
+			var pad:Dictionary={"origin":origin,"tangent":tangent,"normal":normal}
+			footprints.append(pad)
+			if affected.is_empty() and _plate_distance(pad,point,bevel_m)<CLEAR_M:
+				affected=pad
+	if affected.is_empty():
+		return point
+	for d:float in [0.16,0.25,0.4,0.55,0.72,0.92,1.14,1.36]:
+		for step:Vector2 in [affected.normal*d,affected.tangent*d,-affected.tangent*d,
+				(affected.tangent+affected.normal)*d*.707,(-affected.tangent+affected.normal)*d*.707]:
+			var candidate:=point+step
+			var from_edge:float=affected.normal.dot(candidate-affected.origin)
+			if from_edge<bevel_m+.30 or from_edge>walk_width_m-.31:
+				continue
+			if footprints.all(func(pad:Dictionary)->bool: return _plate_distance(pad,candidate,bevel_m)>=CLEAR_M):
+				return candidate
+	return point
+
+
+static func _plate_distance(pad:Dictionary,point:Vector2,bevel:float)->float:
+	var relative:Vector2=point-pad.origin
+	var along:float=relative.dot(pad.tangent)
+	var lateral:float=relative.dot(pad.normal)
+	return Vector2(maxf(0.0,absf(along)-PAD_WIDTH_M*.5),
+		maxf(0.0,maxf(bevel-lateral,lateral-bevel-PAD_DEPTH_M))).length()
+
+
 static func lip_at(s:float,plateau:Vector2,normal_lip:float)->float:
 	var distance:=maxf(maxf(plateau.x-s,s-plateau.y),0.0)
 	return lerpf(minf(normal_lip,LIP_M),normal_lip,smoothstep(0.0,BLEND_M,distance))

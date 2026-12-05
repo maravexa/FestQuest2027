@@ -6,6 +6,7 @@ extends Node
 const CivicRecords:=preload("res://ff27/data/rochester/rochester_active_transportation_records.gd")
 const Bicycle:=preload("res://ff27/scripts/roads/rochester_bicycle_markings.gd")
 const Pedestrian := preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
+const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const Sidewalks := preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const SignalController := preload("res://ff27/scripts/roads/rochester_traffic_signals.gd")
 const Catalog := preload("res://ff27/scripts/roads/rochester_signal_catalog.gd")
@@ -317,8 +318,23 @@ func _spawn(id:String)->void:
 		control.approaches[key].stop_from=state.stops[key][0]
 		control.approaches[key].stop_to=state.stops[key][1]
 	control.track_mast_damage(_broken_masts.get_or_add(id,{}))
-	control.mount_visuals(root_node,container.origin,container.sample)
+	control.mount_visuals(root_node,container.origin,container.sample,
+		func(base:Vector3)->Vector3: return _clear_vehicle_mast(base,state.plan.crossings,root_node,container.sample))
 	controllers[id]={"control":control,"visual":root_node.get_node_or_null(state.plan.visual_name),"synced":_elapsed}
+
+
+func _clear_vehicle_mast(base:Vector3,crossings:Array,root_node:Node3D,sampler:Callable)->Vector3:
+	var original:=Vector2(base.x,base.z)
+	var clear:=Ramps.clear_mast_location(crossings,original,Sidewalks.BEVEL_M,Sidewalks.WIDTH_M)
+	if clear.is_equal_approx(original):
+		return base
+	var place:=Vector3(clear.x,float(sampler.call(clear)),clear.y)
+	# Recover the finished sidewalk, not the bare terrain beneath it.
+	var ray:=PhysicsRayQueryParameters3D.create(place+Vector3.UP*.65,place-Vector3.UP*.3,1)
+	var hit:=root_node.get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty() and hit.collider.is_in_group("rochester_sidewalk_surface"):
+		place.y=hit.position.y
+	return place
 
 
 func movement_at(county_id:String,source_approach_id:StringName,turn:StringName=&"through")->Dictionary:
