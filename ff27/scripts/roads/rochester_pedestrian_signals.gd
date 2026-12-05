@@ -1,8 +1,9 @@
 ## Authored game WALK/clearance logic for already-valid road approaches.
-## Heads are batched, non-colliding streetscape art, not a surveyed inventory.
+## Heads are batched game-authored street furniture, not a surveyed inventory.
 extends RefCounted
 
 const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
+const Breakaway := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
 const Face := preload("res://ff27/scripts/roads/rochester_pedestrian_signal.gdshader")
 const WALK_S := 7.0
 const CLEAR_SPEED := 1.0668 # Monroe County documents 3.5 ft/s; game model only.
@@ -17,6 +18,7 @@ const PROVENANCE := "inferred_from_compiled_sidewalks"
 var crossings: Dictionary = {}
 var _faces: MultiMesh
 var _face_ids: Array[String] = []
+var _broken: Dictionary = {}
 var _shown: PackedInt32Array
 var _last_phase: Dictionary={}
 var _last_time := 0.0
@@ -51,6 +53,14 @@ func configure(layout:Array,approaches:Dictionary)->void:
 		crossings[id]=resolved
 
 
+func track_damage(history: Dictionary) -> void:
+	_broken = history
+
+
+static func _head_key(crossing_id: String,side: int) -> String:
+	return "walk/%s/%d"%[crossing_id,side]
+
+
 func state(id:String,phase:Dictionary,elapsed:float)->Dictionary:
 	var crossing:Dictionary=crossings.get(id,{})
 	if crossing.is_empty():
@@ -58,7 +68,8 @@ func state(id:String,phase:Dictionary,elapsed:float)->Dictionary:
 	var elapsed_nonnegative:=maxf(0,elapsed)
 	var clear_s:float=crossing.clearance_s
 	var duration:=float(phase.get("duration",0.0))
-	var permitted:bool=phase.get("lamp","")=="green" and int(phase.get("axis",-1))==int(crossing.axis) \
+	var both_dark:=_broken.has(_head_key(id,0)) and _broken.has(_head_key(id,1))
+	var permitted:bool=not both_dark and phase.get("lamp","")=="green" and int(phase.get("axis",-1))==int(crossing.axis) \
 		and duration>=WALK_S+clear_s+LAST_BUFFER_S
 	var indicate:="dont_walk"
 	if permitted and elapsed_nonnegative<WALK_S:
@@ -101,13 +112,37 @@ func mount(parent:Node3D,origin:Vector2)->void:
 			posts.append(Transform3D(Basis.IDENTITY,base+Vector3.UP*0.99-shift))
 			_face_ids.append(id)
 			heads.append({"source_id":id,"base":base,"face":pose.basis.z,"across":toward})
-	_batch(group,_mesh_cache.post,posts,"PedestrianPosts")
-	_batch(group,_mesh_cache.case,housing,"PedestrianHousings")
-	_faces=_batch(group,_mesh_cache.face,displays,"PedestrianDisplays",true)
+	var columns := _batch(group,_mesh_cache.post,posts,"PedestrianPosts")
+	var housings := _batch(group,_mesh_cache.case,housing,"PedestrianHousings")
+	var faces := _batch(group,_mesh_cache.face,displays,"PedestrianDisplays",true)
+	_faces = faces.multimesh
+	var hitboxes := Breakaway.new()
+	hitboxes.name = "WalkPostCollisions"
+	hitboxes.collision_layer = 1
+	hitboxes.collision_mask = 0
+	hitboxes.add_to_group("rochester_walk_signal_post")
+	columns.add_child(hitboxes)
+	for i in heads.size():
+		var base: Vector3 = heads[i].base-shift
+		var pole := CollisionShape3D.new()
+		pole.shape = _mesh_cache.collider
+		pole.position = base+Vector3.UP*(float(pole.shape.height)*0.5)
+		hitboxes.add_child(pole)
+		var mount_pose := Transform3D(Basis.IDENTITY,base)
+		var fixture := hitboxes.own_fixture(pole,mount_pose,_broken,
+			_head_key(_face_ids[i],i%2),Breakaway.SIGN,_on_head_break)
+		Breakaway.register_batched(fixture,columns,i,posts[i])
+		Breakaway.register_batched(fixture,housings,i,housing[i])
+		Breakaway.register_batched(fixture,faces,i,displays[i],true)
 	_shown.resize(_face_ids.size())
 	_shown.fill(-1)
 	group.set_meta("head_aims",heads)
 	group.set_meta("crossings",crossings.duplicate(true))
+	refresh(_last_phase,_last_time)
+
+
+
+func _on_head_break() -> void:
 	refresh(_last_phase,_last_time)
 
 
@@ -154,10 +189,13 @@ static func _prepare_library()->void:
 	var face_material:=ShaderMaterial.new()
 	face_material.shader=Face
 	q.material=face_material
-	_mesh_cache={"case":case_mesh,"post":post,"face":q}
+	var bounds := CylinderShape3D.new()
+	bounds.radius = 0.075
+	bounds.height = 2.33
+	_mesh_cache={"case":case_mesh,"post":post,"face":q,"collider":bounds}
 
 
-func _batch(parent:Node3D,mesh:Mesh,transforms:Array[Transform3D],label:String,use_custom:bool=false)->MultiMesh:
+func _batch(parent:Node3D,mesh:Mesh,transforms:Array[Transform3D],label:String,use_custom:bool=false)->MultiMeshInstance3D:
 	var multi:=MultiMesh.new()
 	multi.transform_format=MultiMesh.TRANSFORM_3D
 	multi.use_custom_data=use_custom
@@ -171,4 +209,4 @@ func _batch(parent:Node3D,mesh:Mesh,transforms:Array[Transform3D],label:String,u
 	item.visibility_range_end=165.0
 	item.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(item)
-	return multi
+	return item

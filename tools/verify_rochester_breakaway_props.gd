@@ -3,6 +3,7 @@ extends Node3D
 ## controller mocks: the kinematic hull obtains the same collider shape index
 ## that the player vehicle passes from its crash handler.
 const Props := preload("res://ff27/scripts/roads/rochester_breakaway_props.gd")
+const Walk := preload("res://ff27/scripts/roads/rochester_pedestrian_signals.gd")
 const Stops := preload("res://ff27/scripts/roads/rochester_stop_signs.gd")
 const REPORT := "FQ_BREAKAWAY "
 var _fail := 0
@@ -114,6 +115,7 @@ func _run() -> void:
 	_check("stream remount keeps those original posts broken without spawning duplicates",
 		remounted.get_children().all(func(n: Node)->bool: return n.disabled) and get_tree().get_nodes_in_group("rochester_falling_fixture").size()==3)
 	await _test_source_stop()
+	await _test_walk_indicators()
 	get_tree().quit(1 if _fail else 0)
 
 
@@ -132,6 +134,41 @@ func _test_source_stop() -> void:
 	await get_tree().physics_frame
 	_check("production stop transitions from its actual batched prototype to visible debris",
 		posts.get_child(0).disabled and get_tree().get_nodes_in_group("rochester_falling_fixture").back().get_child(1) is MeshInstance3D)
+
+
+func _test_walk_indicators() -> void:
+	var control := Walk.new()
+	var power_damage: Dictionary = {}
+	var crossing := {"source_id":"test-east","a":Vector3(31,0,-8),"b":Vector3(37,0,-8),
+		"out_a":Vector2(0,1),"out_b":Vector2(0,1),"half_depth_m":0.9,
+		"provenance":Walk.PROVENANCE}
+	control.configure([crossing],{"test-east":{"axis":0}})
+	control.track_damage(power_damage)
+	var parent := Node3D.new()
+	add_child(parent)
+	control.mount(parent,Vector2.ZERO)
+	var visual := parent.get_node("PedestrianSignalHeads")
+	var body := parent.get_node("PedestrianSignalHeads/PedestrianPosts/WalkPostCollisions")
+	var green := {"lamp":"green","axis":1,"duration":30.0}
+	control.refresh(green,1.0)
+	await get_tree().physics_frame
+	_check("both stock crossing heads start in the correct WALK phase with two compact post colliders",
+		control.state("test-east",green,1.0).may_enter and control._shown==PackedInt32Array([1,1])
+			and body.get_child_count()==2 and visual.get_child_count()==3)
+	body.apply_rochester_vehicle_contact(0,Vector3.BACK,Vector3.FORWARD*9.0,true)
+	await get_tree().physics_frame
+	_check("one broken WALK head does not clear the opposite powered indication",
+		body.get_child(0).disabled and not body.get_child(1).disabled and control.state("test-east",green,1.0).may_enter)
+	body.apply_rochester_vehicle_contact(1,Vector3.BACK,Vector3.FORWARD*9.0,true)
+	await get_tree().physics_frame
+	var last := get_tree().get_nodes_in_group("rochester_falling_fixture").back() as RigidBody3D
+	var display := last.get_child(last.get_child_count()-1) as MeshInstance3D
+	var material := display.material_override as StandardMaterial3D if is_instance_valid(display) else null
+	_check("both destroyed WALK indicators fall with dark displays and no longer give WALK",
+		body.get_child(1).disabled and control._shown==PackedInt32Array([0,0])
+		and not control.state("test-east",green,1.0).may_enter
+		and is_instance_valid(material) and not material.emission_enabled)
+	parent.queue_free()
 
 
 func _fixtures(parent: Node3D,history: Dictionary) -> StaticBody3D:

@@ -76,7 +76,7 @@ This is not an additional native or handheld rendering benchmark.
 
 ## Breakaway props
 
-Intact stop signs, speed signs, nameposts, lamps, and signal masts stay in
+Intact stop signs, speed signs, nameposts, lamps, signal masts, and WALK indicators stay in
 their existing render batches or capped sign spawns. Real side contacts
 use the collider's shape index to find a specific fixture. The game scores
 the normal component of approach speed and weights a sedan hit above a
@@ -88,7 +88,8 @@ After a qualifying hit, the fixture's original collider is disabled and
 the same visible parts fall together under physics. Signal foundations
 stay down and detached lamp/lens meshes stop emitting. Collapsing debris
 can knock down either a street pedestrian or the on-foot player through
-their existing impact receiver. A lamp loses its near spotlight at once;
+their existing impact receiver. A crossing stops giving WALK once both of its
+indicators are knocked out. A lamp loses its near spotlight at once;
 the coalesced far-light rebake replaces the atlas without clearing the rest
 of the city's illumination. No unhit fixture runs a RigidBody; damaged
 fixtures stay disabled across tile/visual reload for the current session.

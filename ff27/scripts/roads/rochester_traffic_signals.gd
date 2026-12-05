@@ -107,6 +107,7 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 		item["opposite"]=best.get("id","")
 		item["legal"]=legal if is_tee else [&"through",&"left",&"right"]
 	_pedestrians.configure(_layout.get("crossings",[]),approaches)
+	_pedestrians.track_damage(_broken_masts)
 	_phase_plan=_layout.phases
 	_cycle_duration=0.0
 	for part: Dictionary in _phase_plan:
@@ -223,10 +224,16 @@ func _turn_crossings(arm:Dictionary,turn:StringName)->PackedStringArray:
 
 func track_mast_damage(history: Dictionary) -> void:
 	_broken_masts = history
+	_pedestrians.track_damage(history)
 
 
 func _all_masts_dark() -> bool:
-	return not approaches.is_empty() and _broken_masts.size()>=approaches.size()
+	if approaches.is_empty() or _broken_masts.size()<approaches.size():
+		return false
+	for id: String in approaches:
+		if not _broken_masts.has(id):
+			return false
+	return true
 
 
 func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:

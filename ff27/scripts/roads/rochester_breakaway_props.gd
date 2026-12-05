@@ -140,11 +140,10 @@ func _apply_break(fixture: Dictionary,normal: Vector3,velocity: Vector3,score: f
 		visual.cast_shadow = batch.cast_shadow
 		if piece.blackout and visual.mesh.get_surface_count() > 0:
 			var source := visual.mesh.surface_get_material(0) as StandardMaterial3D
-			if is_instance_valid(source):
-				var dark := source.duplicate() as StandardMaterial3D
-				dark.emission_enabled = false
-				dark.albedo_color = dark.albedo_color.darkened(0.75)
-				visual.material_override = dark
+			var dark := source.duplicate() as StandardMaterial3D if is_instance_valid(source) else StandardMaterial3D.new()
+			dark.emission_enabled = false
+			dark.albedo_color = source.albedo_color.darkened(0.75) if is_instance_valid(source) else Color(0.032,0.035,0.04)
+			visual.material_override = dark
 		debris.add_child(visual)
 		batch.multimesh.set_instance_transform(piece.index,_hidden(form))
 	holder.add_child(debris)
