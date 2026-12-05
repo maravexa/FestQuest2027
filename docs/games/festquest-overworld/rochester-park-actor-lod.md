@@ -1,16 +1,16 @@
 # Park Avenue / Oxford Art and Traffic Handoff Pilot
 
 Use the existing map to fast travel to Park Avenue × Oxford Street
-(local **2150.62, 392.96**). The real mapped planting near
-**2167.80, 444.82** is an oak: walk closer to see the existing CC0 source
-in full 3D, back away to see it become the less expensive mesh and card.
-The coordinates are in local world metres, not geographic coordinates.
-No profile changes or DEV graphics toggle is required.
+(local **2150.62, 392.96**). The mapped oak near **2167.80, 444.82** remains on the more realistic
+directional atlas at every distance in gameplay. Those coordinates are
+world metres, not geographic coordinates. The distant traffic handoff
+and planting clearance are active by default.
 
 ## Bound the work
 
-- Only this small Park-area rectangle promotes oak and pine. It uses the
-  already shipped sources that produced their impostors. Four near
+- Only the private comparison fixture promotes oak and pine in this small
+  Park-area rectangle. The compact test meshes come from Innerscene’s
+  light canopy variants, not the separately authored exact atlas sources. Four near
   assets or fewer enter at 38 m and remain until 48 m; five mid assets
   or fewer enter at 72 m and can remain until 82 m. There is still only
   one representation of each tree. Asset requests start before the near
@@ -39,7 +39,8 @@ No profile changes or DEV graphics toggle is required.
 
 Run `tools/verify_rochester_park_actor_lod.tscn` for synthetic cap,
 resource, and identity gates. Set `FQ_PARK_LOD_PRODUCTION=1` to open the
-real Overworld and inspect the mapped oak, sidewalk-side routes, and a
+real Overworld, verify the mapped oak keeps its default card, then try
+the private comparison and sidewalk-side routes, and test a
 tagged car through a controlled one-frame tile publication change.
 The existing broad `tools/verify_rochester_road_traffic.tscn` is a
 separate compatibility gate.
@@ -55,3 +56,25 @@ run `tools/capture_rochester_road_audit.sh --park-actors`. It captures
 the card and actual near-mesh at the same camera and logs warm
 presentations. It does not alter settings or substitute for the
 staged 120-second driving benchmark.
+
+### Native review: hold the near art, keep the traffic handoff
+
+On Xena’s RX 6700 XT at 1920 × 1080 in Forward+ / High, the fixed
+Park/Oxford view presented at 16.547 / 17.380 / 19.253 ms
+(p50/p95/max) for cards versus 16.787 / 17.371 / 17.944 ms
+for two near trees and one mid tree. This is a 144-sample warm
+presentation comparison, not a moving-camera benchmark or isolated GPU
+time. The small timing difference did not disqualify the prototype; the
+actual 3D canopy did. Its angular clumps were visibly worse than the
+existing detailed-leaf atlas, so gameplay keeps the atlas.
+
+The exact CC0 atlas source meshes and their SHA-256s are recorded in
+`TREE_ATLASES.json`. They have more than 210,000 triangles each unmodified,
+so a near replacement needs a bounded version retaining whole leaves
+and major branches rather than a different stylized silhouette. Compare
+from street level and multiple angles before enabling it.
+
+Traffic passed independently: 36/38 real Park/Oxford directional arc
+samples were supported, and the same Park Avenue actor kept its ID,
+paint, brake lights and route position through a controlled unpublish/
+republish. There was no proxy collider or claim of a full-city chase.

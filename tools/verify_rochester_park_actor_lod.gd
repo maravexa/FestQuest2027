@@ -58,13 +58,17 @@ func _trees()->void:
 	var loaded:={Vector2i(8,1):tile}
 	var camera:=Vector3(2110,173.8,393)
 	greenery.tick_near(1.0,camera,loaded,self)
+	_check("unapproved canopy geometry never loads in the shipped defaults",
+		not greenery._tree_requests_started and greenery.near_stats().selected.is_empty())
+	greenery._compare_unapproved_canopies=true
+	greenery.tick_near(1.0,camera,loaded,self)
 	_check("atlas remains visible during asynchronous asset load",greenery.near_stats().selected.is_empty())
 	var deadline:=Time.get_ticks_msec()+5000
 	while greenery.near_stats().batches!=4 and Time.get_ticks_msec()<deadline:
 		await get_tree().process_frame
 		greenery.tick_near(1.0,camera,loaded,self)
 	var state:=greenery.near_stats()
-	_check("exact source oak/pine meshes, max four high and five mid, replace rather than duplicate atlas cards",
+	_check("comparison oak/pine meshes, max four high and five mid, replace rather than duplicate atlas cards",
 		state.high==4 and state.mid==5 and state.batches==4
 		and int(state.triangles[0])<=28000 and int(state.triangles[1])<=5000
 		and greenery._selected.size()==9)
@@ -208,16 +212,20 @@ func _production()->void:
 	survey_camera.look_at(tree_point+Vector3.UP*3.6)
 	survey_camera.make_current()
 	var deadline:=Time.get_ticks_msec()+6000
+	_check("normal Park play keeps its more realistic directional atlas",map._greenery.near_stats().selected.is_empty())
+	map._greenery._compare_unapproved_canopies=true
 	var detail:=map._greenery.near_stats() as Dictionary
 	while (not detail.selected.has(all[0].id) or detail.selected[all[0].id].quality!=0) and Time.get_ticks_msec()<deadline:
 		await tree.process_frame
 		detail=map._greenery.near_stats()
-	_check("actual sourced Park tree receives near volume at street inspection distance",
+	_check("private art comparison measures real Park tree at street inspection distance",
 		detail.selected.has(all[0].id) and detail.selected[all[0].id].quality==0)
 	print("FQ_PARK_LOD Playtest Park/Oxford pin=",travel," exact true-tree scene xz=",target,
 		" species=",all[0].kind," near_counts=",detail.high,":",detail.mid)
 	if DisplayServer.get_name()!="headless" and OS.get_environment("FQ_PARK_LOD_CAPTURE")=="1":
 		await _capture_park(map,survey_camera)
+	map._greenery._publish_near([],[])
+	map._greenery._compare_unapproved_canopies=false
 	if is_instance_valid(old_camera):
 		old_camera.make_current()
 	survey_camera.queue_free()

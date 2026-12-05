@@ -57,6 +57,9 @@ var _tree_requests_started:=false
 var _selected:Dictionary={}
 var _next_tick:=0.0
 var _detail_triangles:=[0,0]
+# These light-canopy prototypes failed the matched art review. Only the
+# private comparison fixture opts in; the detailed atlas stays live in play.
+var _compare_unapproved_canopies:=false
 
 
 
@@ -368,13 +371,15 @@ func _mount_part(parent: Node3D, forms: Array, part: Dictionary, kind: String) -
 ## per tree or per tile. The card and true mesh share position and scale.
 ## Selection is rate-limited and remembers the current quality near a seam.
 func tick_near(delta:float,camera:Vector3,loaded:Dictionary,host:Node3D)->void:
+	if not _compare_unapproved_canopies:
+		return
 	_next_tick-=delta
 	if _next_tick>0.0:
 		return
 	_next_tick=DETAIL_STEP
 	var at:=Vector2(camera.x,camera.z)
 	# Begin decoding with ample distance ahead of the switch. Cards stay
-	# active until their exact counterpart is ready, and at most one
+	# active until the comparison mesh is ready, and at most one
 	# prototype installs on any tick.
 	if PARK_DETAIL.grow(165.0).has_point(at):
 		_warm_near_pool(host)
