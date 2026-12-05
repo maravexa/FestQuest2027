@@ -89,3 +89,20 @@ independent pavement and stripe evidence to constrain where each real
 transition starts, ends and preserves the adjacent through lanes. Build
 actual continuous cross-sections from those constraints before cutting
 tiles. No runtime behavior or playtest readiness changes here.
+
+Generate the complete lane-count imagery request manifest separately:
+
+```bash
+python3 tools/plan_rochester_i490_width_witnesses.py "$OUT/intents.json.gz" "$OUT/witness-requests.json"
+PYTHONPATH=tools python3 -m unittest discover -s tools -p 'test_plan_rochester_i490*.py'
+```
+
+This creates 34 unreviewed request windows (21 eastbound, 13 westbound),
+640 m square in EPSG:26918, with a requested 0.3125 m pixel interval.
+Use the returned imagery extent and projection before measuring. The
+[official 2023 natural-color service](https://orthos.its.ny.gov/arcgis/rest/services/wms/2023/MapServer)
+describes approximately 12-inch resolution; a requested pixel size is not
+a measurement accuracy claim. A successful metadata response neither proves
+paint is visible nor supplies a taper location. Keep requested metadata
+and large images in scratch; save separately reviewed transition endpoints
+and unresolved occlusions as evidence.
