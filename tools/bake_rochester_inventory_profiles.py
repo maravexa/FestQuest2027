@@ -8,6 +8,7 @@ import collections, gzip, json, math, sys
 from pathlib import Path
 import numpy as np
 from rochester_coupled_bridge_fit import apply as coupled_fit
+from rochester_bridge_approach_fairing import fair_approaches
 from rochester_surveyed_seams import retie
 from rochester_structural_fairing import solve as bounded_fit
 from sample_rochester_bridge_lidar import bindings, OUT as LIDAR
@@ -22,12 +23,13 @@ def fair(h0,h1,g0,g1,s):
     return (1-u)**2*((1+2*u)*h0+u*length*g0)+u*u*((3-2*u)*h1+(u-1)*length*g1)
 def normalized(x):
     return tuple(round(float(a),3) for a in x)
-def bake(path):
+def bake(path,output_path=TARGET):
     doc=json.loads(Path(path).read_text()); obs=json.loads(gzip.decompress(LIDAR.read_bytes()))['observations']
     base={}; ports=collections.defaultdict(list); floors=collections.defaultdict(list)
-    soft=set()
+    soft=set(); broad_only=set()
     for r,keep,raw,ground,*flags in doc:
         if flags and flags[0]:soft.add(sig(r))
+        if len(flags)>1 and flags[1]:broad_only.add(sig(r))
         k=sig(r); base[k]=(r,keep,np.array(raw)*.001,np.array(ground)*.001)
         for j in (0,1):
             p=port(r,j); ports[p].append((k,j)); floors[p[:2]].append((p[2],raw[-j]*.001))
@@ -263,8 +265,16 @@ def bake(path):
     for name,rows in sorted(by_fit.items()):result.append(['tie:'+name,'survey-adjacent-approach',rows])
     coupled=coupled_fit(base,bins,obs,report,result,LIDAR.with_name('rochester-bridge-ground-lidar.json.gz'),soft,anchors)
     print('Coupled regional solve',coupled,flush=True)
-    out=dict(schema=1,coupled=coupled,source='3DEP NY_FEMAR2_Central_3_2018 class 17 + NYSDOT BIN',profiles=result,inventory=report)
+    approach=fair_approaches(base,bins,result,soft | broad_only)
+    print("Tied bridge approaches",approach,flush=True)
+    out=dict(schema=1,coupled=coupled,approaches=approach,source='3DEP NY_FEMAR2_Central_3_2018 class 17 + NYSDOT BIN',profiles=result,inventory=report)
     body=json.dumps(out,sort_keys=True,separators=(',',':')).encode()
-    TARGET.write_bytes(gzip.compress(body,mtime=0))
+    output_path.write_bytes(gzip.compress(body,mtime=0))
     print('ALL',len(report),'STATUS',collections.Counter(r['status'] for r in report.values()),'FITS',collections.Counter(r[1] for r in result))
-if __name__=='__main__':bake(sys.argv[1])
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("native_baseline")
+    parser.add_argument("--output",type=Path,default=TARGET,help="optional scratch pack for byte-for-byte validation")
+    args=parser.parse_args()
+    bake(args.native_baseline,args.output)

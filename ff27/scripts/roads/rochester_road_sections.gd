@@ -55,8 +55,8 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var result: Array = []
 	var inventory := HighwayLanes.has(row) and pilot.is_empty()
 	var freeway := SpeedPolicy.road_class(row)=="freeway" and pilot.is_empty()
-	var curve_a := _freeway_port(ends[0],row,dir,true) if freeway and first==0.0 else Vector2.ZERO
-	var curve_b := _freeway_port(ends[1],row,dir,false) if freeway and last==1.0 else Vector2.ZERO
+	var curve_a := _freeway_port(ends[0],row,dir,true,top) if freeway and first==0.0 else Vector2.ZERO
+	var curve_b := _freeway_port(ends[1],row,dir,false,top) if freeway and last==1.0 else Vector2.ZERO
 	var sample_stations:=PackedFloat64Array()
 	for i in range(n+1):
 		sample_stations.append(lerpf(first,last,float(i)/n))
@@ -70,6 +70,11 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var city := FinishKit.city_marking_clearance(row)
 	var pilot_a := not pilot.is_empty() and bool(pilot.from_center)
 	var pilot_b := not pilot.is_empty() and not bool(pilot.from_center)
+	# Along-road, not per-fragment: a junction mouth can fall centimetres
+	# before a tile seam. Recovering the whole crown on that sliver produces
+	# a steep physical lip even with a perfectly smooth centerline profile.
+	var crown_a := 0.0 if net_cuts.has(true) else _distance_to_flat_port(row,true,top,network,ends[0])
+	var crown_b := 0.0 if net_cuts.has(false) else _distance_to_flat_port(row,false,top,network,ends[1])
 	var buffer_a := maxf(_paint_buffer(pilot_a, city, net_cuts.has(true), ends[0], w),
 		float(entry.get("active_transportation_paint_buffer_m",0.0)))
 	var buffer_b := maxf(_paint_buffer(pilot_b, city, net_cuts.has(false), ends[1], w),
@@ -119,22 +124,25 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			# topology; extents themselves come from the directional inventory.
 			section_width=(pos_width+neg_width)*0.5
 		var crown := RATE*section_width
-		if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
-			var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
-			var feather := hold+5.5
-			if not net_cuts.has(false) and not pilot_b and ends[1].kind=="through":
-				# Short trimmed GIS rows must restore the same crown as
-				# the neighboring through edge by their shared endpoint.
-				hold=minf(hold,span*0.7)
-				feather=minf(feather,span)
-			crown*=smoothstep(hold,feather,from_a)
-		if net_cuts.has(false) or ends[1].kind=="junction" or ends[1].kind=="ambiguous" or pilot_b:
-			var hold := PILOT_CROSSING_FLAT_M if pilot_b else 0.0
-			var feather := hold+5.5
-			if not net_cuts.has(true) and not pilot_a and ends[0].kind=="through":
-				hold=minf(hold,span*0.7)
-				feather=minf(feather,span)
-			crown*=smoothstep(hold,feather,from_b)
+		if pilot.is_empty():
+			crown*=smoothstep(0.,5.5,minf(from_a+crown_a,from_b+crown_b))
+		else:
+			if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
+				var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
+				var feather := hold+5.5
+				if not net_cuts.has(false) and not pilot_b and ends[1].kind=="through":
+					# Short trimmed GIS rows must restore the same crown as
+					# the neighboring through edge by their shared endpoint.
+					hold=minf(hold,span*0.7)
+					feather=minf(feather,span)
+				crown*=smoothstep(hold,feather,from_a)
+			if net_cuts.has(false) or ends[1].kind=="junction" or ends[1].kind=="ambiguous" or pilot_b:
+				var hold := PILOT_CROSSING_FLAT_M if pilot_b else 0.0
+				var feather := hold+5.5
+				if not net_cuts.has(true) and not pilot_a and ends[0].kind=="through":
+					hold=minf(hold,span*0.7)
+					feather=minf(feather,span)
+				crown*=smoothstep(hold,feather,from_b)
 		var center := Vector3(p.x,h,p.y)
 		var off := Vector3(side.x,0.0,side.y)
 		var left := center+off*pos_width
@@ -177,6 +185,34 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		result.append(station)
 	return result
 
+## Measure only the 5.5m crown feather, across reciprocal same-tier
+## through-ports. Never borrow a neighboring parallel/overpassing road.
+static func _distance_to_flat_port(row:Array, start:bool, top:RefCounted, network:RefCounted, initial:Dictionary)->float:
+	var walked:=0.0
+	var edge:=row
+	var at_start:=start
+	# Positive edge lengths normally terminate after one hop. Explicit
+	# budget also bounds malformed/proposed mod loops at boot and runtime.
+	for hop:int in 24:
+		var port:Dictionary=initial if hop==0 else top.port(edge,at_start)
+		if port.kind=="junction" or port.kind=="ambiguous":return walked
+		if port.kind!="through":return INF
+		var next:Array=[];var forward:=true
+		for leg:Dictionary in port.legs:
+			if leg.row!=edge:
+				next=leg.row;forward=leg.start;break
+		if next.is_empty():return INF
+		var cuts:Dictionary=network.endpoints.get(next,{})
+		if cuts.has(forward):return walked
+		var length:=Vector2(next[0],next[1]).distance_to(Vector2(next[2],next[3]))
+		if cuts.has(not forward):
+			var t:=float(cuts[not forward].get("t",0.0))
+			return walked+length*(t if forward else 1.-t)
+		walked+=length
+		if walked>=5.5:return INF
+		edge=next;at_start=not forward
+	return INF
+
 static func _paint_buffer(pilot: bool, city: bool, trimmed: bool, terminal: Dictionary, width: float) -> float:
 	if pilot:
 		return TurnMarkings.WEST_MAIN_BAR_M # Keep lane stripes out of the whole skewed zebra.
@@ -211,15 +247,17 @@ static func _bend(dir:Vector2,lateral:Vector2,d:float,extent:float,n:Vector2)->V
 ## Return tangent slope in the chord frame and positive-lateral crossfall.
 ## Curvature uses actual neighbouring chord lengths, not a relative tier or
 ## posted speed. This is a game surface policy, not a DOT certification.
-static func _freeway_port(port:Dictionary,row:Array,dir:Vector2,start:bool)->Vector2:
+static func _freeway_port(port:Dictionary,row:Array,dir:Vector2,start:bool,top:RefCounted)->Vector2:
 	if port.kind!="through" or port.legs.size()!=2:
 		return Vector2.ZERO
-	var other:Dictionary={}
+	var other:Dictionary={};var own:Dictionary={}
 	for leg:Dictionary in port.legs:
 		if str(leg.route)!=str(row[7]):
 			return Vector2.ZERO
 		if leg.row!=row:
 			other=leg
+		else:
+			own=leg
 	if other.is_empty():
 		return Vector2.ZERO
 	var old := Vector2(other.direction)
@@ -232,11 +270,36 @@ static func _freeway_port(port:Dictionary,row:Array,dir:Vector2,start:bool)->Vec
 	var other_len:=float(other.length)
 	var arc_len:=maxf(1.0,own_len+other_len)
 	var curvature:=2.0*sin(angle)/maxf(1.0,(incoming*(other_len if start else own_len)+outgoing*(own_len if start else other_len)).length())
+	# Tile splits are file boundaries, not physical banking stations. A
+	# 1m chord between two supported carriageway chords used to reverse
+	# the bank across just that metre. All ends in that short run use
+	# the same two stable geometric arms, including from the next tile.
+	if own_len<5.0 or other_len<5.0:
+		var prior:=_stable_bank_arm(other if start else own,top,str(row[7]))
+		var following:=_stable_bank_arm(own if start else other,top,str(row[7]))
+		curvature=0.0
+		if not prior.is_zero_approx() and not following.is_zero_approx():
+			var turn:=(-prior).angle_to(following)
+			if absf(turn)<=deg_to_rad(42.0):
+				curvature=2.0*sin(turn)/maxf(1.0,(following-prior).length())
 	var local_angle := angle*own_len/arc_len*(-1.0 if start else 1.0)
 	# 0–4% representative roll, distinct from the NYSDOT maximum bound.
 	var bank := -signf(curvature)*.04*smoothstep(.00055,.0035,absf(curvature))
 	return Vector2(tan(local_angle),bank)
 
+
+static func _stable_bank_arm(seed:Dictionary,top:RefCounted,route:String)->Vector2:
+	var arm:=seed
+	for hop:int in 12:
+		if arm.is_empty():return Vector2.ZERO
+		if float(arm.length)>=5.0:return Vector2(arm.direction)*float(arm.length)
+		var edge:Array=arm.row;var p:Dictionary=top.port(edge,not bool(arm.start))
+		if p.kind!="through":return Vector2.ZERO
+		arm={}
+		for candidate:Dictionary in p.legs:
+			if candidate.row!=edge and str(candidate.route)==route:
+				arm=candidate;break
+	return Vector2.ZERO
 
 static func _terminal_height(port:Dictionary,deck:Callable)->float:
 	var h:=-INF
