@@ -36,7 +36,7 @@ def airport_roads(cache):
     for fid in STREETS_IDS:
         a, paths = cache["streets"][fid]
         assert a["FCC"] == "A30" and a["OneWay"] == "TF"
-        metadata[fid] = [a["FCC"], "12", "collector", 1]
+        metadata[fid] = [a["FCC"], a["JURISDICTION"], "collector", 1]
         for line in paths:
             dist = [math.dist(a, b) for a, b in zip(line, line[1:])]
             u = 0.0
