@@ -46,41 +46,56 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		var b: Dictionary = arms[(i+1)%arms.size()]
 		var va := _xz(a.a_right)
 		var vb := _xz(b.a_left)
-		# Solve a single outer corner from the intersection of the two sidewalk
-		# outside edges. Trim both approaches to that exact corner so they don't
-		# overlap with each other or leave an open diagonal across the footpath.
-		var outer: Variant = Geometry2D.line_intersects_line(
-			va+a.right*SIDEWALK_M,a.dir,vb-b.right*SIDEWALK_M,b.dir)
-		if outer == null:
-			return {}
-		var sa: float = a.dir.dot(outer-va)
-		var sb: float = b.dir.dot(outer-vb)
-		if sa < 0.0 or sa > 5.5 or sb < 0.0 or sb > 5.5:
-			return {}
-		a.corner_right = sa
-		b.corner_left = sb
-		var ha := _height(a,sa,deck_at)+CURB_HEIGHT_M
-		var hb := _height(b,sb,deck_at)+CURB_HEIGHT_M
-		var inner_a := a.a_right as Vector3
-		var inner_b := b.a_left as Vector3
-		# Lower lip at the crosswalk corner, with the slope carried by the
-		# real sidewalk collider. The existing asphalt top is left untouched.
-		var ring := PackedVector3Array([
-			inner_a+Vector3.UP*0.025,_xyz(va+a.dir*sa,ha),_xyz(outer,(ha+hb)*0.5),
-			_xyz(vb+b.dir*sb,hb),inner_b+Vector3.UP*0.025
+		# Solve from the actual swept walk edge, not a translation of the
+		# older asphalt mouth. The width and bevel of each joining ribbon
+		# can vary along the cut, especially on authored profiles.
+		var sa:=0.0
+		var sb:=0.0
+		var outer:Variant
+		for iteration:int in range(5):
+			var edge_a:Vector2=a.point+a.right*(_half_width(a,sa)+SIDEWALK_M)
+			var edge_b:Vector2=b.point-b.right*(_half_width(b,sb)+SIDEWALK_M)
+			outer=Geometry2D.line_intersects_line(edge_a,a.dir,edge_b,b.dir)
+			if outer==null:
+				return {}
+			sa=a.dir.dot(outer-va)
+			sb=b.dir.dot(outer-vb)
+			if sa<0.0 or sa>5.5 or sb<0.0 or sb>5.5:
+				return {}
+		a.corner_right=sa
+		b.corner_left=sb
+		var ha:=_height(a,sa,deck_at)+CURB_HEIGHT_M
+		var hb:=_height(b,sb,deck_at)+CURB_HEIGHT_M
+		# Share the exact two outer/inner ribbon vertices. Using the paved
+		# edge for this top fan instead overlapped the curb's sloped bevel.
+		a.right_outer_height=(ha+hb)*0.5
+		b.left_outer_height=(ha+hb)*0.5
+		var port_a:=_section(a,sa,sa,a.length-0.12,1.0,deck_at,terrain_at)
+		var port_b:=_section(b,sb,sb,b.length-0.12,-1.0,deck_at,terrain_at)
+		var inner_a:=a.a_right as Vector3
+		var inner_b:=b.a_left as Vector3
+		var ring:=PackedVector3Array([
+			inner_a+Vector3.UP*0.025,port_a[0],port_a[1],port_b[1],port_b[0],inner_b+Vector3.UP*0.025
 		])
+		# The two outer vertices converge to one exact corner. Avoid a
+		# zero-width duplicate polygon edge in the triangulator.
+		if ring[2].distance_to(ring[3])<0.003:
+			ring.remove_at(3)
 		var flat := PackedVector2Array()
 		for p in ring:
 			flat.append(_xz(p))
 		var triangles := Geometry2D.triangulate_polygon(flat)
-		if triangles.size() != 9:
+		if triangles.size() != (ring.size()-2)*3:
 			return {}
 		for j in range(0,triangles.size(),3):
 			_top(walks,ring[triangles[j]],ring[triangles[j+1]],ring[triangles[j+2]])
+		# Join the exposed curb to the same face the approaching strip uses.
+		# These triangles are physical, unlike a patch of extra paint.
+		_quad(curb_grades,inner_a,port_a[3],port_a[0],ring[0])
+		_quad(curb_grades,inner_b,port_b[3],port_b[0],ring[-1])
+		_quad(curb,inner_a,port_a[3],port_a[0],ring[0])
+		_quad(curb,inner_b,port_b[3],port_b[0],ring[-1])
 		_wall(curb,ring[0],ring[-1],0.08)
-		# Preserve the shared outer corner vertex at both sidewalk port ends.
-		a.right_outer_height = (ha+hb)*0.5
-		b.left_outer_height = (ha+hb)*0.5
 		corner_count += 1
 	for arm in arms:
 		_strip(walks,curb,shoulders,curb_grades,scoring,tactile,arm,-1.0,deck_at,terrain_at)
@@ -156,6 +171,67 @@ static func _section(arm: Dictionary, at: float, start: float, end: float, side:
 	var fade := factor*smoothstep(0.0,1.1,at-start)
 	var toe := GroundFit.fitted_edge(back,outer_side,terrain_at,fade)[1] if fade>0.03 else back
 	return [_xyz(inner+outer_side*BEVEL_M*factor,base+lip),back,toe,_xyz(inner,base)]
+
+
+## Keep the actual in-game path clear where an authored lamp predates its ramp.
+## A returned point is supported by the same top triangles as the sidewalk.
+static func clear_fixture(streetscape:Dictionary,base:Vector3)->Vector3:
+	var pads:Array=streetscape.get("tactile",[])
+	var position:=_xz(base)
+	var impacted:=PackedVector3Array()
+	for p:Dictionary in pads:
+		if _pad_distance(position,p.quad)<.36:
+			impacted=p.quad
+			break
+	if impacted.is_empty():
+		return base
+	var along:=_xz(impacted[3]-impacted[0]).normalized()
+	var back:=_xz(impacted[1]-impacted[0]).normalized()
+	var walks:PackedVector3Array=streetscape.walks
+	for displacement:float in [.8,1.05,1.35,1.7,2.05,2.45]:
+		# Prefer a sidewalk shoulder along the curb rather than pushing a
+		# post sideways into the width pedestrians use for the crossing.
+		for offset:Vector2 in [along*displacement,-along*displacement,
+				-along*displacement+back*.18,along*displacement+back*.18]:
+			var p:=position+offset
+			if pads.any(func(other:Dictionary)->bool: return _pad_distance(p,other.quad)<.38):
+				continue
+			var height:=_walk_height(walks,p)
+			if not is_finite(height):
+				continue
+			if [along*.19,-along*.19,back*.19,-back*.19].all(
+					func(delta:Vector2)->bool: return is_finite(_walk_height(walks,p+delta))):
+				return _xyz(p,height)
+	return base
+
+
+static func _pad_distance(p:Vector2,points:PackedVector3Array)->float:
+	var poly:=PackedVector2Array()
+	for corner:Vector3 in points:
+		poly.append(_xz(corner))
+	if Geometry2D.is_point_in_polygon(p,poly):
+		return 0.0
+	var nearest:=INF
+	for i in poly.size():
+		nearest=minf(nearest,p.distance_to(Geometry2D.get_closest_point_to_segment(p,poly[i],poly[(i+1)%poly.size()])))
+	return nearest
+
+
+static func _walk_height(surface:PackedVector3Array,p:Vector2)->float:
+	for i in range(0,surface.size(),3):
+		var a:=surface[i]
+		var b:=surface[i+1]
+		var c:=surface[i+2]
+		var edge1:=_xz(b-a)
+		var edge2:=_xz(c-a)
+		var v:=p-_xz(a)
+		var area:=edge1.cross(edge2)
+		if absf(area)<0.001: continue
+		var beta:=v.cross(edge2)/area
+		var gamma:=edge1.cross(v)/area
+		if minf(beta,gamma)>=-.001 and beta+gamma<=1.001:
+			return a.y+(b.y-a.y)*beta+(c.y-a.y)*gamma
+	return NAN
 
 
 static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callable) -> void:

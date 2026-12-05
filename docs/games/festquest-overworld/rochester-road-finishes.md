@@ -120,3 +120,12 @@ raycasts 40 sidewalk points, including the ramp lips.
 streamed signal crossing, raycasts every rendered pad triangle onto its
 physical sidewalk, and writes native reference photos to
 `FQ_CONTRACT_USER_ROOT` when run against a real renderer.
+
+At the arrival junction, the corner fan now uses the actual sidewalk ribbon's
+beveled endpoints instead of inferring them from the old road mouth. The two
+short grade faces join the underside of the corner to the pavement. The
+procedural pilot lamp can slide along its concrete ribbon when its wide base
+would overlap a tactile panel; the street blades and light pool follow the
+same base. This leaves the city survey poles at their supplied coordinates.
+The fixture test checks the actual mounted pole positions, not only a proposed
+relocation.

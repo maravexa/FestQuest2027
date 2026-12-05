@@ -7,6 +7,7 @@ const PavementAtlas := preload("res://ff27/scripts/roads/rochester_pavement_ligh
 const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
 const Civic := preload("res://ff27/scripts/roads/rochester_civic_roadside_data.gd")
 const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
+const PilotWalk := preload("res://ff27/scripts/roads/rochester_streetscape.gd")
 const WATERFRONT_PACK := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const CURB_FIXTURES := "res://ff27/data/rochester/rochester-curb-fixtures.json"
 const DETAIL_M := 85.0
@@ -151,6 +152,7 @@ func _build_path(map: Node3D, path: Array, level: float, street: String, offset:
 			if map.street_at(target) == street:
 				var outward := Vector3(across.x, 0, across.y)
 				var base := target + outward*offset
+				if level<0.1: base=PilotWalk.clear_fixture(map._west_main_streetscape,base)
 				var head := base + Vector3.UP*POLE_HEIGHT_M - outward*OUTREACH_M
 				var cell := Vector2i(floori(base.x/CELL_M), floori(base.z/CELL_M))
 				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street, "elevated": level > 0.1, "level":level})
@@ -257,6 +259,10 @@ func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "",
 		out = -out
 	var ground:float=physical_y if is_finite(physical_y) else map._grade.sample(p)
 	var base := Vector3(p.x,ground+(0.01 if is_finite(physical_y) else 0.10),p.y)
+	if on_lamp:
+		base=PilotWalk.clear_fixture(map._west_main_streetscape,base)
+		p=Vector2(base.x,base.z)
+		cell=Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
 	var entries: Array = _sign_cells.get_or_add(cell,[])
 	entries.append({"p":p,"base":base,"row":row,"lamp_mount":on_lamp,"name":node_name})
 	if on_lamp:

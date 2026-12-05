@@ -1,6 +1,7 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
+const Walk := preload("res://ff27/scripts/roads/rochester_streetscape.gd")
 
 func _exercise()->void:
 	var tree:=get_tree()
@@ -26,6 +27,22 @@ func _exercise()->void:
 	_check("default West Main Fitzhugh pilot mounts one render-only orange pad mesh",is_instance_valid(pilot))
 	if is_instance_valid(pilot):
 		await _surface_contract(map,pilot)
+		var lighting:=map.get_node_or_null("RoadLightingPilot")
+		if is_instance_valid(lighting):
+			for i in 15:
+				await tree.process_frame
+			var pads:Array=map._west_main_streetscape.tactile
+			var nearest:=INF
+			var pole_count:=0
+			for f:Dictionary in lighting._fixtures:
+				var base:Vector3=f.base
+				var p:=Vector2(base.x,base.z)
+				if p.distance_to(Vector2(-95.8,-274.5))>30.0:
+					continue
+				pole_count+=1
+				for row:Dictionary in pads:
+					nearest=minf(nearest,Walk._pad_distance(p,row.quad))
+			_check("all %d mounted downtown poles clear the tactile pads (nearest %.2f m)" % [pole_count,nearest],pole_count>=2 and nearest>=.34)
 		await _capture(map,pilot,"west-main-tactile.png")
 	var selected:Dictionary={}
 	for entry:Dictionary in map._signal_network.sites.values():
