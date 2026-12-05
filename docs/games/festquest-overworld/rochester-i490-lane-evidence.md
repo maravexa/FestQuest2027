@@ -167,3 +167,42 @@ deck in the photo. Before compiling a recipe, bind the exact ramp path
 and elevations through the native graph/collider and measure the
 specific connection boundaries from the orthophoto. No coordinates or
 width rules proposed here are runtime authority.
+
+### NY-204: first repeatable horizontal merge candidate
+
+```bash
+python3 tools/compile_rochester_i490_merge_cross_sections.py \
+  "$OUT/ledger.json.gz" "$OUT/intents.json.gz" "$OUT/witness-requests.json" "$OUT" \
+  docs/games/festquest-overworld/rochester-i490-ny204-merge-review.json \
+  "$OUT/ny204-candidate.json" --overlay "$OUT/ny204-candidate-over-aerial.png"
+PYTHONPATH=tools python3 -B -m unittest discover -s tools -p 'test_*rochester_i490*.py'
+```
+
+The first 64 m candidate produces 113 untiled cross sections. It holds
+both continuing lane widths and the entering lane width at the documented
+3.6576 m nominal scale. The right-side gap closes monotonically to a
+shared painted boundary with a continuous tangent: it does not consume
+through-lane width. The fitted edges lie within 0.62 m of the six withheld
+paint marks. Those marks were excluded from the sparse fitting controls;
+this is a residual inside aerial interpretation uncertainty, not a claim
+about survey accuracy. The window keeps the right apron isolated from the
+next downstream marking change. The compiler binds the observed ramp to
+an identical grade-aware native source port, but no lane permission or
+continuous vertical profile follows from port equality alone.
+
+The native Godot audit of the associated ramp and downstream mainline
+row found 17 emitted strips. The direction-matched mainline contains
+8.71 m of flagged painted width: 4.344, 3.963 and 2.888 m instead of
+3.6576 m. The 39.50 m entering branch remains RIS-unmatched in the
+native width census. Do not compare the candidate's upstream 64 m to
+that downstream failing row as if it already fixed those strips. The
+next integration must reconcile both portions, including the downstream
+divider offset, the few-metre section with a different deck tier and
+the upstream ramp lead-in. Only then can native pavement, paint,
+collision, terrain and lane routing share this profile.
+
+Negative tests reject wrong ramp side, a folded world strip, a one-metre
+through-lane squeeze, known paint moved onto plain pavement, overlap,
+and same-XY/different-tier connections. Equivalent knot input ordering
+produces the same station sections. Neither the candidate schema nor
+the aerial overlay is an active game asset.

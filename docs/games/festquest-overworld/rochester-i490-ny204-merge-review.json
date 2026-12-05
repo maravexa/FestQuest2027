@@ -1,0 +1,109 @@
+{
+  "default_authority": false,
+  "witness_id": "e83b8235887dbf04",
+  "anchor_station_m": 967.88912,
+  "registration_sha256": "c571c3abf18ed7c4f8e3bcbad8ac531b30954c04c9b87ab0e57bdab3d1993ae3",
+  "image_sha256": "e907ff51c478117ee4c69dded1dd33b72685903e45a0e9a216105b179321c8ee",
+  "side": "right",
+  "window_relative_m": [
+    -93,
+    -29
+  ],
+  "paint_contact_bracket_relative_m": [
+    -65,
+    -55
+  ],
+  "proposed_contact_relative_m": -60,
+  "ramp_source_arc": "515877810:-863590,167239,0>-862563,163425,0/+1",
+  "through_lane_count": 2,
+  "through_lane_width_m": 3.6576,
+  "candidate_entering_lane_width_m": 3.6576,
+  "through_left_edge_controls": [
+    [
+      -93,
+      -3.15
+    ],
+    [
+      -76,
+      -3.05
+    ],
+    [
+      -61,
+      -3.15
+    ],
+    [
+      -44,
+      -3.35
+    ],
+    [
+      -29,
+      -3.25
+    ]
+  ],
+  "entering_lane_gap_controls": [
+    [
+      -93,
+      6.8
+    ],
+    [
+      -85,
+      5.05
+    ],
+    [
+      -75,
+      2.25
+    ],
+    [
+      -65,
+      0.9
+    ],
+    [
+      -60,
+      0
+    ]
+  ],
+  "held_out_paint_marks": [
+    [
+      -85,
+      "through",
+      2,
+      4.375,
+      0.75
+    ],
+    [
+      -75,
+      "through",
+      2,
+      4.375,
+      0.75
+    ],
+    [
+      -65,
+      "through",
+      1,
+      0.625,
+      0.75
+    ],
+    [
+      -65,
+      "entering",
+      1,
+      9.375,
+      0.9
+    ],
+    [
+      -45,
+      "entering",
+      1,
+      7.8125,
+      0.85
+    ],
+    [
+      -35,
+      "entering",
+      1,
+      8.125,
+      0.85
+    ]
+  ]
+}
