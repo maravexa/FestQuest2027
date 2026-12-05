@@ -7,9 +7,16 @@ const CELL_M := 64.0
 const SAMPLES := 24
 const STEP_M := CELL_M/float(SAMPLES)
 const PAGE := SAMPLES+2 # Duplicate analytic samples across both neighbor gutters.
-const ATLAS_COLUMNS := 32
+const ATLAS_COLUMNS := 64
 const SAMPLE_BUDGET_USEC := 1900
-const MAX_PAGES := 3200
+# The original City poles fit fewer than 3,200 pages. Covering sparse
+# suburban junctions expands the address table, not per-fragment work.
+# 7,600 pages cap RG16F data at <20 MiB (including row padding).
+const MAX_PAGES := 7600
+const MAX_BYTES := 21*1024*1024
+# The page table's world extents are not packed into 8-bit values. Only
+# each pixel's atlas slot is 8-bit. Rochester is roughly 289 cells wide.
+const MAX_LOOKUP_AXIS := 512
 const TINT := Color(1.0,0.85,0.65)
 const CIVIC_LONG_M := 17.5
 const CIVIC_CROSS_M := 14.0
@@ -140,6 +147,9 @@ func _publish(job:BakeJob,generation:int,result:Dictionary)->void:
 	if result.is_empty():
 		return
 	metrics=result.metrics
+	if metrics.has("error"):
+		push_warning("Rochester lighting atlas: "+JSON.stringify(metrics))
+		return
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_page",ImageTexture.create_from_image(result.lookup))
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_atlas",ImageTexture.create_from_image(result.atlas))
 	RenderingServer.global_shader_parameter_set(&"roc_pavement_grid",result.grid)
@@ -235,23 +245,46 @@ static func bake(rows:Array[Dictionary],cancel:Callable=Callable())->Dictionary:
 			return {}
 		var f:Dictionary=rows[source_index]
 		var center:Vector2=f.center
-		var border:float=maxf(f.cross,f.long)+STEP_M # affected gutter samples too
-		var low:=Vector2i(((center-Vector2.ONE*border)/CELL_M).floor())
-		var high:=Vector2i(((center+Vector2.ONE*border)/CELL_M).floor())
+		var across:Vector2=f.across
+		var along:=Vector2(-across.y,across.x)
+		var cross_scale:=float(f.cross)
+		var long_scale:=float(f.long)
+		# True axis bounds for this oriented ellipse. Also project each page
+		# onto its local axes so near-empty square corners take no atlas slot.
+		# Include the 1/2 texel gutter on both sides used by actual samples.
+		var extent:=Vector2(
+			Vector2(across.x*cross_scale,along.x*long_scale).length(),
+			Vector2(across.y*cross_scale,along.y*long_scale).length())
+		extent+=Vector2.ONE*(STEP_M*0.5+0.002)
+		var low:=Vector2i(((center-extent)/CELL_M).floor())
+		var high:=Vector2i(((center+extent)/CELL_M).floor())
+		var projected_half:float=(CELL_M+STEP_M)*0.5*(absf(across.x)+absf(across.y))+0.002
 		for x in range(low.x,high.x+1):
 			for z in range(low.y,high.y+1):
+				var offset:Vector2=(Vector2(x,z)+Vector2.ONE*0.5)*CELL_M-center
+				if absf(offset.dot(across))>cross_scale+projected_half \
+						or absf(offset.dot(along))>long_scale+projected_half:
+					continue
 				var addr:=Vector3i(x,z,int(f.elevated))
 				var local:Array=pages.get_or_add(addr,[])
 				local.append(f)
 				minimum=minimum.min(Vector2i(x,z))
 				maximum=maximum.max(Vector2i(x,z))
-	if pages.is_empty() or pages.size()>MAX_PAGES:
+	if pages.is_empty():
 		return {}
+	if pages.size()>MAX_PAGES:
+		return {"metrics":{"error":"page_budget","fixtures":rows.size(),"pages":pages.size()}}
 	var table_size:=maximum-minimum+Vector2i.ONE
-	if table_size.x>255 or table_size.y>255:
-		return {}
+	if table_size.x>MAX_LOOKUP_AXIS or table_size.y>MAX_LOOKUP_AXIS:
+		return {"metrics":{"error":"lookup_extent","fixtures":rows.size(),"pages":pages.size(),
+			"table_width":table_size.x,"table_height":table_size.y}}
 	var used_rows:=ceili(float(pages.size())/ATLAS_COLUMNS)
-	var image:=Image.create(ATLAS_COLUMNS*PAGE,used_rows*PAGE,false,Image.FORMAT_RGH)
+	var image_size:=Vector2i(ATLAS_COLUMNS*PAGE,used_rows*PAGE)
+	var bytes:=4*(image_size.x*image_size.y+table_size.x*table_size.y)
+	if ATLAS_COLUMNS>255 or used_rows>255 or bytes>MAX_BYTES:
+		return {"metrics":{"error":"atlas_allocation","fixtures":rows.size(),"pages":pages.size(),
+			"atlas_bytes":bytes}}
+	var image:=Image.create(image_size.x,image_size.y,false,Image.FORMAT_RGH)
 	var lookup:=Image.create(table_size.x,table_size.y,false,Image.FORMAT_RGBA8)
 	var order:=pages.keys()
 	order.sort()

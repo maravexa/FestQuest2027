@@ -37,7 +37,7 @@ func _exercise()->void:
 	_check("real map uploads a sparse atlas and preserves the 3 actual spots",
 		lightfield._ready_to_render and poles._spots.size()==3
 		and lightfield.metrics.get("fixtures",0)>1450
-		and lightfield.metrics.get("atlas_bytes",1<<25)<9*1024*1024)
+		and lightfield.metrics.get("atlas_bytes",Atlas.MAX_BYTES+1)<Atlas.MAX_BYTES)
 	print("FQ_PAVEMENT metrics=",JSON.stringify(lightfield.metrics))
 	if OS.get_environment("FQ_PAVEMENT_CAPTURE")=="1" and lightfield._ready_to_render:
 		await _native_capture(shell,map,poles,lightfield)
@@ -64,6 +64,14 @@ func _test_bake()->void:
 		and _lookup(both,Vector3(64.01,101.36,5.3))>0.7)
 	_check("elliptical footprint lights nearby concrete but has no long flat plane",
 		_lookup(both,Vector3(59.0,101.50,9.0))>0.45 and _lookup(both,Vector3(45,101.0,10.3))==0.0)
+
+	var far:Dictionary=road.duplicate()
+	var distant_xz:=Vector2(18300.0,5.3)
+	far.center=distant_xz
+	var spread:Dictionary=Atlas.bake([road,far])
+	_check("wide world lookup retains 8-bit sparse atlas slots across more than 255 cells",
+		not spread.is_empty() and not spread.metrics.has("error") and spread.grid.z>255.0
+		and spread.metrics.pages<20 and _lookup(spread,Vector3(distant_xz.x,101.25,distant_xz.y))>0.7)
 
 
 ## CPU reference implementation of the exact render addressing and filtering.

@@ -1,6 +1,7 @@
 ## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
 
+const IntersectionLighting := preload("res://ff27/scripts/roads/rochester_intersection_lighting.gd")
 const GroundSampler := preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const PavementAtlas := preload("res://ff27/scripts/roads/rochester_pavement_light_atlas.gd")
 const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
@@ -41,6 +42,7 @@ const FOOT_RAYS_PER_TICK := 14
 var _civic_setup_ms := 0.0
 var _civic_peak_slice_ms := 0.0
 var _city_ready := false
+var _intersection_report: Dictionary = {}
 var _foot_jobs: Array[Dictionary]=[]
 var _night_fill: Node
 var _night_fill_preview := -1.0
@@ -113,6 +115,14 @@ func _start() -> void:
 	if not completed or not is_inside_tree() or not is_instance_valid(map):
 		return
 	var changed:=_index_fixtures(first_city)
+	var first_junction:=_fixtures.size()
+	var physical:=GroundSampler.new()
+	physical.initialize(Vector2i(1000000,1000000),1,PackedVector3Array(),map._grade)
+	_intersection_report=await IntersectionLighting.new().build(map,self,physical,first_junction)
+	if not is_inside_tree() or not is_instance_valid(map):
+		return
+	for i in range(first_junction,_fixtures.size()):
+		changed[_fixtures[i].cell]=true
 	for cell:Vector2i in changed:
 		if _fixture_cells.has(cell):
 			var group:Node3D=_fixture_cells[cell]
@@ -362,7 +372,7 @@ func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
 		var id:int=ids[i]
 		var p:Vector3=_fixtures[id].base-center
 		_attach_collider(collision,p,_mast_shape)
-		if _fixtures[id].has("city_id"):
+		if _fixtures[id].has("city_id") or _fixtures[id].has("junction"):
 			_foot_jobs.append({"id":id,"idx":i,"cell":group,"body":collision,"tries":22})
 	return group
 
@@ -377,10 +387,14 @@ func _physics_process(_delta:float)->void:
 	var space:=get_world_3d().direct_space_state
 	for _index in mini(_foot_jobs.size(),FOOT_RAYS_PER_TICK):
 		var job:Dictionary=_foot_jobs.pop_front()
+		# Jobs survive a visual cell being retired or rebuilt. Validate the
+		# raw Variant before projecting the previously freed Object's type.
+		if not is_instance_valid(job.get("body")):
+			continue
 		var body:StaticBody3D=job.body
 		var source:Dictionary
 		var at:Vector3
-		if not is_instance_valid(body) or not body.is_inside_tree() or body.collision_layer==0:
+		if not body.is_inside_tree() or body.collision_layer==0:
 			continue
 		if job.has("sign"):
 			if not is_instance_valid(job.sign) or not job.sign.visible:
