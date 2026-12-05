@@ -4,7 +4,7 @@ extends RefCounted
 const SOURCE_URL := "https://www.monroecounty.gov/files/dot/pdfs/2026-09-19%20Signals%20List%20for%20MCDOT%20Website-Sorted%20by%20Municipality.pdf"
 const SOURCE_REVISION := "2026-09-18"
 const PACK_SHA256 := "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa"
-const COUNTS := {"city_three_color":413,"four_arm_candidates":31,"graph_candidates":50,"multiple_or_midblock":123,"three_arm_candidates":19,"unmatched_or_ambiguous":240}
+const COUNTS := {"city_three_color":413,"divided_candidates":1,"four_arm_candidates":32,"graph_candidates":51,"multiple_or_midblock":123,"three_arm_candidates":19,"unmatched_or_ambiguous":239}
 const SIGNALS := [
 	{"county_id":"57","world":[319.97,-1301.85],"axes":{"437628310":0,"515167739":0,"437628309":1,"437628424":1},"streets":["North Clinton Avenue","Ward Street"]},
 	{"county_id":"58","world":[49.91,-1187.88],"axes":{"437628529":0,"437628638":0,"442396025":1},"streets":["St Paul Street","Ward Street"]},
@@ -53,6 +53,7 @@ const SIGNALS := [
 	{"county_id":"354","world":[-1912.14,942.51],"axes":{"437634891":0,"437634905":0,"437634890":1,"437635212":1},"streets":["Frost Avenue","Genesee Street"]},
 	{"county_id":"357","world":[-1341.02,1072.53],"axes":{"437635320":0,"437635322":0,"437635321":1,"437635748":1},"streets":["Bartlett Street","Jefferson Avenue"]},
 	{"county_id":"362","world":[-1330.39,648.31],"axes":{"437634010":0,"437634024":0,"437634008":1,"437634260":1},"streets":["Dr Samuel McCree Way","Jefferson Avenue"]},
+	{"county_id":"380","world":[2150.62,392.96],"axes":{"437633141":0,"800010250":0,"437633142":1,"437633255":1},"streets":["Oxford Street","Park Avenue"],"exit_only":{"437633682":"800010250"}},
 	{"county_id":"514","world":[281.87,-625.25],"axes":{"437629945":0,"437629946":1,"437630032":1},"streets":["Pleasant Street","St Paul Street"]},
 	{"county_id":"520","world":[-2103.51,-333.74],"axes":{"437631411":0,"443370863":0,"437631412":1,"442396441":1},"streets":["Child Street","Maple Street"]},
 	{"county_id":"521","world":[-1569.06,-330.14],"axes":{"437631340":0,"442396443":0,"437631341":1,"443370852":1},"streets":["Maple Street","Saxton Street"]},

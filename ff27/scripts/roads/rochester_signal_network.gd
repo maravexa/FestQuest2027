@@ -1,6 +1,7 @@
 ## Official-location cohort for the reusable fixed-cycle controller.
-## Only grade-zero three- or four-port compiled mouths are accepted. No new junction
-## topology is inferred; pass/fail is relative to the final production roads.
+## Only grade-zero compiled mouths are accepted. A divided site can have an
+## additional physical exit, never an additional inbound permission or stop line.
+## No junction topology is inferred; pass/fail is relative to production roads.
 extends Node
 
 const CivicRecords:=preload("res://ff27/data/rochester/rochester_active_transportation_records.gd")
@@ -61,7 +62,7 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
 		if yield_for_boot.is_valid():
 			await yield_for_boot.call()
 		var result:Dictionary=item.layout if item.has("layout") else _candidate(
-			match_,item.patch,Vector2(center.x,center.z),sample_sections)
+			match_,item.patch,Vector2(center.x,center.z),sample_sections,net)
 		if result.is_empty():
 			continue
 		var id: String=match_.county_id
@@ -118,7 +119,7 @@ static func prepare_layouts(net:RefCounted,sample_sections:Callable,source_sha:S
 		return output
 	for item:Dictionary in _candidate_inputs(net):
 		var center:Vector3=item.center
-		var layout:=_candidate(item.record,item.patch,Vector2(center.x,center.z),sample_sections)
+		var layout:=_candidate(item.record,item.patch,Vector2(center.x,center.z),sample_sections,net)
 		if not layout.is_empty():
 			output.append({"tile":item.tile,"center":center,"record":item.record,"layout":layout})
 	return output
@@ -133,13 +134,66 @@ static func _candidate_inputs(net:RefCounted) -> Array[Dictionary]:
 		for patch:Dictionary in net.by_tile[key]:
 			var center:Vector3=patch.center
 			var record:Dictionary=expected.get(_point_id(Vector2(center.x,center.z)),{})
-			if not record.is_empty() and int(patch.ports)==record.axes.size():
+			if not record.is_empty() and int(patch.ports)==record.axes.size()+record.get("exit_only",{}).size():
 				matches.append({"tile":key,"center":center,"record":record,"patch":patch})
 	return matches
 
 
-static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sections: Callable)->Dictionary:
+static func _flow(row:Array,at_a:bool)->String:
+	match str(row[8]):
+		"FT": return "out" if at_a else "in"
+		"TF": return "in" if at_a else "out"
+		"": return "both"
+	return "unknown"
+
+
+## A divided approach can need its stop bar just past the short source
+## segment that owns the mouth. Extend along its actual sampled triangles,
+## never estimated centerline geometry and never across another junction.
+static func _source_arm(net:RefCounted,first:Array,at_a:bool,first_sections:Array,
+		sample_sections:Callable,min_length:float)->Dictionary:
+	var oriented: Array=first_sections.duplicate()
+	if not at_a:
+		oriented.reverse()
+	var row:Array=first
+	for _step in range(8):
+		var arm:=Markings._approach(oriented,true)
+		arm.reversed=not at_a
+		if float(arm.length)>=min_length:
+			return arm
+		var port:Dictionary=net._net.port(row,not at_a)
+		if port.kind!="through":
+			return {}
+		var next:Dictionary={}
+		for leg:Dictionary in port.legs:
+			if leg.row==row:
+				continue
+			if not next.is_empty():
+				return {}
+			next=leg
+		if next.is_empty() or bool(next.start)!=at_a or str(next.id)!=str(first[9]) or next.row[8]!=first[8] \
+				or next.row[4]!=0.0 or next.row[5]!=0.0:
+			return {}
+		row=next.row
+		var successor:Array=sample_sections.call(row,{})
+		if successor.size()<2:
+			return {}
+		if not at_a:
+			successor.reverse()
+		for key:String in ["mid","left","right"]:
+			if Vector3(oriented[-1][key]).distance_to(Vector3(successor[0][key]))>0.012:
+				return {}
+		oriented.append_array(successor.slice(1))
+	return {}
+
+
+static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,sample_sections: Callable,net:RefCounted)->Dictionary:
 	var corners: Array=patch.corners
+	var expected_exits:Dictionary=record.get("exit_only",{})
+	var exits:Dictionary={}
+	var split:=not expected_exits.is_empty()
+	if split and (expected_exits.size()!=1 or record.axes.size()!=4):
+		return {}
 	var rows: Array=[]
 	var cuts: Dictionary={}
 	var draw:=PackedVector3Array()
@@ -153,25 +207,35 @@ static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,samp
 		var after: Dictionary=corners[i]
 		var before: Dictionary=corners[posmod(i-1,corners.size())]
 		var row: Array=after.start_row
-		if (row!=before.end_row or not record.axes.has(str(row[9]))
-				or absf(float(row[4]))>0.001 or absf(float(row[5]))>0.001
-				or stops.has(str(row[9])) or not str(row[8]).is_empty()):
+		var source:=str(row[9])
+		if (row!=before.end_row or absf(float(row[4]))>0.001 or absf(float(row[5]))>0.001
+				or stops.has(source) or exits.has(source)):
 			return {}
 		var right:Vector3=after.edge[0]
 		var left:Vector3=before.edge[-1]
 		var middle:=(right+left)*0.5
 		var out:=Vector2(after.start_out.y,-after.start_out.x)
 		var at_a:=Vector2(row[0],row[1]).direction_to(Vector2(row[2],row[3])).dot(out)>0.0
+		var flow:=_flow(row,at_a)
+		if expected_exits.has(source):
+			if flow!="out" or not record.axes.has(str(expected_exits[source])):
+				return {}
+			exits[source]={"pair":str(expected_exits[source]),"port":Vector2(middle.x,middle.z),
+				"direction":out,"width":right.distance_to(left)*0.5}
+			continue
+		if not record.axes.has(source) or (flow!="both" and (not split or flow!="in" or source not in expected_exits.values())):
+			return {}
 		var sections: Array=sample_sections.call(row,{})
 		if sections.size()<2:
 			return {}
-		var arm: Dictionary=Markings._approach(sections,at_a)
-		if float(arm.length)<STOP_M+0.4:
+		var first_arm:Dictionary=Markings._approach(sections,at_a)
+		var arm:Dictionary=first_arm
+		if split and float(arm.length)<STOP_M+0.4:
+			arm=_source_arm(net,row,at_a,sections,sample_sections,STOP_M+0.4)
+		if arm.is_empty() or float(arm.length)<STOP_M+0.4:
 			return {}
 		var frame: Dictionary=Markings._frame_at(arm,STOP_M)
 		var lanes: Array=Layout.inbound_lane_spans(row,at_a,float(frame.width))
-		# Actual lane paint follows crown/grade facets, just like the local pilot.
-		# A touching cul-de-sac/driveway or ambiguous road never gets an overlay.
 		if lanes.is_empty() or lanes.size()>2:
 			return {}
 		for lane: int in lanes.size():
@@ -187,15 +251,40 @@ static func _candidate(record: Dictionary,patch: Dictionary,center: Vector2,samp
 		var lo_lane: Vector2=lanes[0]
 		stops[str(row[9])]=[Markings._point_at(arm,Vector2(lo_lane.x,STOP_M)),
 			Markings._point_at(arm,Vector2(hi_lane.y,STOP_M))]
-		cuts[i]={"source_id":str(row[9]),"from_center":at_a,"point":Vector2(middle.x,middle.z),"left":left,"right":right}
+		var cut:Dictionary={"source_id":source,"from_center":at_a,"point":Vector2(middle.x,middle.z),"left":left,"right":right}
+		if split:
+			cut.aim=frame.out
+			cut.sampled_length=arm.length
+			cut.signal_stop=stops[source]
+		cuts[rows.size()]=cut
 		rows.append(row)
-		if matched_walks[i] and matched_walks[posmod(i-1,corners.size())]:
+		# A split crossing to a median needs its own paired path and clearance.
+		# Do not draw a half crossing onto an unverified island. For the ordinary
+		# legs keep paint/ramp binding on the exact mouth row, not its successor.
+		if flow=="both" and float(first_arm.length)>=Pedestrian.END_M+0.1 \
+				and matched_walks[i] and matched_walks[posmod(i-1,corners.size())]:
 			var evidence:Array=CivicRecords.CROSSWALKS.get("%s@%s"%[record.county_id,row[9]],[])
 			var crossing:=Pedestrian.stamp(draw,arm,str(row[9]),"city_existing_crosswalk_location" if not evidence.is_empty() else Pedestrian.PROVENANCE)
 			if not crossing.is_empty() and not evidence.is_empty():
 				crossing.city_fid=int(evidence[0])
 			if not crossing.is_empty():
 				crossings.append(crossing)
+	if split:
+		if exits.size()!=expected_exits.size():
+			return {}
+		for exit:Dictionary in exits.values():
+			var paired:Dictionary={}
+			var opposite:Dictionary={}
+			var pair_axis:int=record.axes[exit.pair]
+			for cut:Dictionary in cuts.values():
+				if cut.source_id==exit.pair:
+					paired=cut
+				elif record.axes[cut.source_id]==pair_axis:
+					opposite=cut
+			if paired.is_empty() or opposite.is_empty() or Vector2(exit.direction).dot(paired.aim)<0.70 \
+					or Vector2(exit.direction).dot(opposite.aim)>-0.80:
+				return {}
+			opposite.receiving={"port":exit.port,"direction":exit.direction,"width":exit.width}
 	var phases: Array=SignalController.PHASES.duplicate(true)
 	if cuts.size()==3:
 		var counts:=[0,0]

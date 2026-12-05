@@ -61,11 +61,14 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 		var row: Array=rows[index]
 		var end := Vector2(row[2],row[3]) if cut.from_center else Vector2(row[0],row[1])
 		var port: Vector2 = cut.point
-		var axis := port.direction_to(end)
+		# Divided mouths may own a very short initial source fragment. The
+		# network validates direction and distance on the following pavement.
+		var axis: Vector2 = cut.get("aim",port.direction_to(end))
+		var remaining:float=float(cut.get("sampled_length",port.distance_to(end)))
 		var right := Vector2(axis.y,-axis.x) # approaching the intersection
 		var width_m: float = minf((cut.left as Vector3).distance_to(cut.right)*0.5,float(row[6]))
 		var offset: float = _layout.stop_bar_m
-		if axis.length_squared()<0.99 or port.distance_to(end)<offset+0.10:
+		if not axis.is_finite() or not axis.is_normalized() or not is_finite(remaining) or remaining<offset+0.10:
 			_invalidate()
 			return
 		var line_center := port+axis*offset
@@ -75,6 +78,20 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 			"right":right,"port":port,"width":width_m,"route":route,
 			"stop_from":_xyz(line_center,float(deck_at.call(line_center,0.0,route))),
 			"stop_to":_xyz(lane_edge,float(deck_at.call(lane_edge,0.0,route)))}
+		if cut.has("signal_stop"):
+			var matched:Array=cut.signal_stop
+			if matched.size()!=2 or not Vector3(matched[0]).is_finite() or not Vector3(matched[1]).is_finite():
+				_invalidate()
+				return
+			approaches[id].stop_from=matched[0]
+			approaches[id].stop_to=matched[1]
+		if cut.has("receiving"):
+			var receiving:Dictionary=cut.receiving
+			if not Vector2(receiving.port).is_finite() or not Vector2(receiving.direction).is_normalized() \
+					or not _valid_duration(receiving.width,1.0,20.0):
+				_invalidate()
+				return
+			approaches[id].receiving=receiving
 	var is_tee:=approaches.size()==3
 	for item: Dictionary in approaches.values():
 		var best: Dictionary={}
@@ -289,7 +306,7 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable, mast_clear
 	mast_shape.radius=0.16
 	mast_shape.height=6.9
 	for item: Dictionary in approaches.values():
-		var other: Dictionary=approaches.get(item.opposite,{})
+		var other: Dictionary=item.get("receiving",approaches.get(item.opposite,{}))
 		var right: Vector2=item.right
 		var approach: Vector2=item.direction
 		# A T's stem has no receiving road. Put its mast past the stop
