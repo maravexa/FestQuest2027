@@ -44,6 +44,9 @@ func _run() -> void:
 		return
 	_check(store.activate(core_only.candidate.revision), "Core revision explicitly activates")
 	_write("user://world_packs/enabled.json", {"schema": 1, "maps": {MAP: ["street_extension"]}})
+	var chosen := store.enabled_ids_for(MAP)
+	_check(chosen.ok and chosen.pack_ids == ["street_extension"] and store.enabled_ids_for("other_map").pack_ids.is_empty(),
+		"Game entry preflight discovers only the current map's explicit selection")
 	var staged := store.stage_configured(MAP, base, core)
 	if not _check(staged.ok, "Enabled pack stages a cross-boundary road replacement, T and connected lot"):
 		if not staged.ok:
@@ -90,7 +93,7 @@ func _run() -> void:
 	var incompatible := store.stage_configured(MAP, base, core)
 	_check(not incompatible.ok and store.active().revision == staged_revision, "Unknown schema preserves active generation")
 	_write("user://world_packs/enabled.json", {"schema": 1, "maps": {MAP: [123]}})
-	_check(not store.stage_configured(MAP, base, core).ok and store.active().revision == staged_revision,
+	_check(not store.enabled_ids_for(MAP).ok and not store.stage_configured(MAP, base, core).ok and store.active().revision == staged_revision,
 		"Malformed selection cannot load any folders")
 	_write("user://world_packs/enabled.json", {"schema": 1, "maps": {MAP: []}})
 	var disabled := store.stage_configured(MAP, base, core)

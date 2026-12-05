@@ -25,24 +25,41 @@ func _init(root := DIR) -> void:
 
 
 ## Optional per-installation map order at user://world_packs/enabled.json.
-## Absence means no mods. Installation alone activates nothing.
-func stage_configured(map_id: String, base_sha256: String, core_graph: Dictionary, core_parking := {}) -> Dictionary:
+## Absence means no mods. Installation alone activates nothing. This is a
+## selection preflight, not proof that the selected pack compiles for the map.
+func enabled_ids_for(map_id: String) -> Dictionary:
+	if not RoadDocument.valid_id(map_id):
+		return _error("", map_id, "Invalid map identity.")
 	var path := _root.path_join("enabled.json")
 	if not FileAccess.file_exists(path):
-		return stage_enabled(map_id, base_sha256, core_graph, [], core_parking)
+		return {"ok": true, "pack_ids": [], "errors": []}
+	var root_dir := DirAccess.open(_root)
+	if root_dir == null or root_dir.is_link("enabled.json"):
+		return _error("", "enabled.json", "Enabled selection must be a regular file.")
 	var selected: Dictionary = _read_dictionary(path, MAX_SELECTION_BYTES)
 	if not selected.ok:
-		_pending = {}
 		return _error("", "enabled.json", selected.message)
 	var data: Dictionary = selected.data
-	if not _has_only(data, ["schema", "maps"]) or data.get("schema") != SCHEMA 			or not data.get("maps") is Dictionary or data.maps.size() > 64:
-		_pending = {}
+	if not _has_only(data, ["schema", "maps"]) or data.get("schema") != SCHEMA \
+			or not data.get("maps") is Dictionary or data.maps.size() > 64:
 		return _error("", "enabled.json", "Unsupported world-pack selection schema.")
 	var ordered: Variant = data.maps.get(map_id, [])
-	if not ordered is Array:
+	if not ordered is Array or ordered.size() > MAX_PACKS:
+		return _error("", map_id, "Enabled pack order must be a bounded array.")
+	var seen := {}
+	for id: Variant in ordered:
+		if not RoadDocument.valid_id(id) or seen.has(id):
+			return _error("", map_id, "Invalid or duplicate enabled pack ID.")
+		seen[id] = true
+	return {"ok": true, "pack_ids": ordered, "errors": []}
+
+
+func stage_configured(map_id: String, base_sha256: String, core_graph: Dictionary, core_parking := {}) -> Dictionary:
+	var selected := enabled_ids_for(map_id)
+	if not selected.ok:
 		_pending = {}
-		return _error("", map_id, "Enabled pack order must be an array.")
-	return stage_enabled(map_id, base_sha256, core_graph, ordered, core_parking)
+		return selected
+	return stage_enabled(map_id, base_sha256, core_graph, selected.pack_ids, core_parking)
 
 
 ## No live changes. The consumer cooks and validates the returned graph and
