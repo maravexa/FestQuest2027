@@ -108,6 +108,11 @@ var _editor_saved_snapshot := ""
 var _extra_fields: Dictionary = {}
 const EditorRow = preload("res://shared/ui/editor_field_row.gd")
 const EditorSection = preload("res://shared/ui/editor_section.gd")
+const EditorHierarchy = preload("res://shared/ui/design/editor_hierarchy.gd")
+const EDITOR_ACCENT := Color("#F3C970")
+const ATTACK_ACCENT := Color("#CC2222")
+const DEFENSE_ACCENT := Color("#4488FF")
+const PASSIVE_ACCENT := Color("#BD9AFF")
 
 enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, PASSIVE, SUMMARY }
 var _edit_mode: int = EditMode.ASSETS
@@ -294,25 +299,19 @@ var _form_dropdowns: Array[ThemedDropdown] = []
 var _form_text_boxes: Array[Dictionary] = []   # {node: TextEdit, lines: int}
 
 # -- Dynamic edit panel: the ONE set of field metrics ------------------------------------------------
-## Every input and field label in the dynamic edit panel is built through _field() / _field_label() at
-## these numbers, and nothing in the form sets its own. They previously diverged — the registered base
+## Input and label metrics use _field() and the common EditorRow; the hierarchy roles provide
+## contrast without shrinking the values themselves. They previously diverged — the registered base
 ## sizes ran 18 / 22 / 24 / 26 across fields that sit in the same column, and the spinners drew smaller
 ## still because a SpinBox's font override never reaches its inner LineEdit (see _field_text_node). The
 ## constants identify authored roles; _reg_font resolves them to semantic sizes in both hosts.
 const FIELD_FONT_SIZE: int = 24
-## Field-name column. One width for every labelled row keeps the controls left-aligned down the form.
-const FIELD_LABEL_WIDTH: float = 96.0
 ## Minimum control height, floored to the touch target on touch devices by UITouch.min_target.
 const FIELD_MIN_HEIGHT: float = 48.0
-## Gap between a field's label and its control.
-const FIELD_ROW_SEPARATION: int = 8
-## Field-name colour — quieter than the value it labels.
-const FIELD_LABEL_COLOR: Color = Color(0.7, 0.7, 0.7)
 ## Marks a control already normalised by _field, so the call is idempotent.
 const FIELD_STYLED_META: StringName = &"card_editor_field_styled"
 ## Section captions ("Card Identity", "Base Stats", "ATK"). Deliberately above the field size — they
 ## separate the form into blocks rather than sitting in it.
-const SECTION_HEADER_FONT_SIZE: int = 28
+const SECTION_HEADER_FONT_SIZE: int = 30
 ## Muted explanatory text in the 3D asset pane. Not a form field; it labels nothing and takes no input.
 const HINT_FONT_SIZE: int = 18
 ## Lines a multi-line text box (description / flavour) shows before it scrolls.
@@ -543,11 +542,7 @@ func _setup_controls_panel(parent: HBoxContainer) -> void:
 	col.add_theme_constant_override("separation", 6)
 	scroll.add_child(col)
 
-	var header := Label.new()
-	header.text = "Controls"
-	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	header.add_theme_color_override("font_color", Color.WHITE)
-	col.add_child(header)
+	col.add_child(_make_section_header("Controls"))
 
 	# The developer DECK EDITOR / CARD EDITOR chips lead the column. The nav bar is an HBox by
 	# nature; here it is one chip per line, so it is laid out vertically instead.
@@ -1526,15 +1521,14 @@ func _build_edit_modes() -> void:
 	# STATS — the base stats (HP / DMG / SHD / SPD). Reached by clicking the card's top bar.
 	var stats_form := _make_scroll_mode()
 	_mode_stats = stats_form.get_parent() as ScrollContainer
-	stats_form.add_child(_build_stats_section())
+	_build_stats_section(stats_form)
 
 	# IDENTITY — card name + identity dropdowns + the derived keywords readout. Reached by clicking the
 	# name row beneath the art, or the type/guild footer bar.
 	var id_form := _make_scroll_mode()
 	_mode_identity = id_form.get_parent() as ScrollContainer
-	id_form.add_child(_build_name_row())
-	id_form.add_child(_build_identity_section())
-	id_form.add_child(_build_keywords_display_section())
+	_build_identity_section(id_form)
+	_build_keywords_display_section(id_form)
 
 	# ATK / DEF — one stance editor each. Reached by clicking the matching ability cell.
 	var atk_form := _make_scroll_mode()
@@ -1552,8 +1546,8 @@ func _build_edit_modes() -> void:
 	# PASSIVE — the passive-ability editor + the card's flavor text. Reached by clicking the PASSIVE cell.
 	var passive_form := _make_scroll_mode()
 	_mode_passive = passive_form.get_parent() as ScrollContainer
-	passive_form.add_child(_build_passive_ability_section())
-	passive_form.add_child(_build_flavor_section())
+	_build_passive_ability_section(passive_form)
+	_build_flavor_section(passive_form)
 
 	# ASSETS — the static 2D/3D selector (crop framing + 3D object on top, the shared asset grid below).
 	_build_assets_panel(_edit_host)
@@ -1577,6 +1571,7 @@ func _make_scroll_mode() -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	_edit_host.add_child(scroll)
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1602,8 +1597,10 @@ func _build_name_row() -> BoxContainer:
 ## editor and re-applies the active 2D/3D sub-mode (which drives the turntable on/off); leaving ASSETS
 ## parks the viewport so it stops rendering. The turntable only processes while ASSETS is showing.
 func _show_edit_mode(mode: int) -> void:
-	if _workspace != null: _workspace.sections.select(mode)
 	_edit_mode = mode
+	if _workspace != null:
+		_workspace.sections.select(mode)
+		_style_category_selector()
 	if _mode_stats != null:
 		_mode_stats.visible = mode == EditMode.STATS
 	if _mode_identity != null:
@@ -1680,33 +1677,12 @@ func _refresh_card3d_preview() -> void:
 # Card Identity section
 # ---------------------------------------------------------------------------
 
-func _build_identity_section() -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 8)
-	section.add_child(_make_section_header("Card Identity"))
+func _build_identity_section(parent: VBoxContainer) -> void:
+	_add_form_group(parent, "Card identity").add_child(_build_name_row())
+	var left_col := _add_form_group(parent, "Classification")
+	var right_col := _add_form_group(parent, "Catalog details")
 
-	# The card name is the row above this section (built by _build_name_row, added to the IDENTITY
-	# panel before this), so it sits with the rest of the identity settings.
-
-	# Two columns to use the space to the right of a single column: Guild / Type / Rarity / Living on
-	# the left, Season / Subclass / Tag on the right.
-	var cols := BoxContainer.new()
-	cols.vertical = true # One aligned label / field pair per row across identity.
-	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 16)
-	section.add_child(cols)
-
-	var left_col := VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.add_theme_constant_override("separation", 8)
-	cols.add_child(left_col)
-
-	var right_col := VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 8)
-	cols.add_child(right_col)
-
-	# --- Left column ---
+	# --- Classification ---
 	# Guild — custom popup so each row's TEXT reads in that guild's primary (fill) colour (lifted for
 	# legibility on the dark popup), with a matching colour swatch; the selected face is tinted to match.
 	_guild_dropdown = ThemedDropdown.new()
@@ -1750,7 +1726,7 @@ func _build_identity_section() -> VBoxContainer:
 		_sync_ability_form_to_class()
 		_refresh_all_previews()
 	)
-	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
+	left_col.add_child(_make_labeled_row("Card type:", _type_dropdown))
 
 	# Rarity — custom popup so each row's TEXT reads in its rarity colour (lifted for legibility), with a
 	# matching swatch; the selected face is tinted to match.
@@ -1782,9 +1758,9 @@ func _build_identity_section() -> VBoxContainer:
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
 		_refresh_all_previews()
 	)
-	left_col.add_child(_make_labeled_row("Living:", _living_dropdown))
+	left_col.add_child(_make_labeled_row("Life type:", _living_dropdown))
 
-	# --- Right column ---
+	# --- Catalog details ---
 	# Season — custom cards are MOD; other values usable for specialized mods
 	_season_dropdown = ThemedDropdown.new()
 	for s: int in Constants.Season.values():
@@ -1821,16 +1797,12 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	right_col.add_child(_make_labeled_row("Tag:", _creature_tag_input))
 
-	return section
-
 # ---------------------------------------------------------------------------
 # Base Stats section
 # ---------------------------------------------------------------------------
 
-func _build_stats_section() -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 8)
-	section.add_child(_make_section_header("Base Stats"))
+func _build_stats_section(parent: VBoxContainer) -> void:
+	var section := _add_form_group(parent, "Base stats")
 
 	# A FlowContainer (not an HBox) so the four stat spinners wrap onto a second line when the form
 	# column is too narrow to hold them all, rather than overflowing and clipping off the right edge.
@@ -1849,7 +1821,6 @@ func _build_stats_section() -> VBoxContainer:
 	stats_row.add_child(_spd_spin.container)
 
 	section.add_child(stats_row)
-	return section
 
 func _make_stat_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
 	var data := preload("res://shared/ui/editor_stat.gd").create(label_text,color,min_val,max_val,default_val)
@@ -1866,17 +1837,14 @@ func _apply_stats() -> void:
 # Keywords read-only display
 # ---------------------------------------------------------------------------
 
-func _build_keywords_display_section() -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 4)
-	section.add_child(_make_section_header("Keywords"))
+func _build_keywords_display_section(parent: VBoxContainer) -> void:
+	var section := _add_form_group(parent, "Keywords")
 	_keywords_display = Label.new()
-	_keywords_display.text = "(none)"
-	_keywords_display.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	_keywords_display.text = "No keywords"
+	_keywords_display.add_theme_color_override("font_color", EditorHierarchy.VALUE)
 	_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reg_font(_keywords_display, FIELD_FONT_SIZE)
 	section.add_child(_keywords_display)
-	return section
 
 # ---------------------------------------------------------------------------
 # Stance Ability sections
@@ -1884,31 +1852,15 @@ func _build_keywords_display_section() -> VBoxContainer:
 # ---------------------------------------------------------------------------
 
 func _build_ability_section(is_attack: bool) -> Control:
-	# A thick red (ATK) / blue (DEF) border wraps the whole stance section.
-	var border_color := Color("#CC2222") if is_attack else Color("#4488FF")
-	var panel := PanelContainer.new()
-	var box_style := StyleBoxFlat.new()
-	box_style.bg_color = Color(0.08, 0.08, 0.11, 0.5)
-	box_style.border_color = border_color
-	box_style.set_border_width_all(4)
-	box_style.set_corner_radius_all(6)
-	box_style.set_content_margin_all(8)
-	panel.add_theme_stylebox_override("panel", box_style)
-
-	var section := VBoxContainer.new()
-	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	section.add_theme_constant_override("separation", 6)
-	panel.add_child(section)
-	# Renamed: "Attack Stance"/"Defense Stance" → "ATK"/"DEF", tinted to match the border. The ATK
-	# header and border are retitled to GEAR / SPECIAL by _sync_ability_form_to_class when the card
-	# being authored is one of those classes — the same form drives their single ability.
-	var header: Label = _make_section_header("ATK" if is_attack else "DEF", border_color)
-	section.add_child(header)
-
+	var accent := ATTACK_ACCENT if is_attack else DEFENSE_ACCENT
+	var outer := VBoxContainer.new()
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.add_theme_constant_override("separation", 12)
+	var section := _add_form_group(outer, "Attack ability" if is_attack else "Defense ability", accent)
 	var data := {}
 	if is_attack:
-		_atk_header = header
-		_atk_panel_style = box_style
+		_atk_header = section.get_node("GroupHeading") as Label
+		_atk_panel_style = (section.get_parent() as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
 
 	# Ability name
 	data.ability_name_input = LineEdit.new()
@@ -1927,6 +1879,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	section.add_child(data.description_input)
 
 	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
+	section = _add_form_group(outer, "Element & type", accent)
 	data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
@@ -1946,7 +1899,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ele_chance.custom_minimum_size.x = 78
 	_field(data.ele_chance)
 	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
+	section.add_child(_make_labeled_row("Element chance:", data.ele_chance))
 
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
@@ -1956,13 +1909,14 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_field(data.atk_type)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Type:", data.atk_type))
+	section.add_child(_make_labeled_row("Attack type:", data.atk_type))
 
 	# Projectile VFX — the unified (element palette × shape) look this stance fires. The element above
 	# supplies the colour/particles; this authors the silhouette + size. Cosmetic only.
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
+	section = _add_form_group(outer, "Stat modifiers", accent)
 	var mod_row := preload("res://shared/ui/editor_stat.gd").grid()
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
@@ -1983,6 +1937,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 		spin_data.spin.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Keyword
+	section = _add_form_group(outer, "Keyword & application", accent)
 	data.keyword = ThemedDropdown.new()
 	_populate_keyword_dropdown(data.keyword)
 	_field(data.keyword)
@@ -2007,7 +1962,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
 	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
-	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
+	section = _add_form_group(outer, "Resistances", accent)
 
 	var resist_flow := preload("res://shared/ui/editor_stat.gd").grid(220)
 	resist_flow.add_theme_constant_override("h_separation", 4)
@@ -2027,25 +1982,25 @@ func _build_ability_section(is_attack: bool) -> Control:
 		data.resist_checks.append(cb)
 	section.add_child(resist_flow)
 
-	_add_projectile_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
+	_add_projectile_controls(outer, data, func(): _apply_ability(is_attack, data); _refresh_all_previews(), accent)
 	if is_attack:
 		_atk_data = data
 	else:
 		_def_data = data
 
-	return panel
+	return outer
 
 ## Adds the unified-projectile VFX/audio controls to an ability form block, registering them in
 ## `data`. Shape ids match ProjectileShape.Kind, so
 ## the dropdown selection maps straight onto CardAbility.projectile_shape. `on_change` is the block's
 ## apply+refresh closure (differs for ATK/DEF vs PASSIVE). The chosen element supplies the palette, so
 ## only the silhouette + size are authored here — cosmetic, never affecting damage or economy.
-func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
+func _add_projectile_controls(outer: VBoxContainer, data: Dictionary, on_change: Callable, accent: Color) -> void:
+	var section := _add_foldout_group(outer, "Beam parameters", accent)
 	data.beam_controls=preload("res://shared/ui/beam_parameter_editor.gd").new()
 	section.add_child(data.beam_controls)
 	data.beam_controls.parameters_changed.connect(func(_values):on_change.call())
-	var outer := section
-	section = EditorSection.add(outer, "Damage Geometry & Dynamic Parameters")
+	section = _add_foldout_group(outer, "Damage geometry", accent)
 	data.overheals = CheckBox.new(); data.overheals.text = "Allow overhealing"; _field(data.overheals)
 	data.overheals.toggled.connect(func(_on: bool) -> void: on_change.call()); section.add_child(data.overheals)
 	data.footprint_rows = {}
@@ -2061,9 +2016,12 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 		var row := _make_labeled_row(spec[1], value); data.footprint_rows[spec[0]] = row; section.add_child(row)
 
 	var help := Label.new(); help.text = "Sweep starts at the target and uses additional cells; direction is chosen at runtime. Momentum carries lethal remainder behind the target."
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; section.add_child(help)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.add_theme_color_override("font_color", EditorHierarchy.HELP)
+	_reg_font(help, HINT_FONT_SIZE)
+	section.add_child(help)
 	_refresh_footprint(data)
-	section = EditorSection.add(outer, "Projectiles, Particles & Audio")
+	section = _add_foldout_group(outer, "Projectiles, particles & audio", accent)
 	data.projectile = preload("res://shared/ui/editor_asset_choice.gd").new()
 	data.projectile.add_item("Auto", ProjectileShape.Kind.AUTO)
 	data.projectile.add_item("Ball", ProjectileShape.Kind.BALL)
@@ -2256,11 +2214,8 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 # Passive Ability section
 # ---------------------------------------------------------------------------
 
-func _build_passive_ability_section() -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 6)
-	# Header is the short slot name the card face prints — "PASSIVE" (was "Passive Ability").
-	section.add_child(_make_section_header("Passive"))
+func _build_passive_ability_section(parent: VBoxContainer) -> void:
+	var section := _add_form_group(parent, "Passive ability", PASSIVE_ACCENT)
 
 	# All same fields as attack/defense, stored in _passive_data
 	_passive_data = {}
@@ -2282,6 +2237,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	section.add_child(_passive_data.description_input)
 
 	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
+	section = _add_form_group(parent, "Element & type", PASSIVE_ACCENT)
 	_passive_data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		_passive_data.element.add_item(Constants.ElementType.keys()[element], element)
@@ -2301,7 +2257,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.ele_chance.custom_minimum_size.x = 78
 	_field(_passive_data.ele_chance)
 	_passive_data.ele_chance.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Ele %:", _passive_data.ele_chance))
+	section.add_child(_make_labeled_row("Element chance:", _passive_data.ele_chance))
 
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
@@ -2311,12 +2267,13 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_field(_passive_data.atk_type)
 	_passive_data.atk_type.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Type:", _passive_data.atk_type))
+	section.add_child(_make_labeled_row("Attack type:", _passive_data.atk_type))
 
 	# Projectile VFX — same unified (palette × shape) controls as the ATK/DEF stances.
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
+	section = _add_form_group(parent, "Stat modifiers", PASSIVE_ACCENT)
 	var mod_row := preload("res://shared/ui/editor_stat.gd").grid()
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
@@ -2334,6 +2291,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 		spin_data.spin.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
 
 	# Keyword
+	section = _add_form_group(parent, "Keyword & application", PASSIVE_ACCENT)
 	_passive_data.keyword = ThemedDropdown.new()
 	_populate_keyword_dropdown(_passive_data.keyword)
 	_field(_passive_data.keyword)
@@ -2358,7 +2316,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	# Elemental resistances — each CheckBox labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
 	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
-	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
+	section = _add_form_group(parent, "Resistances", PASSIVE_ACCENT)
 
 	var resist_flow := preload("res://shared/ui/editor_stat.gd").grid(220)
 	resist_flow.add_theme_constant_override("h_separation", 4)
@@ -2378,8 +2336,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 		_passive_data.resist_checks.append(cb)
 	section.add_child(resist_flow)
 
-	_add_projectile_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
-	return section
+	_add_projectile_controls(parent, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews(), PASSIVE_ACCENT)
 
 func _apply_passive_ability() -> void:
 	if _populating_form:
@@ -2418,9 +2375,8 @@ func _apply_passive_ability() -> void:
 # Flavor Text section
 # ---------------------------------------------------------------------------
 
-func _build_flavor_section() -> VBoxContainer:
-	var section := VBoxContainer.new()
-	section.add_child(_make_section_header("Flavor Text"))
+func _build_flavor_section(parent: VBoxContainer) -> void:
+	var section := _add_form_group(parent, "Flavor text", PASSIVE_ACCENT)
 
 	_flavor_input = TextEdit.new()
 	_flavor_input.placeholder_text = "Enter flavor text..."
@@ -2430,7 +2386,6 @@ func _build_flavor_section() -> VBoxContainer:
 		_refresh_all_previews()
 	)
 	section.add_child(_flavor_input)
-	return section
 
 # ---------------------------------------------------------------------------
 # Keywords helper
@@ -2448,7 +2403,8 @@ func _update_keywords_display() -> void:
 	if _keywords_display == null:
 		return
 	var kws: Array = _preview_definition.keywords
-	_keywords_display.text = " · ".join(kws.map(func(k: StringName) -> String: return str(k))) if not kws.is_empty() else "(none)"
+	_keywords_display.text = " · ".join(kws.map(func(k: StringName) -> String: return str(k))) if not kws.is_empty() else "No keywords"
+	_keywords_display.add_theme_color_override("font_color", EditorHierarchy.HELP if kws.is_empty() else EditorHierarchy.VALUE)
 
 # ---------------------------------------------------------------------------
 # Keyword parameter (percentage or count stored in keyword_value)
@@ -2503,7 +2459,7 @@ func _add_element_proc_controls(section: VBoxContainer, data: Dictionary, on_cha
 	data.elemental_chance_bonus.suffix = "%"
 	_field(data.elemental_chance_bonus)
 	data.elemental_chance_bonus.value_changed.connect(func(_v: float): on_change.call())
-	data.elemental_chance_bonus_row = _make_labeled_row("Ele chance bonus:", data.elemental_chance_bonus)
+	data.elemental_chance_bonus_row = _make_labeled_row("Element bonus:", data.elemental_chance_bonus)
 	section.add_child(data.elemental_chance_bonus_row)
 	data.elemental_stack_immunity = CheckBox.new()
 	data.elemental_stack_immunity.text = "Stack immunity"
@@ -2555,8 +2511,6 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 # Shared UI builder helpers
 # ===========================================================================
 
-## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
-## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
 ## Retitles the primary ability form for the class being authored, and hides the DEF / PASSIVE forms
 ## when that class has no such slots. Called after every class change and after a load, so the form
 ## always advertises which ability it is editing rather than always claiming to be the attack stance.
@@ -2564,20 +2518,22 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 ## Colours match the card face: GEAR and SPECIAL each get their own accent so the section is not a red
 ## "ATK" block sitting over a card that has no attack.
 func _sync_ability_form_to_class() -> void:
-	var title: String = "ATK"
-	var accent: Color = Color("#CC2222")
+	var title: String = "ATTACK ABILITY"
+	var accent: Color = ATTACK_ACCENT
 	match _preview_definition.card_class:
 		Constants.CardClass.GEAR:
-			title = "GEAR"
+			title = "GEAR ABILITY"
 			accent = Color("#C9A227")
 		Constants.CardClass.SPECIAL:
-			title = "SPECIAL"
+			title = "SPECIAL ABILITY"
 			accent = Color("#9B5DE5")
 	if _atk_header != null:
 		_atk_header.text = title
-		_atk_header.add_theme_color_override("font_color", accent)
+		_atk_header.add_theme_color_override("font_color", EditorHierarchy.heading_color(accent))
 	if _atk_panel_style != null:
-		_atk_panel_style.border_color = accent
+		_atk_panel_style.border_color = EditorHierarchy.heading_color(accent)
+	if _edit_mode == EditMode.ABILITY_ATK:
+		_style_category_selector()
 	var single: bool = _is_single_ability_class()
 	if _mode_def != null and single:
 		_mode_def.visible = false
@@ -2587,15 +2543,92 @@ func _sync_ability_form_to_class() -> void:
 	if single and _edit_mode in [EditMode.ABILITY_DEF, EditMode.PASSIVE]:
 		_show_edit_mode(EditMode.ABILITY_ATK)
 
-func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
+func _make_section_header(text: String, accent: Color = EDITOR_ACCENT) -> Label:
 	var label := Label.new()
+	label.name = "GroupHeading"
 	label.text = text.to_upper()
-	label.add_theme_color_override("font_color", color)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Wrap (never clip) so a header always reads in full inside the narrow form column.
+	label.add_theme_color_override("font_color", EditorHierarchy.heading_color(accent))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reg_font(label, SECTION_HEADER_FONT_SIZE)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(label, UITextStandard.Role.SUBTITLE, {
+		"base_size": SECTION_HEADER_FONT_SIZE, "keep_color": true, "outlined": false})
 	return label
+
+
+func _make_group_surface(parent: VBoxContainer, title: String, accent: Color) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.name = title.to_pascal_case() + "Group"
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", EditorHierarchy.group_style(accent))
+	parent.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 7)
+	panel.add_child(rows)
+	return rows
+
+
+## Adopt the shared inspector surface without replacing fields or their live bindings.
+func _add_form_group(parent: VBoxContainer, title: String, accent: Color = EDITOR_ACCENT) -> VBoxContainer:
+	var rows := _make_group_surface(parent, title, accent)
+	rows.add_child(_make_section_header(title, accent))
+	return rows
+
+
+## Keep the shared collapsible behavior. A plus/minus and an active fill communicate state
+## without requiring the user to tell the accent rail apart from the separate focus ring.
+func _add_foldout_group(parent: VBoxContainer, title: String, accent: Color = EDITOR_ACCENT) -> VBoxContainer:
+	var content := _make_group_surface(parent, title, accent)
+	var rows := EditorSection.add(content, title)
+	var head := rows.get_parent().get_child(0) as Button
+	head.name = "GroupToggle"
+	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var expanded := EditorHierarchy.group_style(accent)
+	expanded.bg_color = expanded.bg_color.lightened(0.055)
+	expanded.border_width_left = 0  # only the outside group owns the rail
+	head.add_theme_stylebox_override("pressed", expanded)
+	head.add_theme_stylebox_override("focus", _focus_outline())
+	_color_button_text(head, EditorHierarchy.heading_color(accent))
+	UITextStandard.attach(head, UITextStandard.Role.HEADER, {
+		"base_size": 22, "keep_color": true, "outlined": false})
+	var update_text := func(open: bool) -> void:
+		head.text = "%s  %s" % ["−" if open else "+", title]
+	head.toggled.connect(update_text)
+	update_text.call(head.button_pressed)
+	return rows
+
+
+func _focus_outline() -> StyleBoxFlat:
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color.TRANSPARENT
+	focus.border_color = EditorHierarchy.VALUE
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(6)
+	return focus
+
+
+func _color_button_text(button: BaseButton, ink: Color) -> void:
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(state, ink)
+
+
+func _style_category_selector() -> void:
+	if _workspace == null:
+		return
+	var selector: OptionButton = _workspace.sections
+	var accent: Color = {
+		EditMode.ABILITY_ATK: ATTACK_ACCENT, EditMode.ABILITY_DEF: DEFENSE_ACCENT,
+		EditMode.PASSIVE: PASSIVE_ACCENT}.get(_edit_mode, EDITOR_ACCENT)
+	if _edit_mode == EditMode.ABILITY_ATK and _atk_panel_style != null:
+		accent = _atk_panel_style.border_color
+	var selected := EditorHierarchy.group_style(accent)
+	selected.border_width_left = 0
+	selected.border_width_bottom = 3
+	selector.add_theme_stylebox_override("normal", selected)
+	var hover := selected.duplicate() as StyleBoxFlat
+	hover.bg_color = hover.bg_color.lightened(0.065)
+	selector.add_theme_stylebox_override("hover", hover)
+	selector.add_theme_stylebox_override("focus", _focus_outline())
+	_color_button_text(selector, EditorHierarchy.heading_color(accent))
 
 # ---------------------------------------------------------------------------
 # Responsive fonts + dynamic color coding
@@ -2603,7 +2636,7 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 
 ## Registers one semantic font owner; width changes reflow rather than shrink text.
 func _reg_font(node: Control, base_size: int) -> Control:
-	return _fonts.register(node, 24 if base_size == SECTION_HEADER_FONT_SIZE else (16 if base_size == HINT_FONT_SIZE else 18))
+	return _fonts.register(node, 16 if base_size == HINT_FONT_SIZE else 18)
 
 ## The text node a form control actually DRAWS its value in.
 ##
@@ -2642,6 +2675,9 @@ func _field(control: Control, expand: bool = true, color: Color = Color(0, 0, 0,
 	_reg_font(text_node, FIELD_FONT_SIZE)
 	if color.a > 0.0:
 		text_node.add_theme_color_override("font_color", color)
+	elif text_node is LineEdit or text_node is TextEdit:
+		text_node.add_theme_color_override("font_color", EditorHierarchy.VALUE)
+		text_node.add_theme_color_override("font_placeholder_color", EditorHierarchy.HELP)
 	if control is OptionButton:
 		_configure_option_field(control as OptionButton)
 	if control is CheckBox: preload("res://shared/ui/editor_field_row.gd").style_field(control)
@@ -2761,32 +2797,13 @@ func _refresh_dynamic_colors() -> void:
 			var ob: OptionButton = d["element"]
 			(ob as ThemedDropdown).refresh_face_metrics()
 
-## A field name, at the one label size. `min_width` is the labelled-row column by default; the stat and
-## modifier spinners pass 0 because their label sits tight against the value rather than in a column.
-func _field_label(text: String, color: Color = FIELD_LABEL_COLOR, min_width: float = FIELD_LABEL_WIDTH) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_color_override("font_color", color)
-	label.custom_minimum_size.x = min_width
-	# Keep labels on one line; _layout_field_row stacks constrained fields below the label.
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	label.clip_text = min_width > 0.0
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_reg_font(label, FIELD_FONT_SIZE)
-	return label
-
 ## A labelled field row — the shape most of the form is built from. Both halves go through the shared
 ## path, so the label and the control it names are always the same size as every other row.
 func _make_labeled_row(label_text: String, control: Control) -> BoxContainer:
-	return EditorRow.create(label_text, _field(control))
-
-
-func _layout_field_row(row: BoxContainer) -> void:
-	var label: Label = row.get_child(0) as Label
-	var natural_width: float = label.get_theme_font("font").get_string_size(
-		label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
-	row.vertical = row.size.x < natural_width + 160.0
-	label.custom_minimum_size.x = FIELD_LABEL_WIDTH if row.vertical else maxf(FIELD_LABEL_WIDTH, natural_width)
+	var row: BoxContainer = EditorRow.create(label_text, _field(control))
+	var label := row.get_child(0) as Label
+	label.add_theme_color_override("font_color", EditorHierarchy.FIELD_LABEL)
+	return row
 
 
 func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
@@ -3700,30 +3717,38 @@ func _install_workspace() -> void:
 	if panel_only: return
 	_workspace = preload("res://shared/ui/editor_workspace.gd").new()
 	_main_content.get_parent().add_child(_workspace)
-	_controls_panel.reparent(_workspace.actions); _controls_panel.custom_minimum_size.x = 0; _controls_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_controls_panel.reparent(_workspace.actions)
+	# The workspace's generic 190 px rail clips our longer editor labels
+	# once the physical text floor applies on small landscape displays.
+	_controls_panel.custom_minimum_size.x = 220
+	_controls_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_panel.reparent(_workspace.form)
 	_preview_host.reparent(_workspace.preview); _preview_host.custom_minimum_size.x = 0
 	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main_content.hide()
 	_workspace.set_sections(["Stats & Economy", "Art & Models", "Identity & Keywords", "Attack / Primary Ability", "Defense Ability", "Passive Ability", "Review & Compare"])
-	_workspace.section_selected.connect(func(mode: int) -> void:
-		_show_edit_mode(mode)
-		_active_region = [&"stats", &"art", &"name", &"atk", &"def", &"passive", &""][mode]
-		_apply_region_highlight())
+	_workspace.sections.use_custom_popup = true
+	_workspace.sections.prefer_selected_match = true
+	_workspace.sections.arrows_open_popup = false
+	_workspace.sections.popup_opened.connect(_push_highlight_suppress)
+	_workspace.sections.popup_closed.connect(_pop_highlight_suppress)
+	_workspace.section_selected.connect(_select_workspace_section)
+	UIThemeMgr.theme_changed.connect(func(context_id: StringName) -> void:
+		if context_id == &"tcg_menu": _style_category_selector.call_deferred())
 	_workspace.save_requested.connect(_on_save_pressed)
 	_workspace.back_requested.connect(_request_editor_close)
-	_show_edit_mode(EditMode.IDENTITY)
-	var extra := EditorSection.add(_mode_stats.get_child(0), "Targeting & Card Parameters")
+	_select_workspace_section(EditMode.IDENTITY)
+	var extra := _add_foldout_group(_mode_stats.get_child(0), "Targeting & card parameters")
 	for spec in [["spawn_point_cost", "Spawn points (0 = legacy)", 0, 5], ["doubloon_cost", "Purchase cost", 0, 99999], ["splash_radius", "Card Splash radius", 0, 8], ["splash_decay", "Card Splash decay", 0, 99]]:
 		var field := SpinBox.new(); field.min_value = spec[2]; field.max_value = spec[3]
 		_extra_fields[spec[0]] = field
 		field.value_changed.connect(func(value: float) -> void: if not _populating_form: _preview_definition.set(spec[0], int(value)))
-		extra.add_child(EditorRow.create(spec[1], field))
+		extra.add_child(_make_labeled_row(spec[1], field))
 	var target := preload("res://shared/ui/editor_asset_choice.gd").new()
 	for key in Constants.SpecialTarget.keys(): target.add_item(key.capitalize())
 	_extra_fields.special_target_type = target
 	target.item_selected.connect(func(index: int) -> void: if not _populating_form: _preview_definition.special_target_type = index)
-	extra.add_child(EditorRow.create("Special targeting", target))
+	extra.add_child(_make_labeled_row("Special targeting", target))
 	for spec in [["companion_partner_ids", "Companion card IDs (comma separated)"], ["unlock_source", "Unlock source ID"], ["original_csv_id", "Source reference"]]:
 		var field := LineEdit.new(); _extra_fields[spec[0]] = field
 		field.text_changed.connect(func(value: String) -> void:
@@ -3734,8 +3759,14 @@ func _install_workspace() -> void:
 					if not entry.strip_edges().is_empty(): ids.append(StringName(entry.strip_edges()))
 				_preview_definition.companion_partner_ids = ids
 			else: _preview_definition.set(spec[0], value))
-		extra.add_child(EditorRow.create(spec[1], field))
+		extra.add_child(_make_labeled_row(spec[1], field))
 	_load_extra_fields()
+
+func _select_workspace_section(mode: int) -> void:
+	_show_edit_mode(mode)
+	_active_region = [&"stats", &"art", &"name", &"atk", &"def", &"passive", &""][mode]
+	_apply_region_highlight.call_deferred()
+
 
 func _load_extra_fields() -> void:
 	for key in _extra_fields:
