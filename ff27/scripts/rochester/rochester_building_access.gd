@@ -5,6 +5,7 @@ extends RefCounted
 const Sections := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Speed := preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const Finish := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const BankClip := preload("res://ff27/scripts/roads/rochester_footway_bank_clip.gd")
 const TILE := 256.0
 const WALK_GRID := 8.0
 const WALK_HALF := 0.78
@@ -31,6 +32,59 @@ static func diagnostic_snapshot()->Dictionary:
 const HOME := [&"neighborhood_house",&"gothic_revival",&"victorian",&"tudor",&"rowhouse",&"porch_duplex"]
 
 
+## The staged bank may be a different mesh from the cooked bare terrain.
+## Weld verified residential approaches into that mesh with the same
+## XY/level-aware mask used for roadway/footway grading, and update render
+## and collision together before the tile can be entered.
+static func fit_staged_banks(root:Node3D)->void:
+	var bank:=root.get_node_or_null("RochesterGradeJoin") as MeshInstance3D
+	var body:=root.get_node_or_null("RochesterGradeTransition") as StaticBody3D
+	if not is_instance_valid(bank) or not is_instance_valid(body) or body.get_child_count()==0:
+		return
+	var shape_owner:=body.get_child(0) as CollisionShape3D
+	if shape_owner==null:
+		return
+	var keepouts:Array[Dictionary]=[]
+	for plan_:Dictionary in root.get_meta(&"rochester_building_plans",[]):
+		if plan_.base_family!=&"house":
+			continue
+		for link:Dictionary in plan_.entries:
+			for route:Dictionary in [link,link.get("driveway",{})]:
+				if route.is_empty():
+					continue
+				var shape:=BankClip.mask(route.strip)
+				var path:PackedVector3Array=route.path
+				var low:=INF
+				var high:=-INF
+				for p:Vector3 in path:
+					low=minf(low,p.y)
+					high=maxf(high,p.y)
+				shape.floor=low
+				shape.ceiling=high
+				keepouts.append(shape)
+	if keepouts.is_empty():
+		return
+	var original:=bank.mesh as ArrayMesh
+	var fitted:=BankClip.clear_compiled_pavement(original,root.position,keepouts)
+	if fitted==original or fitted==null or fitted.get_surface_count()==0:
+		return
+	var physics:=fitted.create_trimesh_shape()
+	physics.backface_collision=false
+	bank.mesh=fitted
+	shape_owner.shape=physics
+
+
+## A staged tile cannot carve an unrelated neighbor's road shoulder. Keep
+## generated frontage within the owned pavement/terrain tile; very close to
+## an edge the normal road bank may be owned by the other tile.
+static func frontage_tile_safe(strip:PackedVector2Array,origin:Vector2)->bool:
+	var tile_band:=Rect2(origin+Vector2.ONE*6.0,Vector2.ONE*(TILE-12.0))
+	for point:Vector2 in strip:
+		if not tile_band.has_point(point):
+			return false
+	return true
+
+
 static func plan(center:Vector2,dims:Vector3,yaw:float,floor_y:float,seed:int,family:StringName,
 		roads:Dictionary,ground:Callable,blocked:Callable,sidewalk:Callable=Callable(),roadside:Callable=Callable(),source_cache:Array=[])->Array:
 	var source:=source_cache
@@ -41,6 +95,11 @@ static func plan(center:Vector2,dims:Vector3,yaw:float,floor_y:float,seed:int,fa
 			for z in range(tile.y-1,tile.y+2):
 				source.append_array(roads.get("%d,%d"%[x,z],[]))
 	var home:=family in HOME
+	var corridor_guard:=blocked
+	if home and sidewalk.is_valid():
+		var owner_origin:=(center/TILE).floor()*TILE
+		corridor_guard=func(poly:PackedVector2Array,owner:Vector2,row:Array)->bool:
+			return not frontage_tile_safe(poly,owner_origin) or (blocked.is_valid() and bool(blocked.call(poly,owner,row)))
 	var rows:Array=[]
 	var reach:=(MAX_HOME_APPROACH if home else MAX_APPROACH)+maxf(dims.x,dims.z)*0.5
 	for row:Array in source:
@@ -65,7 +124,7 @@ static func plan(center:Vector2,dims:Vector3,yaw:float,floor_y:float,seed:int,fa
 			openings=[-width*0.24,0.0,width*0.24]
 		var doors:Array=[]
 		for across:float in openings:
-			var link:=_find_side(center,dims,yaw,side,across,floor_y,rows,ground,blocked,sidewalk,allowed_apron,family in HOME)
+			var link:=_find_side(center,dims,yaw,side,across,floor_y,rows,ground,corridor_guard,sidewalk,allowed_apron,home)
 			if not link.is_empty():
 				doors.append(link)
 		if not doors.is_empty():
@@ -79,7 +138,7 @@ static func plan(center:Vector2,dims:Vector3,yaw:float,floor_y:float,seed:int,fa
 	# Prefer street parking on narrow or joined lots. A wider property gets
 	# a driveway only if the full vehicle-width strip can clear its neighbours.
 	if family in HOME and family not in [&"rowhouse",&"porch_duplex"] and posmod(seed,100)<44:
-		var drive:=_driveway(center,dims,yaw,front[0],seed,ground,blocked,sidewalk,roadside)
+		var drive:=_driveway(center,dims,yaw,front[0],seed,ground,corridor_guard,sidewalk,roadside)
 		if not drive.is_empty():
 			front[0].driveway=drive
 	# Primary address is always the best available sidewalk. Seeded rear or

@@ -1411,6 +1411,7 @@ func _load_tile(tile: Vector2i, paced: bool = false, travel_build: bool = false)
 	await _building_pilot.mount_tile(root,tile,_roads,ground_sampler.sample,_block_building_entry_access,building_slice,sidewalk,roadside)
 	if not is_instance_valid(root):
 		return
+	BuildingAccess.fit_staged_banks(root)
 	await _enterable_buildings.mount_tile(root,tile,building_slice)
 	if not is_instance_valid(root):
 		return

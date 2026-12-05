@@ -254,8 +254,12 @@ func _route_floor(map:Node3D,player:CharacterBody3D,path:PackedVector3Array)->in
 
 
 func _floor_contact(map:Node3D,player:CharacterBody3D,at:Vector3)->bool:
-	var hit:=_ray(map,player,at+Vector3.UP*0.20,at-Vector3.UP*0.10)
-	return not hit.is_empty() and not hit.collider.is_in_group(Fences.GROUP)
+	var hit:=_ray(map,player,at+Vector3.UP*0.48,at-Vector3.UP*0.10)
+	if hit.is_empty() or hit.collider.is_in_group(Fences.GROUP):
+		return false
+	# A ribbon hidden under the earth banks is not a pass just because
+	# the underlying bank still provides a physically driveable surface.
+	return hit.collider.name!=&"RochesterGradeTransition" or float(hit.position.y)-at.y<=0.025
 
 
 func _native_fence(map:Node3D,player:CharacterBody3D,f:Dictionary,label:String,capture:String)->void:

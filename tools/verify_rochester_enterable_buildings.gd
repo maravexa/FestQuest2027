@@ -143,7 +143,9 @@ func _region(map:Node3D,player:CharacterBody3D,target:Vector2,tree:SceneTree)->b
 
 func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tree:SceneTree,capture:String)->bool:
 	var records:Array=tile.get_meta(&"rochester_entry_doors",[])
-	var options:=records.filter(func(d:Dictionary)->bool:return d.id==site.id and not d.secondary)
+	var address:Dictionary=site.entries[0]
+	var options:=records.filter(func(d:Dictionary)->bool:
+		return d.id==site.id and not d.secondary and d.side==address.side and is_equal_approx(d.offset,address.offset))
 	if options.is_empty():
 		return false
 	var record:Dictionary=options[0]
@@ -152,7 +154,7 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 	var contact:Vector3=tile.position+record.position
 	var front:=Vector3(contact.x,site.floor+1.05,contact.z)+tilt*Vector3.FORWARD*1.70
 	var inside:=front-tilt*Vector3.FORWARD*3.30
-	var center:=Vector3(site.center.x,site.floor,site.center.y)
+	var center:=Vector3(inside.x,site.floor,inside.z)
 	var main_usable:=path.size()>2 and not str(record.source).is_empty()
 	# The last step actually meets the emitted physical sidewalk collider.
 	var end:=path[-1]
@@ -171,7 +173,11 @@ func _try_site(map:Node3D,player:CharacterBody3D,tile:Node3D,site:Dictionary,tre
 	var before:=_ray(map,player,front,inside)
 	var floor_hit:=_ray(map,player,center+Vector3.UP*0.45,center-Vector3.UP*0.35)
 	var wall:=_ray(map,player,center+Vector3.UP*1.02,center+Vector3.UP*1.02+tilt*Vector3.BACK*100.0)
-	var outdoor:=path[mini(2,path.size()-1)]
+	var outdoor:=path[-1]
+	for step:Vector3 in path:
+		if path[0].distance_to(step)>=1.32:
+			outdoor=step
+			break
 	player.global_position=outdoor+Vector3.UP*0.94
 	player.reset_physics_interpolation()
 	player.velocity=Vector3.ZERO

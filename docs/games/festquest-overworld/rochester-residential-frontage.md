@@ -25,7 +25,11 @@ enough parcels are selected deterministically, and shared public corridors,
 ramp coordinates, other buildings, unsuitable slopes or tight approaches
 are not paved over. The retained access surfaces use a constrained grade envelope,
 rather than tracing the terrain mesh's dips; joins follow the exact road-edge
-tangent. Rochester's [public works construction details](https://www.cityofrochester.gov/departments/department-environmental-services-des/public-works-construction-details)
+tangent. The existing level-aware pavement clipper cuts only the staged
+grade bank where the new surface takes over, updating both the rendered
+bank and its collider. Neighboring banks can extend through a tile seam, so
+a constrained near-seam pad gets a closed facade instead of an approach
+that cannot be safely cleared by the parcel's tile. Rochester's [public works construction details](https://www.cityofrochester.gov/departments/department-environmental-services-des/public-works-construction-details)
 (S608-21/S608-22) inform keeping the existing sidewalk continuous at these
 approaches; this is not an engineering certification. A visible closed door with no interaction is preferred
 to bluffing an unsafe approach at an otherwise valid but constrained house.
@@ -51,3 +55,12 @@ ordinary house. At Orchard Creek Circle it also enters a production sedan
 and applies ordinary throttle across the driveway mouth. The existing
 enterable-building tests still cover all historic/commercial shapes and now
 recognize the ordinary home as another supported family.
+
+
+The first Xena hardware acceptance passed all 18 recorded checks. The 155 m
+samples contained 24, 36 and 16 enterable homes respectively (23 driveways
+and 53 path-only entrances). All 90 fence collision probes hit, and no
+sampled route collided with a fence or disappeared beneath the road bank.
+The Orchard sedan travelled 6.61 m beyond the road edge. That proves the
+three named playtest areas, not every lot in the metro region; constrained
+house pads remain non-interactive until their grading or connection is known.

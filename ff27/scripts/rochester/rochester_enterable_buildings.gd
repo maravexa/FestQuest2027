@@ -60,8 +60,8 @@ func _init()->void:
 	_path_material.albedo_color=Color("#98928b")
 	_path_material.roughness=0.96
 	_path_material.cull_mode=BaseMaterial3D.CULL_DISABLED
-	_drive_material.albedo_color=Color("#aaaba2")
-	_drive_material.albedo_texture=preload("res://ff27/assets/rochester_surfaces/concrete_pavement_02.webp")
+	_drive_material.albedo_color=Color("#c9c9bf")
+	_drive_material.albedo_texture=preload("res://ff27/assets/rochester_surfaces/median_weathered_concrete.webp")
 	_drive_material.roughness=0.94
 	_drive_material.cull_mode=BaseMaterial3D.CULL_DISABLED
 
@@ -254,7 +254,7 @@ func _entry(trims:Array,leaf_rows:Array,doors:Array,owner:StaticBody3D,p:Vector3
 	leaf.name="%s_door_%d"%[site.id,doors.size()]
 	var hinge:=p+face*(local-Vector3(width*0.5,0,0))
 	doors.append({"id":site.id,"type":site.family,"street":access.street,"source":access.source,
-		"secondary":access.secondary,"position":p+face*local,"index":leaf_rows.size()-1,"shape":leaf,
+		"secondary":access.secondary,"side":access.side,"offset":access.offset,"position":p+face*local,"index":leaf_rows.size()-1,"shape":leaf,
 		"hinge":hinge,"basis":face,"half":width*0.5,"dims":leaf_dimensions,"open":false,"busy":false})
 
 
