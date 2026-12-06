@@ -1,0 +1,25 @@
+{
+  "default_authority": false,
+  "witness_id": "e83b8235887dbf04",
+  "signed_station_reference_m": 967.88912,
+  "relative_m": [-93, 155],
+  "left_dash_m": -7,
+  "right_dot_end_m": 126,
+  "pavement_weld_m": -68,
+  "controls": {
+    "through_left": [[-93,-3.15],[-76,-3.05],[-61,-3.15],[-44,-3.35],[-29,-3.25],[-7,-2.55],[19,-2.8],[56,-2.96],[83,-3.05],[96,-2.95],[118,-2.48],[141,-2.62],[155,-2.52]],
+    "left_paved": [[-93,-5.25],[-63,-5.5],[-41,-7.35],[-22,-7.25],[-7,-7.48],[52,-7.6],[89,-8.3],[112,-8.2],[130,-8.14],[155,-7.9]],
+    "left_fraction": [[-93,0],[-54,0],[-36,0.46],[-19,0.89],[-7,1],[155,1]],
+    "ramp_gap": [[-93,6.8],[-85,5.05],[-75,2.25],[-65,0.9],[-60,0],[155,0]],
+    "main_shoulder_before_gore": [[-93,2.0],[-78,1.35],[-71,0.91],[-68,1.35],[155,1.35]],
+    "ramp_inner_shoulder": [[-93,0.75],[-68,0.85],[155,0.85]],
+    "aux_fraction": [[-93,1],[97,1],[113,0.66],[121,0.24],[126,0],[155,0]],
+    "right_paved": [[-93,16.28],[-85,14.2],[-75,11.44],[-65,9.98],[-60,9.2],[-45,9.03],[-22,9.55],[15,9.25],[60,8.88],[85,8.65],[108,9.45],[130,9.9],[155,9.42]],
+    "right_dot": [[-93,4.22],[-60,4.2],[-22,4.69],[18,4.7],[53,4.41],[83,4.52],[102,4.73],[112,5.13],[120,5.91],[126,6.2],[155,6.2]]
+  },
+  "limits": [
+    "The registered orthophotos guide approximate controls, not surveyed asphalt limits.",
+    "Lane-slot identifiers preserve the physical through geometry; they do not convey legal lane changes.",
+    "Closure points deliberately leave the right shoulder paved beyond the last visible short dot."
+  ]
+}

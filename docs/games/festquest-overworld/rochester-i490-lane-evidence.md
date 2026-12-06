@@ -330,3 +330,24 @@ extends outside old pavement by up to 1.74 m. The default lane widths,
 terrain envelope, deck supports, routing and playtest remain unchanged.
 Do not ship a grade-only workaround or count the remaining width flags as
 fixed.
+
+### Lane-owned pavement and tile clipping trial (NY-204 / I-490 EB)
+
+The [physical trial controls](rochester-i490-ny204-pavement-review.json)
+carry two continuous 3.6576 m through slots on one shared edge datum.
+Left widening and the left dash are separate from the right auxiliary stripe
+and taper. An actual non-travel slot distinguishes the open area between
+approaches from the paved chevron apron. No ramp or merge gets a second
+triangle over the through lanes. The ten independent paint offsets agree
+within 0.155 m with these review controls, not a survey accuracy claim.
+
+The off-default compiler cuts 5,256 accepted triangles into 5,324 faces
+across two native-sized tiles with no area loss; 34 triangles cross the tile
+boundary. Godot uses those exact faces for both isolated render meshes and
+collision: 13,275 probes, 180 intentional open-apron samples, no unresolved
+missing or extra collision, 34 shared-seam rays, and under 1 mm through-width
+error. Three point rays along exact longitudinal triangle edges were
+half-open at engine precision; probes 1 mm to either side hit the same
+continuous surface. This is not a driving result. The review has no
+production paint/route handoff, terrain cut/fill or bridge supports; no
+default assets have been published.
