@@ -12,7 +12,12 @@ const END_SETBACK := 1.1
 const CLOSED_WALK_TAPER_M := 1.3
 
 
-static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}, roads:Dictionary = {}) -> Dictionary:
+static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}, roads:Dictionary = {}, audit: Variant = null) -> Dictionary:
+	# The broader trial stays in isolated QA until the production walk
+	# collider agrees with the citywide seam census.
+	var candidate_root:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	var candidate:=not candidate_root.is_empty() and OS.get_user_data_dir().begins_with(candidate_root+"/") \
+		and OS.get_cmdline_user_args().has("--review-citywalk-seams")
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var tactile:=SurfaceTool.new()
@@ -51,12 +56,17 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 		var length:=float(station[-1])
 		var peers:=Space.peers(run.row,halo)
 		var crossing:Dictionary=curb_crossings.get(run.row,{})
+		var audited_ports: Dictionary
+		if audit is Dictionary:
+			audited_ports = audit.get_or_add(run.row,{"ends":{},"rejected_slices":0,"length":length})
 		# Positive source UV is the left mesh edge in _section, no matter
 		# which endpoint the crosswalk is measured from. Reuse each edge's
 		# compiled station instead of averaging potentially skewed paint.
 		var ramp_ranges:Dictionary={1:_ramp_ranges(crossing,length,1),-1:_ramp_ranges(crossing,length,-1)}
 		var clearance := {1:Vector2(_setback(run,sections[0],true,1,crossing),_setback(run,sections[-1],false,1,crossing)),
 			-1:Vector2(_setback(run,sections[0],true,-1,crossing),_setback(run,sections[-1],false,-1,crossing))}
+		if audit is Dictionary:
+			audited_ports["clearance"] = {1:[clearance[1].x,clearance[1].y],-1:[clearance[-1].x,clearance[-1].y]}
 		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
 		var bank_segments:Array=run.get("banks",[])
 		for i in range(1, sections.size()):
@@ -83,12 +93,13 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 						bank_only=true
 					continue
 				var cuts:Array[float]=[lo,hi]
+				var reach:=taper_length(length,inset_a,inset_b) if candidate else CLOSED_WALK_TAPER_M
 				if inset_a>0.0:
-					var taper_end:=inset_a+CLOSED_WALK_TAPER_M
+					var taper_end:=inset_a+reach
 					if taper_end>lo and taper_end<hi:
 						cuts.append(taper_end)
 				if inset_b>0.0:
-					var taper_start:=length-inset_b-CLOSED_WALK_TAPER_M
+					var taper_start:=length-inset_b-reach
 					if taper_start>lo and taper_start<hi:
 						cuts.append(taper_start)
 				for ramp:Vector2 in ranges:
@@ -119,8 +130,8 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					lip_b=lerpf(CURB_RISE,lip_b,smoothstep(0.0,.55,minf(sb,length-sb)))
 					var ta:float=(sa-da)/(db-da)
 					var tb:float=(sb-da)/(db-da)
-					var taper_a:=_taper(sa,length,inset_a,inset_b)
-					var taper_b:=_taper(sb,length,inset_a,inset_b)
+					var taper_a:=_taper(sa,length,inset_a,inset_b,reach)
+					var taper_b:=_taper(sb,length,inset_a,inset_b,reach)
 					var q0:=_section(a,b,ta,side,offset,lip_a,taper_a)
 					var q1:=_section(a,b,tb,side,offset,lip_b,taper_b)
 					var out_a:=_out(a,b,ta,side)
@@ -139,7 +150,11 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					# A tight source bend or short approach sometimes folds the offset
 					# back through its preceding section. Neither collision nor an NPC
 					# route may cross the rejected slice; the pavement remains untouched.
-					if not accepts_section(q0,q1,side):
+					var curb_diagonal:=_pick_diagonal(q0[0],q0[1],q1[1],q1[0],side,candidate)
+					var walk_diagonal:=_pick_diagonal(q0[1],q0[2],q1[2],q1[1],side,candidate)
+					if curb_diagonal<0 or walk_diagonal<0:
+						if audit is Dictionary:
+							audited_ports.rejected_slices += 1
 						_end_path(walk_paths,path,frontage_paths)
 						paths[side]=PackedVector3Array()
 						continue
@@ -154,8 +169,13 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					paths[side]=path
 					var av:=lerpf(float(a.station),float(b.station),ta)
 					var bv:=lerpf(float(a.station),float(b.station),tb)
-					_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,WALK_WIDTH,Vector3.UP)
-					_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP)
+					if audit is Dictionary:
+						if sa<=.001:
+							audited_ports.ends.get_or_add(true,{})[side]=[q0[1]+offset,q0[2]+offset]
+						if length-sb<=.001:
+							audited_ports.ends.get_or_add(false,{})[side]=[q1[1]+offset,q1[2]+offset]
+					_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,WALK_WIDTH,Vector3.UP,walk_diagonal)
+					_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP,curb_diagonal)
 					if is_finite(pad_start) and minf(taper_a,taper_b)>.99 and minf(_xz_length(q0[2]-q0[1]),_xz_length(q1[2]-q1[1]))>=Ramps.PAD_DEPTH_M+Ramps.CURB_JOIN_M:
 						var p:=Ramps.pad(q0[1],q0[2],q1[1],q1[2])
 						_quad(tactile,p[0],p[1],p[2],p[3],sa-pad_start,sb-pad_start,0.0,Ramps.PAD_DEPTH_M,Vector3.UP)
@@ -285,9 +305,18 @@ static func _setback(run: Dictionary, section: Dictionary, start: bool, side: in
 	return maxf(END_SETBACK, float(section.width)+WALK_WIDTH+1.3-already_trimmed)
 
 
-static func _taper(station:float,length:float,inset_a:float,inset_b:float)->float:
-	var a:=smoothstep(0.0,CLOSED_WALK_TAPER_M,station-inset_a) if inset_a>0.0 else 1.0
-	var b:=smoothstep(0.0,CLOSED_WALK_TAPER_M,length-inset_b-station) if inset_b>0.0 else 1.0
+static func taper_length(length:float,inset_a:float,inset_b:float)->float:
+	# If only one end owns a keepout, use at most the usable approach
+	# length. The other end must meet the adjoining section at full
+	# width even on a short GIS chord. Do not move either setback.
+	return minf(CLOSED_WALK_TAPER_M,maxf(.001,length-inset_a-inset_b)) \
+		if inset_a<=0.0 or inset_b<=0.0 else CLOSED_WALK_TAPER_M
+
+
+static func _taper(station:float,length:float,inset_a:float,inset_b:float,limit:float=-1.0)->float:
+	var reach:=taper_length(length,inset_a,inset_b) if limit<0.0 else limit
+	var a:=smoothstep(0.0,reach,station-inset_a) if inset_a>0.0 else 1.0
+	var b:=smoothstep(0.0,reach,length-inset_b-station) if inset_b>0.0 else 1.0
 	return minf(a,b)
 
 
@@ -326,7 +355,7 @@ static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vecto
 ## The two emitted faces must retain the side and clockwise order of the
 ## underlying road. Zero area is permitted at a taper; _quad drops that face.
 static func accepts_section(a:Array[Vector3],b:Array[Vector3],side:int)->bool:
-	return _ordered(a[0],a[1],b[1],b[0],side) and _ordered(a[1],a[2],b[2],b[1],side)
+	return _diagonal(a[0],a[1],b[1],b[0],side)>=0 and _diagonal(a[1],a[2],b[2],b[1],side)>=0
 
 
 static func _ordered(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int)->bool:
@@ -336,13 +365,28 @@ static func _ordered(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int)->bool:
 	return maxf(ab.cross(ac)*side,ac.cross(ad)*side)<=.00001
 
 
+## A native fit can leave a simple concave strip next to a short chord.
+## Try the other diagonal before declaring an offset fold. Bow-ties fail
+## both tests. Changing the diagonal cannot move the curb or sidewalk edge.
+static func _diagonal(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int)->int:
+	if _ordered(a,b,c,d,side):
+		return 0
+	if _ordered(b,c,d,a,side):
+		return 1
+	return -1
+
+
+static func _pick_diagonal(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int,candidate:bool)->int:
+	return _diagonal(a,b,c,d,side) if candidate else (0 if _ordered(a,b,c,d,side) else -1)
+
+
 static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,
-		s0: float,s1: float,w0: float,w1: float,normal: Vector3) -> void:
+		s0: float,s1: float,w0: float,w1: float,normal: Vector3,diagonal:int=0) -> void:
 	var points := [a,b,c,d]
 	var uv := [Vector2(w0,s0),Vector2(w1,s0),Vector2(w1,s1),Vector2(w0,s1)]
 	# A curb/walk may close to a point at a merge. Never emit the zero-area
 	# half as a collider face. Retain the ordinary shared winding.
-	for ids:Array in [[0,1,2],[0,2,3]]:
+	for ids:Array in ([[0,1,2],[0,2,3]] if diagonal==0 else [[1,2,3],[1,3,0]]):
 		var n:Vector3=(points[ids[1]]-points[ids[0]]).cross(points[ids[2]]-points[ids[0]])
 		if absf(n.dot(normal))<0.0000001:continue
 		n=n.normalized()

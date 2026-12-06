@@ -59,7 +59,9 @@ func _ready()->void:
 					var admitted:=Ribbon.accepts_section(l,r,side)
 					rejected+=int(not admitted)
 					var A:=Vector2(l[1].x,l[1].z);var B:=Vector2(l[2].x,l[2].z);var C:=Vector2(r[2].x,r[2].z);var D:=Vector2(r[1].x,r[1].z)
-					if maxf((B-A).cross(C-A)*side,(C-A).cross(D-A)*side)>.00001:
+					var ci:=Ribbon._diagonal(l[1],l[2],r[2],r[1],side)
+					var face_test:=maxf((C-B).cross(D-B)*side,(D-B).cross(A-B)*side) if ci==1 else maxf((B-A).cross(C-A)*side,(C-A).cross(D-A)*side)
+					if face_test>.00001:
 						if admitted:reversed+=1
 						else:rejected_reversals+=1
 					cross_test+=1
@@ -72,6 +74,14 @@ func _ready()->void:
 	var waist:Array[Vector3]=[Vector3(4,0,0),Vector3(4,.145,.38),Vector3(4,.157,-.50)]
 	check("an ordinary curved sidewalk stays connected",Ribbon.accepts_section(start,bend,1))
 	check("a strip with the backside flipped across the curb is rejected",not Ribbon.accepts_section(start,waist,1))
+	check("concave near-curb polygon uses the alternate diagonal without moving its edge",
+		Ribbon._diagonal(Vector3.ZERO,Vector3(0,0,2),Vector3(2,0,2),Vector3(.1,0,1),1)==1)
+	check("self-intersecting strip is not admitted by either diagonal",
+		Ribbon._diagonal(Vector3.ZERO,Vector3(0,0,2),Vector3(2,0,0),Vector3(2,0,2),1)<0)
+	check("short approach reaches full width at the next seam without moving setback",
+		Ribbon._taper(8.,8.,7.35,0.)==1. and Ribbon._taper(7.35,8.,7.35,0.)==0.)
+	check("mirrored approach gets identical seam width and keeps its protected mouth",
+		Ribbon._taper(0.,8.,0.,7.35)==1. and Ribbon._taper(.65,8.,0.,7.35)<.0001)
 	# A same-direction one-way pair, a crossing at a different grade and a
 	# right-angle intersection must not masquerade as a facing median.
 	var road:Array=[0,0,100,0,0,0,4.2,"local","FT","fixture"]
