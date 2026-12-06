@@ -55,3 +55,55 @@ boundary. It confirmed 48 near-seam rays on continuous sidewalk and another
 outside the intentional narrowing, and repeated rays excluding the other
 surfaces confirmed no buried sidewalk at those points. This still does not
 certify every intersection or resolve the remaining offset-shape flags.
+
+## Separate check: sidewalks overlapping live travel lanes
+
+At State Street/Allen, the successful continuity test and a raised sidewalk
+across asphalt coexist. At five screenshot-matched wheel probes, the
+sidewalk is 6.6–11.9 cm above the road. The same collider stacks and
+positions occur with the old ribbon script from `e31eb813` and with the
+enabled citywide seam fix. Therefore the obstruction is real, but not
+caused by enabling that fix. A seam-only check cannot establish lane
+clearance.
+
+`tools/verify_rochester_footway_pavement.tscn` launches from the main menu
+and checks the State Street tile's exact generated road and sidewalk meshes.
+On a QA-only copy, it fits both the sidewalk and curb to the compiled
+asphalt triangles. Five formerly obstructed probes hit the road first; four
+legitimate adjacent positions still hit the sidewalk. The first rendered
+comparison confirms the concrete is gone from the lane but leaves nearby
+grass from separate grade aprons. Clipping the 105 overlapping apron faces
+eliminates the visible grass needles at this hotspot in a second test.
+Retain coordinated curb and sidewalk geometry, not a larger generic outline.
+Captures use
+`tools/capture_rochester_road_audit.sh --footway-pavement`.
+
+The operation is constrained by the two fitted surface planes, not their
+XY overlap alone. Unit checks cover same-grade partial overlap, overhead
+and lower walk preservation, exact shared edges, partial grades, and
+splitting an unprotected pedestrian route at the road. It is not a
+substitute for reconnecting a sidewalk around a junction or generating a
+real crosswalk. Do not enable the candidate by default without path, curb
+ramp, bank, adjacent-tile, boundary, and frame-budget checks. The initial
+generic clipper took about 145 ms for that tile, too expensive to leave
+as synchronous per-tile work without further optimization.
+
+`tools/audit_rochester_footway_pavement.tscn -- OUTPUT.json [tile...]` reports
+exact same-level footprint conflict area using shipped roadway and
+footway geometry. It includes compiled junction patches but not every
+runtime parking apron or custom ramp. The full compiler census visited
+4,440 tiles, with sidewalks on 3,245. It flagged overlap on 230, with 112
+tiles at 10 m² or more. This is a prioritized inspection list, not a count
+of physically blocked roads or certified pedestrian gaps. The optimized
+read-only scan's median tile clip took 21.9 ms and p95 took 55.4 ms; do
+not put it straight into the synchronous streaming path. First classify
+large conflicts as duplicate/parallel roads, corner overlap, or actual
+vehicle obstruction, and batch the correction off the frame path.
+
+A separate opt-in `--short-axis-review` seam audit trials a shared offset
+axis across isolated sub-0.85 m source chords and their two through
+neighbors. Only same-grade, exact welded edges with no crossing/setback
+ownership qualify. It preserves the native pavement and derives both
+sidewalk platforms from the physical curb direction. Connected clusters
+of short bends (for example Atkinson Court) still need a common curved
+boundary; imposing one tiny chord's frame across a cluster is unsafe.

@@ -8,6 +8,7 @@ case "${1:-}" in
   "") capture=tools/capture_rochester_road_audit.gd; required=result.json ;;
   --pavement-release) export FQ_PAVEMENT_CAPTURE=1; capture=tools/verify_rochester_pavement_lighting.gd; required=jefferson-atlas.png ;;
   --street-release) capture=tools/capture_rochester_street_integration.gd; required=result.json ;;
+  --footway-pavement) capture=tools/verify_rochester_footway_pavement.gd; required=state-allens-candidate.png ;;
   --sidewalk-seams) export FQ_SIDEWALK_CAPTURE=1; capture=tools/verify_rochester_sidewalk_seams_live.gd; required=thurston_road.png ;;
   --curb-ramps) capture=tools/verify_rochester_curb_ramps.gd; required=network-crosswalk-fit.png ;;
   --stop-sign) capture=tools/verify_rochester_stop_signs.gd; required=result.json ;;
@@ -31,7 +32,7 @@ case "${1:-}" in
   --star-atlas) capture=tools/verify_rochester_star_atlas.gd; required=03-full-moon.png ;;
   --celestials) capture=tools/verify_rochester_celestials.gd; required=07-moon-detail-1080p.png ;;
   --window-city) capture=tools/capture_rochester_city_windows.gd; required=result.json ;;
-  *) echo "Usage: $0 [--sidewalk-seams|--curb-ramps|--fixture-clearance|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--residential-frontage|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--footway-pavement|--sidewalk-seams|--curb-ramps|--fixture-clearance|--pavement-release|--cold-release|--waypoints|--street-release|--stop-sign|--movement-hud|--aerial|--corridor|--noise-walls|--radio-cameras|--corridor-drive|--aqueduct-shell|--high-falls|--terrace-trail|--park-actors|--building-units|--residential-frontage|--followup-bridges|--dewitt|--celestials|--star-atlas|--window-city]" >&2; exit 2 ;;
 esac
 export FQ_AUDIT_RENDERER="${FQ_AUDIT_RENDERER:-gl_compatibility}"
 case "$FQ_AUDIT_RENDERER" in gl_compatibility|forward_plus) ;; *) exit 2 ;; esac
@@ -93,5 +94,5 @@ test -s "$p/$required"
 if [[ "$required" == result.json ]]; then
   cat "$p/result.json"
 else
-  grep -E '^FQ_(SIDEWALK_LIVE|PARK_LOD|CELESTIAL|ROC|RESIDENTIAL|LOADING|PAVEMENT|FOLLOWUP|DEWITT)' "$p/run.log"
+  grep -E '^FQ_(FOOTWAY_PAVEMENT|SIDEWALK_LIVE|PARK_LOD|CELESTIAL|ROC|RESIDENTIAL|LOADING|PAVEMENT|FOLLOWUP|DEWITT)' "$p/run.log"
 fi

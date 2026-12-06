@@ -34,21 +34,21 @@ static func pavement_strip(a:Dictionary,b:Dictionary)->Dictionary:
 ## Tile-neighbourhood input is prefiltered; use small local cells instead of
 ## scanning a dense interchange's entire strip list for each bank triangle.
 const BIN_M := 24.0
-static func _mask_bins(keepouts:Array[Dictionary])->Dictionary:
+static func _mask_bins(keepouts:Array[Dictionary], cell_m:float=BIN_M)->Dictionary:
 	var bins:={}
 	for id:int in keepouts.size():
 		var rect:Rect2=keepouts[id].bounds
-		var lo:=Vector2i((rect.position/BIN_M).floor())
-		var hi:=Vector2i((rect.end/BIN_M).floor())
+		var lo:=Vector2i((rect.position/cell_m).floor())
+		var hi:=Vector2i((rect.end/cell_m).floor())
 		for y in range(lo.y,hi.y+1):
 			for x in range(lo.x,hi.x+1):
 				bins.get_or_add(Vector2i(x,y),[]).append(id)
 	return bins
 
 
-static func _nearby_ids(bounds:Rect2,bins:Dictionary)->Array:
-	var lo:=Vector2i((bounds.position/BIN_M).floor())
-	var hi:=Vector2i((bounds.end/BIN_M).floor())
+static func _nearby_ids(bounds:Rect2,bins:Dictionary, cell_m:float=BIN_M)->Array:
+	var lo:=Vector2i((bounds.position/cell_m).floor())
+	var hi:=Vector2i((bounds.end/cell_m).floor())
 	if lo==hi: return bins.get(lo,[])
 	var result:={}
 	for y in range(lo.y,hi.y+1):
