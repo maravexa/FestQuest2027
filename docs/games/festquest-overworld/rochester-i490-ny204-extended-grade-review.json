@@ -1,0 +1,333 @@
+{
+  "schema": "fq-i490-ny204-extended-grade-evidence-1",
+  "default_authority": false,
+  "coordinate_note": "Approximate NAD83(2011) to NAD83 overlay; Z in NAVD88 metres.",
+  "input": {
+    "bbox_utm": [
+      [
+        278721.1967583879,
+        4779134.604132297
+      ],
+      [
+        279036.7622588231,
+        4780016.157168566
+      ]
+    ],
+    "sources": [
+      {
+        "url": "https://gisdata.ny.gov/elevation/LIDAR/FEMA_2019/Monroe/18TTN775790.las",
+        "sha256": "c1d3b43c9d4ce3eb8dcffabae9932eb931f193c8c09a89aa76ff6a048ce10203",
+        "points": 749460,
+        "las_count": 19920039
+      },
+      {
+        "url": "https://gisdata.ny.gov/elevation/LIDAR/FEMA_2019/Monroe/18TTN790790.las",
+        "sha256": "fb8bd77961703b91ab037eeafa2d221bf6e98ca1f3fa3dca7b4ac27246979679",
+        "points": 106784,
+        "las_count": 19161833
+      }
+    ]
+  },
+  "coverage": {
+    "native_rows": 36,
+    "native_strips": 293,
+    "main_classed": 444,
+    "ramp_classed": 150,
+    "main_ties": {
+      "upstream": [],
+      "downstream": []
+    },
+    "ramp_ties": {
+      "upstream": [
+        [
+          -178,
+          -170
+        ],
+        [
+          -166,
+          -154
+        ],
+        [
+          -134,
+          -116
+        ],
+        [
+          -104,
+          -96
+        ]
+      ]
+    },
+    "main_reference": [
+      {
+        "s": -370,
+        "class": 2,
+        "observed_m": 175.175,
+        "native_m": 178.2323,
+        "delta_m": 3.0573
+      },
+      {
+        "s": -340,
+        "class": 2,
+        "observed_m": 175.55,
+        "native_m": 178.7053,
+        "delta_m": 3.1553
+      },
+      {
+        "s": -260,
+        "class": 17,
+        "observed_m": 176.54,
+        "native_m": 179.1909,
+        "delta_m": 2.6509
+      },
+      {
+        "s": -230,
+        "class": 17,
+        "observed_m": 177.0,
+        "native_m": 179.1814,
+        "delta_m": 2.1814
+      },
+      {
+        "s": -210,
+        "class": 17,
+        "observed_m": 177.305,
+        "native_m": 179.1814,
+        "delta_m": 1.8764
+      },
+      {
+        "s": -190,
+        "class": 2,
+        "observed_m": 177.61,
+        "native_m": 179.2064,
+        "delta_m": 1.5964
+      },
+      {
+        "s": -150,
+        "class": 2,
+        "observed_m": 178.21,
+        "native_m": 179.4393,
+        "delta_m": 1.2293
+      },
+      {
+        "s": -110,
+        "class": 2,
+        "observed_m": 178.78,
+        "native_m": 179.8428,
+        "delta_m": 1.0628
+      },
+      {
+        "s": -60,
+        "class": 2,
+        "observed_m": 179.39,
+        "native_m": 180.213,
+        "delta_m": 0.823
+      },
+      {
+        "s": 0,
+        "class": 17,
+        "observed_m": 179.83,
+        "native_m": 179.9756,
+        "delta_m": 0.1456
+      },
+      {
+        "s": 30,
+        "class": 17,
+        "observed_m": 179.89,
+        "native_m": 179.9863,
+        "delta_m": 0.0963
+      },
+      {
+        "s": 60,
+        "class": 17,
+        "observed_m": 179.83,
+        "native_m": 179.9957,
+        "delta_m": 0.1657
+      },
+      {
+        "s": 80,
+        "class": 2,
+        "observed_m": 179.76,
+        "native_m": 180.9617,
+        "delta_m": 1.2017
+      },
+      {
+        "s": 118,
+        "class": 2,
+        "observed_m": 179.41,
+        "native_m": 182.428,
+        "delta_m": 3.018
+      },
+      {
+        "s": 160,
+        "class": 2,
+        "observed_m": 178.92,
+        "native_m": 181.5952,
+        "delta_m": 2.6752
+      },
+      {
+        "s": 190,
+        "class": 2,
+        "observed_m": 178.43,
+        "native_m": 180.7731,
+        "delta_m": 2.3431
+      },
+      {
+        "s": 250,
+        "class": 2,
+        "observed_m": 177.47,
+        "native_m": 179.986,
+        "delta_m": 2.516
+      },
+      {
+        "s": 350,
+        "class": 2,
+        "observed_m": 175.83,
+        "native_m": 177.8109,
+        "delta_m": 1.9809
+      },
+      {
+        "s": 450,
+        "class": 2,
+        "observed_m": 174.185,
+        "native_m": 175.2107,
+        "delta_m": 1.0257
+      },
+      {
+        "s": 550,
+        "class": 2,
+        "observed_m": 172.56,
+        "native_m": 172.8482,
+        "delta_m": 0.2882
+      }
+    ],
+    "ramp_reference": [
+      {
+        "s": -270,
+        "class": 2,
+        "observed_m": 173.16,
+        "native_m": 172.3829,
+        "delta_m": -0.7771
+      },
+      {
+        "s": -250,
+        "class": 2,
+        "observed_m": 173.84,
+        "native_m": 172.9579,
+        "delta_m": -0.8821
+      },
+      {
+        "s": -220,
+        "class": 2,
+        "observed_m": 174.92,
+        "native_m": 174.0944,
+        "delta_m": -0.8256
+      },
+      {
+        "s": -180,
+        "class": 2,
+        "observed_m": 176.385,
+        "native_m": 176.4361,
+        "delta_m": 0.0511
+      },
+      {
+        "s": -170,
+        "class": 2,
+        "observed_m": 176.715,
+        "native_m": 176.8147,
+        "delta_m": 0.0997
+      },
+      {
+        "s": -130,
+        "class": 2,
+        "observed_m": 178.02,
+        "native_m": 178.0946,
+        "delta_m": 0.0746
+      },
+      {
+        "s": -100,
+        "class": 2,
+        "observed_m": 178.8,
+        "native_m": 178.877,
+        "delta_m": 0.077
+      },
+      {
+        "s": -70,
+        "class": 2,
+        "observed_m": 179.28,
+        "native_m": 179.362,
+        "delta_m": 0.082
+      },
+      {
+        "s": -52,
+        "class": 2,
+        "observed_m": 179.5,
+        "native_m": 179.5744,
+        "delta_m": 0.0744
+      },
+      {
+        "s": -20,
+        "class": 2,
+        "observed_m": 179.74,
+        "native_m": 179.806,
+        "delta_m": 0.066
+      },
+      {
+        "s": -2,
+        "class": 2,
+        "observed_m": 179.81,
+        "native_m": 179.8829,
+        "delta_m": 0.0729
+      }
+    ]
+  },
+  "trial_profiles": {
+    "main_relative_m": [
+      -196.39132,
+      591.0399
+    ],
+    "ramp_relative_m_approx": [
+      -173.25,
+      0
+    ],
+    "native_fixture_downstream_max_grade_pct": 2.3445941197452336,
+    "observations_from_legacy_blends_are_not_survey_matches": true,
+    "raw_colliders": {
+      "collision_probe_checks": 1665,
+      "failures": 0,
+      "max_collision_y_error_m": 5.18858432769775e-05,
+      "max_lane_width_error_m": 0.000796720886230506,
+      "native_weld_quality_pass": false,
+      "pavement_facets": 896,
+      "prototype_edges_welded": false,
+      "ray_measured_max_lip_m": 0.0749149322509766,
+      "render_collision_matches_preview": true,
+      "seam_probe_pairs": 54
+    },
+    "residual_weld_colliders": {
+      "collision_probe_checks": 1665,
+      "failures": 0,
+      "max_collision_y_error_m": 5.15580177307129e-05,
+      "max_lane_width_error_m": 0.000796720886230506,
+      "native_weld_quality_pass": false,
+      "pavement_facets": 896,
+      "prototype_edges_welded": true,
+      "ray_measured_max_lip_m": 0.00108909606933594,
+      "render_collision_matches_preview": true,
+      "seam_probe_pairs": 54
+    },
+    "maximum_residual_whole_ramp_lift_m": 0.08373020765347447,
+    "max_ramp_grade_after_contact_pct": 1.7046619885102552,
+    "paint_beyond_legacy_support_m": 1.742574766263942,
+    "native_width_flags_before_and_after": [
+      {
+        "missing_registered_RIS": 77.0,
+        "painted_lane_width": 13.0,
+        "total_paved_width": 23.0
+      },
+      {
+        "missing_registered_RIS": 77.0,
+        "painted_lane_width": 13.0,
+        "total_paved_width": 23.0
+      }
+    ]
+  }
+}

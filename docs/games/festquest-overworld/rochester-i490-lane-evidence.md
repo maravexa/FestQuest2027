@@ -304,3 +304,29 @@ either arm, rather than assuming the earlier 0.66 m ramp-only lift is right.
 Keep both carriageways and the lower rail opening separate. The profile still
 needs a terrain/shoulder, crown, paint and collider check and a native drive.
 Default road assets remain unchanged.
+
+### Extended approach and ramp trial (NY-204 / I-490 EB)
+
+[Extended classified observations and Godot proof](rochester-i490-ny204-extended-grade-review.json)
+cover −370 to +550 m on the through lanes and −300 to the shared port on
+the ramp's own course. The mainline does **not** tie cleanly in either
+direction. It is 1.60 m high west of the merge at −190 m and still 0.29 m
+high at +550 m; the apparently separate NY-204 upper span west of the merge
+also runs high against its own class-17 returns (2.18 m at −230 m). Keep it
+distinct from the CSX span. Near the merge, the ramp is mostly within 0.05 to
+0.10 m of its own class-2 observations; raising the entire ramp by the
+original 0.66 m would be wrong.
+
+The QA-only grade compiler reused the exact-edge DeckRepairs matcher and
+native RoadSections with the registered lane geometry. At the downstream
+approach (+79 to +165 m), the steepest sampled grade dropped from 7.48% to
+1.59%. The measured remaining collision lip fell from 0.659 m to 0.075 m
+before a seam correction. The residual correction is at most 0.084 m and
+keeps the ramp edge under 1.71% after paint contact. The mesh collider
+check probes 1,665 lane positions and 54 seam pairs. This is still an
+experiment: its outer sections deliberately tie into the uncorrected game
+grade (not independent survey ties), and the lateral candidate still
+extends outside old pavement by up to 1.74 m. The default lane widths,
+terrain envelope, deck supports, routing and playtest remain unchanged.
+Do not ship a grade-only workaround or count the remaining width flags as
+fixed.

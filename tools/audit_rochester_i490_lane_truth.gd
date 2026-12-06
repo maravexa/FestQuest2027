@@ -7,6 +7,7 @@ const Road=preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Lanes=preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const Finish=preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const RouterPolicy=preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
+const GradeReview=preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const Fork=preload("res://ff27/scripts/roads/rochester_motorway_fork.gd")
 const SURFACE_WIDTH_REVIEW_M:=0.20
 
@@ -45,6 +46,30 @@ func _ready()->void:
 		if not subset is Array or subset.is_empty():get_tree().quit(2);return
 		for id:String in subset:
 			branch_ids[id]=true
+	var grade_review: RefCounted
+	var review_i := args.find("--grade-review")
+	var section_height := boot._deck_height
+	if review_i>=0:
+		if subset_i<0 or review_i+1>=args.size():get_tree().quit(2);return
+		var review:Variant=JSON.parse_string(FileAccess.get_file_as_string(args[review_i+1]))
+		if not review is Dictionary or review.get("schema")!="fq-i490-grade-preview-1" \
+				or review.get("default_authority")!=false or review.get("pack_sha256")!=boot.base_sha256:
+			push_error("Refusing mismatched I-490 grade review")
+			get_tree().quit(2)
+			return
+		var courses:Array=review.get("profiles",[])
+		if courses.size()!=2:
+			get_tree().quit(2)
+			return
+		grade_review=GradeReview.new()
+		grade_review.prepare(boot.roads,func(p:Vector2,t:float,route:String)->float: return boot._deck_height(p,t,route),courses)
+		if grade_review.active.size()!=courses.size():
+			push_error("Unbound exact grade preview: %s" % grade_review.rejected)
+			get_tree().quit(2)
+			return
+		section_height=func(p:Vector2,t:float,route:String)->float:
+			var y:float=grade_review.height_at(p,route,t)
+			return y if is_finite(y) else boot._deck_height(p,t,route)
 	var xyz:=args.has("--xyz")
 	var surface_points:Array=[]
 	var points_i:=args.find("--surface-points")
@@ -100,6 +125,9 @@ func _ready()->void:
 				_add(encoded.source_width_m,str(snappedf(float(source[3]),.0001)),metres)
 				encoded.ris_m+=metres
 			var frames:Array=boot._sample_sections(row,{},false)
+			if grade_review!=null:
+				frames=Road.sample(row,boot.topology,boot.junctions,section_height,
+					Finish.row_stations(boot.stations,row),{},false,boot.horizontal_reference.row_spec(row))
 			for k in range(1,frames.size()):
 				var a:=Road.for_strip(frames[k-1],frames[k])
 				var b:=Road.for_strip(frames[k],frames[k-1])
