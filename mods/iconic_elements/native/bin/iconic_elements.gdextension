@@ -6,5 +6,7 @@ reloadable = false
 [libraries]
 linux.debug.x86_64 = "res://mods/iconic_elements/native/bin/iconic_elements_native.linux.x86_64.so"
 linux.release.x86_64 = "res://mods/iconic_elements/native/bin/iconic_elements_native.linux.x86_64.so"
+windows.debug.x86_64 = "res://mods/iconic_elements/native/bin/iconic_elements_native.windows.x86_64.dll"
+windows.release.x86_64 = "res://mods/iconic_elements/native/bin/iconic_elements_native.windows.x86_64.dll"
 android.debug.arm64 = "res://mods/iconic_elements/native/bin/libiconic_elements_native.android.arm64.so"
 android.release.arm64 = "res://mods/iconic_elements/native/bin/libiconic_elements_native.android.arm64.so"

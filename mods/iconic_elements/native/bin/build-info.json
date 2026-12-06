@@ -3,25 +3,35 @@
   "artifacts": {
     "iconic_elements_native.linux.x86_64.so": {
       "profile": "release",
-      "rules_revision": "0.7.4-Alpha",
-      "sha256": "79f33bfdebdf09937430ed48a31e5f3a9ced3035116735c1f75cfcd5956ec9dd",
+      "rules_revision": "0.7.5-Alpha",
+      "s25_development": false,
+      "sha256": "9639523ddf9da826a5db76aaf09d5ed6b7866a2a7cae34ec7bb3d602ba8a7963",
       "target": "x86_64-unknown-linux-gnu"
+    },
+    "iconic_elements_native.windows.x86_64.dll": {
+      "profile": "release",
+      "rules_revision": "0.7.5-Alpha",
+      "s25_development": false,
+      "sha256": "26766d18082294c741d9b500753a71076a0b16f3ccdf29f6562ec67c401a7b87",
+      "target": "x86_64-pc-windows-gnu"
     },
     "libiconic_elements_native.android.arm64.so": {
       "profile": "release",
-      "rules_revision": "0.7.4-Alpha",
-      "sha256": "8cff63677827398f76341d6661fa1a662a5400dd9f925023fcec9c519f6882aa",
+      "rules_revision": "0.7.5-Alpha",
+      "s25_development": false,
+      "sha256": "f2957616d99a537a7e6b17624fe953f8b0d04790e433d1f355cef0d9ce31e649",
       "target": "aarch64-linux-android"
     }
   },
   "godot-rust": "0.5.5",
   "libraries": [
     "iconic_elements_native.linux.x86_64.so",
+    "iconic_elements_native.windows.x86_64.dll",
     "libiconic_elements_native.android.arm64.so"
   ],
-  "library": "libiconic_elements_native.android.arm64.so",
+  "library": "iconic_elements_native.windows.x86_64.dll",
   "profile": "release",
-  "rules_revision": "0.7.4-Alpha",
-  "target": "aarch64-linux-android",
+  "rules_revision": "0.7.5-Alpha",
+  "target": "x86_64-pc-windows-gnu",
   "upstream": "1a86d6f81e020d781ad7c203cede320cced1ca64"
 }

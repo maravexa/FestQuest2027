@@ -8,6 +8,13 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.7.5-Alpha
+
+- Expand the Rochester overworld with a stitched road network, vehicle navigation and radio, terrain, shoreline, and street infrastructure.
+- Repair narrow road geometry and 120 verified sidewalk joins, including sections that cross streamed tile boundaries.
+- Improve character creator navigation and add more hair and skin presets.
+- Keep the new whole-corridor I-490 lane compiler and trial road geometry out of the playable build while the full release checks remain open.
+
 ## 0.7.3-Alpha
 
 ## 0.7.2-Alpha

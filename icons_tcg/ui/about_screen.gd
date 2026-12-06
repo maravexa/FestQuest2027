@@ -332,7 +332,12 @@ func _build_licenses_panel() -> Control:
 		notices.append({"title": "Rochester GIS — full FestQuest only", "body":
 			"USGS 3DEP elevation data (public domain) and NYS ITS Streets centerlines (CC0 1.0). " +
 			"The game resamples the terrain and interprets the roads with estimated bridge decks. " +
-			"Buildings and district boundaries are authored approximations."})
+			"Building placement uses Microsoft Global ML Building Footprints (CDLA-Permissive 2.0). " +
+			"Data license: https://cdla.dev/permissive-2-0/"})
+		notices.append({"title": "Rochester stop-control data", "body":
+			"© OpenStreetMap contributors, https://www.openstreetmap.org/copyright. " +
+			"Adapted stop data is under the Open Database License 1.0: " +
+			"https://opendatacommons.org/licenses/odbl/1-0/. See the matching source extract and data notice in the release archive."})
 		notices.append({"title": "Rochester surfaces — full FestQuest only", "body":
 			"Concrete Pavement 02, Leafy Grass and Dirt by Charlotte Baglioni / Poly Haven (CC0 1.0). " +
 			"Source: https://polyhaven.com/license"})

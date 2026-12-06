@@ -3,8 +3,7 @@
 Icons & Minions / FestQuest 2027 includes third-party material. This file is the authoritative
 record of what, from whom, and under what terms.
 
-> **This file does not ship.** Godot's `export_filter="all_resources"` excludes `.md` files, so
-> nothing here reaches the player's machine. The shipping copy lives in
+> Godot's `export_filter="all_resources"` does not automatically embed this file. Desktop release archives include it alongside the game. The in-game summary lives in
 > `AboutScreen.LICENSE_NOTICES` (`icons_tcg/ui/about_screen.gd`), rendered in-game under
 > **Player Profile → Settings → About → Licenses & Attribution**.
 > **Keep the two in sync.** If you add third-party material, update both.
@@ -34,7 +33,17 @@ The Rochester prototype uses [USGS 3DEP](https://www.usgs.gov/3d-elevation-progr
 public-domain elevations and [NYS ITS Streets](https://gis.ny.gov/streets-addresses)
 (CC0 1.0) centerlines. The game modifications include reprojected/sampled terrain,
 roads, and estimated bridge decks. Building meshes and district approximations are
-authored placeholders; no municipal footprint dataset is packaged.
+authored, and their placement uses Microsoft Global ML Building Footprints under
+the [CDLA-Permissive 2.0](https://cdla.dev/permissive-2-0/) license. The
+[full text](ff27/data/rochester/ROCHESTER_BUILDING_DATA_LICENSE.txt) accompanies the
+building-coverage data.
+
+Rochester stop-control data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The [scope notice](ff27/data/rochester/ROCHESTER_STOP_DATA_LICENSE.txt) and
+licensed source extract in `tools/data/rochester-osm-stop-snapshot.json.gz`
+accompany the adaptation. This notice does not change the license of game code
+or other game databases.
 
 ### Rochester car
 

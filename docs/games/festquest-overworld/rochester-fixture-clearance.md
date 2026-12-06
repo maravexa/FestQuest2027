@@ -29,3 +29,12 @@ parameter runs only planar and stacked-level edge cases. The native
 `tools/capture_rochester_road_audit.sh --fixture-clearance` route records the
 same checks and stills at Fitzhugh and Oxford. Regulatory dimensions and
 complete citywide coverage are not inferred from this game-world guard.
+
+The Xena production-headless check sampled 119 mounted bases across West
+Main/Fitzhugh, Park/Oxford and Oxford/Magnolia, including 79 lamp samples
+(44 needed relocation), 18 vehicle masts, 20 pedestrian posts, one named
+blade post and one STOP post. None intersected same-level asphalt, walk,
+curb or tactile faces. The two Oxford views overlap, so these are sample
+counts, not citywide totals. Near-furniture refresh on already populated
+tiles took 0.43–0.53 ms in this check, normally every 150 ms. This is CPU
+work in an isolated headless run, not a rendered FPS or cold-start claim.
