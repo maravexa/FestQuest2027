@@ -14,6 +14,7 @@ from pathlib import Path
 from compile_rochester_i490_ledger import canonical, sha
 from compile_rochester_i490_merge_cross_sections import sample_c1, xz_frame_rows
 from review_rochester_i490_merge_deck import section_sample
+from rochester_i490_aux_curve import at as aux_at, fit as fit_aux
 
 SCHEMA = "fq-i490-tiled-pavement-review-1"
 WIDTH = 3.6576
@@ -21,7 +22,7 @@ TILE = 256
 EPS = 1e-8
 
 
-def compile_sections(case, reference, witnesses):
+def compile_sections(case, reference, witnesses, aux_evidence=None, report_out=None):
     if case["witness_id"]!=reference["witness_id"] or case["witness_id"]!=witnesses["witness_id"]:
         raise ValueError("mixed station references")
     if case["through_lane_width_m"]!=WIDTH or case["side"]!="right":
@@ -37,7 +38,16 @@ def compile_sections(case, reference, witnesses):
         raise ValueError("right paint is not in registered termination bracket")
     def at(key,s):
         return sample_c1([tuple(x) for x in c[key]],s)
+    aux_fit=None
+    if aux_evidence is not None:
+        if aux_evidence.get("default_authority") is not False or aux_evidence.get("witness_id")!=case["witness_id"]:
+            raise ValueError("unexpected auxiliary stripe registration")
+        aux_fit=fit_aux(aux_evidence,lo,at("ramp_gap",lo),lambda s:at("through_left",s)+3*WIDTH)
+        if report_out is not None:
+            report_out.update(aux_fit)
     stations={lo,hi,touch,left_on,right_end}
+    if aux_fit is not None:
+        stations.add(aux_fit["tangent_m"])
     stations.update(round(lo+i*.625,6) for i in range(math.ceil((hi-lo)/.625)))
     stations.update(r[0] for r in witnesses["holdout_2020"]["observations"])
     for series in c.values():
@@ -51,7 +61,7 @@ def compile_sections(case, reference, witnesses):
         new_l=datum-add_width
         if outer_l>new_l-.35:
             raise ValueError("left asphalt does not contain the assigned lane and shoulder")
-        at_r=through[-1]+at("ramp_gap",s)
+        at_r=through[-1]+(aux_at(aux_fit,s) if aux_fit is not None else at("ramp_gap",s))
         aux_w=WIDTH*at("aux_fraction",s)
         outer_r=at("right_paved",s)
         if outer_r<at_r+aux_w+.30:
@@ -197,6 +207,7 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     for k in ("merge","reference","witnesses","ledger","requests","native","bindings","output"):
         cli.add_argument(k,type=Path)
+    cli.add_argument("--aux-witness",type=Path)
     args=cli.parse_args()
     data=[json.loads(gzip.decompress(p.read_bytes()) if p.suffix==".gz" else p.read_bytes())
           for p in (args.merge,args.reference,args.witnesses,args.ledger,args.requests,args.native,args.bindings)]
@@ -206,7 +217,9 @@ def main():
     req=next(q for q in requests["witness_requests"] if q["witness_id"]==merge["witness_id"])
     if req["station_m"]!=merge["anchor_station_m"] or ref["signed_station_reference_m"]!=req["station_m"]:
         raise ValueError("stale station reference")
-    rows,error=compile_sections(merge,ref,witnesses)
+    curve={}
+    aux=json.loads(args.aux_witness.read_text()) if args.aux_witness else None
+    rows,error=compile_sections(merge,ref,witnesses,aux,curve)
     xyz=sections_xyz(ledger,req,rows,native,bindings)
     tiles,audit=bake(rows,xyz)
     audit.update(stations=len(rows),holdout_max_offset_m=round(error,6),tiles=len(tiles))
@@ -217,6 +230,8 @@ def main():
          "limits":["Observed paint is not legal lane connectivity. No runtime data published.",
                    "Outside legacy paved extents, crossfall uses the exact assigned carriageway edge.",
                    "No supports or new terrain seating; do not ship with existing terrain pack."]}
+    if aux is not None:
+        out["aux_curve_review"]={**curve,"witness_sha256":sha(canonical(aux))}
     args.output.write_bytes(canonical(out))
     print(json.dumps(audit,sort_keys=True))
 

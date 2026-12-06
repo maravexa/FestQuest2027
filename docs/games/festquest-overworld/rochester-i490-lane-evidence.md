@@ -351,3 +351,76 @@ half-open at engine precision; probes 1 mm to either side hit the same
 continuous surface. This is not a driving result. The review has no
 production paint/route handoff, terrain cut/fill or bridge supports; no
 default assets have been published.
+
+### NY‑204 eastbound: witness-bound ramp and shared consumers
+
+A single photo feature was doing two jobs. The ramp's inner painted edge
+becomes a dotted separator around station −60. The solid **outer** stripe
+in both available vintages still curves past that point. Forcing the
+auxiliary geometry to become tangent on the inner marking's station
+truncates the curve. The optional `--aux-witness` compile uses the new
+source-bound outer-stripe samples and searches a monotone Bernstein fit
+whose final three coefficients are zero. This keeps the approach smooth
+through its physical tangent and exactly preserves the two 12-ft through
+slots and the full-width auxiliary before its downstream taper. The
+revised trial tends to that tangent at −36, separate from the painted
+separator and the pavement/apron weld. The model stays within 0.395 m of
+2020 holdouts and 0.263 m of withheld 2023 samples. This fits a visible
+mark; neither image establishes lane-change permissions or survey accuracy.
+
+Run `tools/fit_rochester_i490_upstream_collar.py` after the shared pavement
+compile. It verifies the input digests and changes only the four
+exposed shoulders, leaving the lane and marking controls unchanged.
+The −93 m upstream plane now matches both grade-candidate footprints,
+removing 1.485 m of unmatched new pavement and 2.866 m of unmatched
+retained pavement, without paving the open gore; original geometry is
+restored from −72 onward. This is a horizontal proof only: baseline
+driving surfaces at that cut still disagree by up to 0.97 m in height.
+At +155, the review surface is up to 2.658 m below the incumbent one,
+and 2.687 m of its combined shoulder/road width has no incumbent match.
+Grade-candidate interior lane samples reduce that height difference
+to 21 mm but **do not** fix the external joint. Both photo vintages still
+show three lanes beyond +155 through approximately +245. Don't taper
+them to match a narrow native shoulder or tie this deck back to the
+wrong incumbent height. Use a longer witnessed alignment plus real
+support profiles and source-owned replacement boundaries.
+
+`tools/compile_rochester_i490_pavement_consumers.py` maps lane centers and
+stripe samples directly onto the same baked triangles used by wheel
+collision. It emits only same-lane longitudinal continuations. It does
+not add any legal cross-lane successor or mark the lane-termination as
+a legal merge. With the latest review collar, the native 13,475 pavement
+rays detected no holes or unexpected ground; 210 open-gore samples
+correctly found no new road, and 34 shared seam rays passed. All 1,637
+interior lane-center samples and 1,863 stripe edge/center samples hit
+the candidate's exact two tile colliders. Replicated seam vertices
+match in world coordinates and both through widths stay within 1 mm
+of 3.6576 m. These isolated tests deliberately do not mount a second
+copy of the production route or certify the external seams.
+
+`tools/verify_rochester_i490_candidate_drive.tscn` uses the shipped sedan,
+motorcycle and GPS guidance over the exact candidate collision: both
+through lanes and the auxiliary-local route passed. The same controller
+at the same approximate 49 mph test pace missed the 0.95 m lateral
+tolerance on the preceding auxiliary path (1.19 m); it now stays within
+0.80 m on the revised path, with 100% sampled ground contact. Both through
+tests traversed the two compiled tile owners and stayed within 0.40 m
+of center. The auxiliary test doesn't cross the same tile boundary;
+that's the geometry's actual extent. This is an internal controlled
+speed, not a presumed real-world ramp speed or public playtest.
+
+`tools/verify_rochester_i490_pavement_seating.tscn` overlays the existing
+pavement envelope onto real terrain samples and runs each quality tier.
+The cut-only review cleared 36 upper intrusions while leaving over 15,000
+deep samples under the deck; omitting the incumbent envelope does not
+materially change the underlying lack of support. A bounded downstream
+embankment trial reduces deep samples over its measured inner window
+from 3,124 to 292. An independent upstream trial with coarse-lattice
+protection for the open gore reduces its deep core samples from 1,805
+to 698. It leaves the sampled gore center and 21,360 protected bridge
+samples unchanged. Neither trial resolves the full under-deck support
+or proves the boundary tie on the surrounding shoulders and abutments.
+This is not replacement ground,
+bridge supports, or an as-built abutment design. The compiled trial
+inputs and artifacts remain on Xena. No production profiles, route
+graphs, terrain packs or default settings changed.

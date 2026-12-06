@@ -1,0 +1,20 @@
+{
+  "default_authority": false,
+  "witness_id": "e83b8235887dbf04",
+  "sample_method": "Visible solid outer ramp stripe, localized by normal grayscale contrast in a 1.6 m station neighbourhood and checked in both registered images. These samples locate paint, not as-built edge of asphalt or legal lane links. Poor signal and vehicles near -95 and -90 withheld.",
+  "fit_vintage": 2023,
+  "holdout_vintage": 2020,
+  "raster_sha256": {
+    "2020": "c975c1ba07695cf4bd2ac78339d4265c99f3f1163d81a6858b1e045715df8a8a",
+    "2023": "10edf4e4f24152367fa02603041585443a554cc3c9893b0f4bc24dcf73eb21af"
+  },
+  "tangent_end_search_m": [-45, -34],
+  "stripe_fields": ["signed_station_m", "spring_2023_driver_right_m", "spring_2020_driver_right_m"],
+  "stripe_observations": [
+    [-85, 13.463, 13.483], [-80, 11.942, 11.993], [-75, 10.824, 10.766],
+    [-70, 9.939, 9.917], [-65, 9.309, 9.348], [-60, 8.787, 8.846],
+    [-55, 8.414, 8.462], [-50, 8.137, 8.150], [-45, 7.841, 7.857],
+    [-40, 7.739, 7.778]
+  ],
+  "holdout_tolerance_m": 0.40
+}

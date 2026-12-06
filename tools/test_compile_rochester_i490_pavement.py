@@ -29,6 +29,24 @@ class PavementTest(unittest.TestCase):
         self.assertGreater(x[-93]["bounds"][6]-x[-93]["bounds"][5],2)
         self.assertEqual(x[-68]["bounds"][6],x[-68]["bounds"][5])
 
+    def test_outer_stripe_is_independent_of_inner_contact(self):
+        evidence=json.loads((DOCS/"rochester-i490-ny204-aux-curve-review.json").read_text())
+        fit={}
+        rows,holdout=compile_sections(*records(),evidence,fit)
+        self.assertLess(fit["holdout_2020_max_m"],.40)
+        self.assertLess(fit["lateral_second_derivative_max"],.011)
+        self.assertGreater(fit["tangent_m"],-45.)
+        by_station={r["s"]:r for r in rows}
+        self.assertIsNotNone(by_station[-60.]["right_dot"])
+        self.assertGreater(by_station[-60.]["bounds"][7]-by_station[-60.]["bounds"][4],.50)
+        self.assertAlmostEqual(by_station[fit["tangent_m"]]["bounds"][7],
+                               by_station[fit["tangent_m"]]["bounds"][4])
+        self.assertLess(holdout,.16)
+        altered=copy.deepcopy(evidence)
+        altered["stripe_observations"][1][2]+=1.
+        with self.assertRaisesRegex(ValueError,"independent evidence"):
+            compile_sections(*records(),altered)
+
     def test_fails_if_asphalt_encroaches_on_a_lane(self):
         merge,profile,downstream=records()
         bad=copy.deepcopy(profile)
