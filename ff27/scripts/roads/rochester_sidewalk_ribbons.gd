@@ -13,11 +13,6 @@ const CLOSED_WALK_TAPER_M := 1.3
 
 
 static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null, tick: Callable = Callable(), curb_crossings: Dictionary = {}, roads:Dictionary = {}, audit: Variant = null) -> Dictionary:
-	# The broader trial stays in isolated QA until the production walk
-	# collider agrees with the citywide seam census.
-	var candidate_root:=OS.get_environment("FQ_CONTRACT_USER_ROOT")
-	var candidate:=not candidate_root.is_empty() and OS.get_user_data_dir().begins_with(candidate_root+"/") \
-		and OS.get_cmdline_user_args().has("--review-citywalk-seams")
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var tactile:=SurfaceTool.new()
@@ -93,7 +88,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 						bank_only=true
 					continue
 				var cuts:Array[float]=[lo,hi]
-				var reach:=taper_length(length,inset_a,inset_b) if candidate else CLOSED_WALK_TAPER_M
+				var reach:=taper_length(length,inset_a,inset_b)
 				if inset_a>0.0:
 					var taper_end:=inset_a+reach
 					if taper_end>lo and taper_end<hi:
@@ -150,8 +145,8 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					# A tight source bend or short approach sometimes folds the offset
 					# back through its preceding section. Neither collision nor an NPC
 					# route may cross the rejected slice; the pavement remains untouched.
-					var curb_diagonal:=_pick_diagonal(q0[0],q0[1],q1[1],q1[0],side,candidate)
-					var walk_diagonal:=_pick_diagonal(q0[1],q0[2],q1[2],q1[1],side,candidate)
+					var curb_diagonal:=_diagonal(q0[0],q0[1],q1[1],q1[0],side)
+					var walk_diagonal:=_diagonal(q0[1],q0[2],q1[2],q1[1],side)
 					if curb_diagonal<0 or walk_diagonal<0:
 						if audit is Dictionary:
 							audited_ports.rejected_slices += 1
@@ -374,10 +369,6 @@ static func _diagonal(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int)->int:
 	if _ordered(b,c,d,a,side):
 		return 1
 	return -1
-
-
-static func _pick_diagonal(a:Vector3,b:Vector3,c:Vector3,d:Vector3,side:int,candidate:bool)->int:
-	return _diagonal(a,b,c,d,side) if candidate else (0 if _ordered(a,b,c,d,side) else -1)
 
 
 static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,

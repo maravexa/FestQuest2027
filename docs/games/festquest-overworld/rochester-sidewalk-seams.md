@@ -7,8 +7,8 @@ pedestrian access or bridge continuity from nearby XY geometry.
 ## Citywide gate
 
 Run the native Godot `tools/audit_rochester_sidewalk_seams.tscn` with an isolated
-profile and a JSON output filename after `--`. Add `--review-citywalk-seams`
-inside the isolated fixture for the candidate; player defaults are unchanged. It invokes the production
+profile and a JSON output filename after `--`. The fixed generator is enabled
+by default. It invokes the production
 ribbon emitter on every eligible tile along exact, same-level source ports.
 It checks both curbs under the actual emitted taper and facing-road budget,
 including border tiles and protected crossing exclusions. It intentionally
@@ -49,9 +49,9 @@ independently on each tile. Give each genuine short intersection approach to
 the existing corner planner; only reshape its protected opening against
 the actual adjacent road mesh. Keep full-width sidewalks wherever supported.
 
-The live default-map acceptance remains open. The first candidate run hit
-87 of 96 rays cast at fixed offsets across State Street and the Thurston Road
-tile seam. That test is intentionally separate from the mesh result: it can
-catch parking/terrain/other layers that the offline census omits. Do not
-treat fixed-offset misses as a proven hole or ignore them; resolve against
-the actual walk cross-section and rendered scene before enabling the candidate.
+The real-menu fixture probes the State Street join and Thurston Road tile
+boundary. It confirmed 48 near-seam rays on continuous sidewalk and another
+39 on the walk farther into the approaches. Nine wider approach probes are
+outside the intentional narrowing, and repeated rays excluding the other
+surfaces confirmed no buried sidewalk at those points. This still does not
+certify every intersection or resolve the remaining offset-shape flags.

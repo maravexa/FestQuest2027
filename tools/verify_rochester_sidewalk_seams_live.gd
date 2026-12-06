@@ -28,6 +28,10 @@ func _exercise()->void:
 	var player:CharacterBody3D=MapContext.instance.player
 	player.set_physics_process(false)
 	var reports:Array=[]
+	var clock:=shell.get_node_or_null("DayNightCycle") as DayNightCycle
+	if is_instance_valid(clock):
+		clock.set_time_paused(true)
+		clock.skip_to_phase(&"noon")
 	for item:Array in CASES:
 		var p:Vector2=item[2]
 		var tile:Vector2i=item[3]
@@ -92,8 +96,25 @@ func _exercise()->void:
 							absent.append([side,dist,off,point.x,point.y,collider])
 		reports.append({"road":item[0],"ray_count":samples,"misses":miss,"outer_approach_probes_off_walk":bench,"buried_walk":buried,"details":absent,"cross_tile":port.tile_seam})
 		_check("streamed sidewalk collision across "+str(item[0]),samples>=48 and miss==0)
+		if OS.get_environment("FQ_SIDEWALK_CAPTURE")=="1" and DisplayServer.get_name()!="headless":
+			var frame:Dictionary=map._sample_production_sections(row)[0 if start else -1]
+			await _capture(map,frame.mid,str(item[0]))
 	print("FQ_SIDEWALK_LIVE ",JSON.stringify({"sites":reports,"failures":_fail}))
 	tree.quit(0 if _fail==0 else 1)
+
+func _capture(map:Node3D,point:Vector3,label:String)->void:
+	var old:=get_viewport().get_camera_3d()
+	var camera:=Camera3D.new()
+	map.add_child(camera)
+	camera.global_position=point+Vector3(7.,12.,-7.)
+	camera.look_at(point,Vector3.UP)
+	camera.fov=62.
+	camera.make_current()
+	for i in 6:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(OS.get_environment("FQ_CONTRACT_USER_ROOT").path_join(label.to_snake_case()+".png"))
+	old.make_current()
+	camera.queue_free()
 
 func _mounted(map:Node3D,tiles:Array[Vector2i])->bool:
 	if tiles.is_empty():
