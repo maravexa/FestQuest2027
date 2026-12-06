@@ -86,7 +86,9 @@ func _export_file(path: String, type: String, _features: PackedStringArray) -> v
 	var is_bundle := false
 	if path.ends_with(".json"):
 		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-		is_bundle = value is Dictionary and value.get("format", "") == "iconic-elements-private-audio-v1"
+		if value is Dictionary:
+			var format: Variant = value.get("format", "")
+			is_bundle = format is String and format == "iconic-elements-private-audio-v1"
 	var fingerprints = preload("res://mods/iconic_elements/scripts/private_audio_fingerprints.gd")
 	var prepared = preload("res://mods/iconic_elements/scripts/prepared_audio_fingerprints.gd")
 	var prepared_hashes: Array = prepared.ROWS.values().map(func(row):return row.sha256)
