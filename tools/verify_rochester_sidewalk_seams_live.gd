@@ -4,6 +4,8 @@ extends "res://tools/verify_festquest_rochester.gd"
 const CASES: Array = [
 	["State Street", "437629982", Vector2(-193.57,-627.93), Vector2i(-1,-3)],
 	["Thurston Road", "437637589", Vector2(-3153.71,1792.0), Vector2i(-13,6)],
+	["Abbottsford Drive near port", "437626207", Vector2(-8703.71,-2463.81), Vector2i(-34,-10)],
+	["Abbottsford Drive tile seam", "437626207", Vector2(-8704.0,-2463.91), Vector2i(-34,-10)],
 ]
 
 func _exercise()->void:
@@ -53,6 +55,10 @@ func _exercise()->void:
 		var owned_tiles:Array[Vector2i]=[]
 		for leg:Dictionary in port.legs:
 			owned_tiles.append(Vector2i(int(str(leg.tile).get_slice(",",0)),int(str(leg.tile).get_slice(",",1))))
+		if str(item[0]).begins_with("Abbottsford"):
+			for neighbor:Vector2i in [Vector2i(-34,-10),Vector2i(-35,-10)]:
+				if not owned_tiles.has(neighbor):
+					owned_tiles.append(neighbor)
 		cutoff=Time.get_ticks_msec()+80000
 		while not (map.ready_for_motion(at) and _mounted(map,owned_tiles)):
 			if Time.get_ticks_msec()>cutoff:
@@ -63,6 +69,15 @@ func _exercise()->void:
 		for i in 4:
 			await tree.physics_frame
 		var world:=map.get_world_3d().direct_space_state
+		if str(item[0]).begins_with("Abbottsford"):
+			var ab:=_abbottsford(world)
+			reports.append({"road":item[0],"cross_tile":port.tile_seam,"chord_hits":ab[0],
+				"chord_probes":ab[1],"pavement_hits":ab[2],"pavement_probes":ab[3]})
+			_check("Abbottsford inside bank walk true through short chord and across the tile",ab[0]==ab[1])
+			_check("Abbottsford through travel surface stays free of curb and walk",ab[2]==ab[3])
+			if OS.get_environment("FQ_SIDEWALK_CAPTURE")=="1" and DisplayServer.get_name()!="headless" and port.tile_seam:
+				await _capture(map,Vector3(p.x,170.32,p.y),str(item[0]))
+			continue
 		var samples:=0
 		var miss:=0
 		var bench:=0
@@ -141,3 +156,24 @@ func _ray(world:PhysicsDirectSpaceState3D,p:Vector2,y:float)->Array[String]:
 	if names.is_empty():
 		names.append("no_collision")
 	return names
+
+
+func _abbottsford(world:PhysicsDirectSpaceState3D)->Vector4i:
+	# Exact rails from the baseline road, independent of the sidewalk mesh.
+	var rail_a:=Vector2(-8705.261,-2459.902)
+	var rail_b:=Vector2(-8705.346,-2459.931)
+	var tangent:=rail_a.direction_to(rail_b)
+	var normal:=Vector2(tangent.y,-tangent.x)
+	var hits:=Vector4i.ZERO
+	for d:float in [-.045,-.02,.01,.025,.045,.065,.08,.105,.13]:
+		for side:float in [.48,.67,.85,1.02,1.28,1.54]:
+			var p:=rail_a+tangent*d+normal*side
+			var actual:=_ray(world,p,170.30)
+			hits.x+=int(actual[0]=="RochesterNetworkSidewalkCollider")
+			hits.y+=1
+		for side:float in [.35,1.0,2.0]:
+			var p:=rail_a+tangent*d-normal*side
+			var actual:=_ray(world,p,170.30)
+			hits.z+=int(actual[0]=="RochesterRoadCollider")
+			hits.w+=1
+	return hits

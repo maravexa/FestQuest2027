@@ -5,6 +5,7 @@ const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Corners = preload("res://ff27/scripts/roads/rochester_sidewalk_corners.gd")
 const Space := preload("res://ff27/scripts/roads/rochester_footway_space.gd")
 const BankClip := preload("res://ff27/scripts/roads/rochester_footway_bank_clip.gd")
+const Axes := preload("res://ff27/scripts/roads/rochester_short_footway_axes.gd")
 const Ramps := preload("res://ff27/scripts/roads/rochester_curb_ramps.gd")
 const WALK_WIDTH := 1.85
 const CURB_RISE := 0.145
@@ -62,6 +63,7 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 			-1:Vector2(_setback(run,sections[0],true,-1,crossing),_setback(run,sections[-1],false,-1,crossing))}
 		if audit is Dictionary:
 			audited_ports["clearance"] = {1:[clearance[1].x,clearance[1].y],-1:[clearance[-1].x,clearance[-1].y]}
+		var short_axes:Dictionary=run.get("short_axes",{})
 		var paths := {1:PackedVector3Array(),-1:PackedVector3Array()}
 		var bank_segments:Array=run.get("banks",[])
 		for i in range(1, sections.size()):
@@ -101,6 +103,11 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					for pos:float in Ramps.split(lo,hi,ramp):
 						if not cuts.has(pos):
 							cuts.append(pos)
+				if not short_axes.is_empty() and not short_axes.get("short",false):
+					var fade:=minf(Axes.FEATHER_M,length*.45)
+					for next_cut:float in [fade,length-fade]:
+						if next_cut>lo and next_cut<hi and not cuts.has(next_cut):
+							cuts.append(next_cut)
 				cuts.sort()
 				if banked and lo>da+0.001:
 					_bank(banks,sampler,a,b,0.0,(lo-da)/(db-da),side,offset,peers,masks)
@@ -127,10 +134,12 @@ static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: Surfa
 					var tb:float=(sb-da)/(db-da)
 					var taper_a:=_taper(sa,length,inset_a,inset_b,reach)
 					var taper_b:=_taper(sb,length,inset_a,inset_b,reach)
-					var q0:=_section(a,b,ta,side,offset,lip_a,taper_a)
-					var q1:=_section(a,b,tb,side,offset,lip_b,taper_b)
-					var out_a:=_out(a,b,ta,side)
-					var out_b:=_out(a,b,tb,side)
+					var axis_a:=_curb_axis(short_axes,a,b,ta,side,sa,length) if not short_axes.is_empty() else Vector2.ZERO
+					var axis_b:=_curb_axis(short_axes,a,b,tb,side,sb,length) if not short_axes.is_empty() else Vector2.ZERO
+					var q0:=_section(a,b,ta,side,offset,lip_a,taper_a,axis_a)
+					var q1:=_section(a,b,tb,side,offset,lip_b,taper_b,axis_b)
+					var out_a:=_out(a,b,ta,side) if axis_a.is_zero_approx() else axis_a*2.0*float(a.width)
+					var out_b:=_out(a,b,tb,side) if axis_b.is_zero_approx() else axis_b*2.0*float(b.width)
 					var room_a:=Space.budget(Vector2(q0[0].x+origin.x,q0[0].z+origin.y),out_a,peers)
 					var room_b:=Space.budget(Vector2(q1[0].x+origin.x,q1[0].z+origin.y),out_b,peers)
 					# Junction handoff shares an exact absolute mouth budget with its
@@ -332,7 +341,19 @@ static func _bank(banks:SurfaceTool,sampler:RefCounted,a:Dictionary,b:Dictionary
 	BankClip.emit(banks,sampler,Space.apron(sampler,near,da,ra),Space.apron(sampler,far,db,rb),shift,masks)
 
 
-static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3,lip:float=CURB_RISE,taper:float=1.0) -> Array[Vector3]:
+static func _curb_axis(axes:Dictionary,a:Dictionary,b:Dictionary,t:float,side:int,s:float,length:float)->Vector2:
+	if axes.get("short",false):
+		return axes.start[side]
+	var fade:=minf(Axes.FEATHER_M,length*.45)
+	var first:float=1.0-smoothstep(0.0,fade,s) if axes.has("start") else 0.0
+	var last:float=1.0-smoothstep(0.0,fade,length-s) if axes.has("end") else 0.0
+	if first+last<=.00001:
+		return Vector2.ZERO
+	var natural:=_out(a,b,t,side)*.5/maxf(.1,lerpf(float(a.width),float(b.width),t))
+	return natural.lerp(axes.start[side],first) if first>0.0 else natural.lerp(axes.end[side],last)
+
+
+static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vector3,lip:float=CURB_RISE,taper:float=1.0,axis:Vector2=Vector2.ZERO) -> Array[Vector3]:
 	var plus: Vector3 = a.left.lerp(b.left,t)
 	var minus: Vector3 = a.right.lerp(b.right,t)
 	var edge := plus if side==1 else minus
@@ -342,7 +363,7 @@ static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vecto
 	# Retain the miter length in a joined edge pair instead of normalizing it:
 	# a bend's outside shoulder then meets its neighboring strip along one exact segment.
 	var half := maxf(0.1,lerpf(float(a.width),float(b.width),t))
-	outward *= 0.5/half*taper
+	outward = outward*0.5/half*taper if axis.is_zero_approx() else Vector3(axis.x,0.0,axis.y)*taper
 	var inner := edge-shift+Vector3.UP*(lip*taper)
 	return [edge-shift,inner+outward*Corners.BEVEL_M,inner+outward*WALK_WIDTH+Vector3.UP*(0.012*taper)]
 

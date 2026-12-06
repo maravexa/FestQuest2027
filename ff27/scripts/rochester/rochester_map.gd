@@ -4,6 +4,7 @@ extends OverworldMap
 signal initial_content_ready
 signal initial_spawn_known
 
+const ShortFootwayAxes := preload("res://ff27/scripts/roads/rochester_short_footway_axes.gd")
 const CurvedRoadBankClip := preload("res://ff27/scripts/roads/rochester_footway_bank_clip.gd")
 const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
 const RoadAudit := preload("res://ff27/scripts/roads/road_geometry_auditor.gd")
@@ -1704,6 +1705,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	var bank_emits := false
 	var edge_runs: Array = []
 	var curb_peer_frames: Dictionary = {}
+	var short_footway_cache: Dictionary = {}
 	var divider_sections: Dictionary = {}
 	var bridge_sections: Dictionary = {}
 	var parking:=_parking.begin_tile()
@@ -1786,6 +1788,9 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				"trimmed_a":sections[0].trimmed_a,"trimmed_b":sections[-1].trimmed_b,
 				"banks":ribbon_banks if parking_edge.is_empty() else [],
 				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})
+			if parking_edge.is_empty() and cut.is_empty():
+				edge_runs[-1]["short_axes"]=ShortFootwayAxes.for_run(row,sections,_road_topology,
+					_boot_data._sample_sections,short_footway_cache,_signal_network.curb_crossings)
 	if count==0:
 		return
 	asphalt.index()

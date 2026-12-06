@@ -9,6 +9,7 @@ const Kit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const Road := preload("res://ff27/scripts/roads/rochester_road_sections.gd")
 const Signals := preload("res://ff27/scripts/roads/rochester_signal_network.gd")
 const West := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const Axes := preload("res://ff27/scripts/roads/rochester_short_footway_axes.gd")
 const Clear := preload("res://ff27/scripts/roads/rochester_footway_pavement_clearance.gd")
 
 
@@ -29,13 +30,17 @@ func _run()->void:
 		data.roads,data.west_main_patch,data.bicycle,data.signal_layouts)
 	var args:=OS.get_cmdline_user_args()
 	var results:Array[Dictionary]=[]
+	var axis_compare:=args.has("--short-axis-compare")
+	var axis_results:Array[Dictionary]=[]
+	var axis_cache:Dictionary={}
+	var selected:=Array(args.slice(1)).filter(func(arg:String)->bool: return not arg.begins_with("--"))
 	var all_tiles:=data.roads.keys()
 	all_tiles.sort()
 	var totals:Dictionary={"tiles":0,"walk_tiles":0,"affected_tiles":0,"clipped_walk_faces":0,
 		"clipped_curb_faces":0,"clipped_walk_m2":0.0}
 	var milliseconds:Array[float]=[]
 	for key:String in all_tiles:
-		if args.size()>1 and not args.slice(1).has(key):
+		if not selected.is_empty() and not selected.has(key):
 			continue
 		var xy:=key.split(",")
 		var tile:=Vector2i(int(xy[0]),int(xy[1]))
@@ -63,6 +68,7 @@ func _run()->void:
 		fascia.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var runs:Array=[]
 		var peers:Dictionary={}
+		var trial_rows:Dictionary={}
 		for i:int in rows.size():
 			var row:Array=rows[i]
 			var cut:Dictionary=cuts.get(i,{})
@@ -78,7 +84,11 @@ func _run()->void:
 				"opening_a":sections[0].opening_a,"opening_b":sections[-1].opening_b,
 				"ordinary_curb_through_a":flags.x>0,"ordinary_curb_through_b":flags.y>0,
 				"corner_a":junction.get(true,{}).get("corners",{}),"corner_b":junction.get(false,{}).get("corners",{})})
-		if runs.is_empty():
+			if axis_compare and custom.is_empty():
+				var trial:=Axes.for_run(row,sections,data.topology,data._sample_sections,axis_cache,signals.curb_crossings)
+				if not trial.is_empty():
+					trial_rows[row]=trial
+		if runs.is_empty() or (axis_compare and trial_rows.is_empty()):
 			continue
 		var result:Dictionary=await Walk.bake(runs,origin,patches,null,null,Callable(),signals.curb_crossings,data.roads)
 		if result.is_empty():
@@ -92,6 +102,20 @@ func _run()->void:
 		var curb_data:=clear.clip_mesh(result.curb)
 		var ms:=float(Time.get_ticks_usec()-t)*0.001
 		milliseconds.append(ms)
+		if axis_compare:
+			for run:Dictionary in runs:
+				if trial_rows.has(run.row):
+					run["short_axes"]=trial_rows[run.row]
+			var candidate:Dictionary=await Walk.bake(runs,origin,patches,null,null,Callable(),signals.curb_crossings,data.roads)
+			if candidate.is_empty():
+				push_error("candidate lost the entire walk tile "+key)
+				get_tree().quit(3)
+				return
+			var trial_walk:=clear.clip_mesh(candidate.walk)
+			var trial_curb:=clear.clip_mesh(candidate.curb)
+			axis_results.append({"tile":key,"edited_rows":trial_rows.size(),
+				"walk_area_before":walk_data.removed_m2,"walk_area_after":trial_walk.removed_m2,
+				"curb_area_before":curb_data.removed_m2,"curb_area_after":trial_curb.removed_m2})
 		if walk_data.removed_m2+curb_data.removed_m2<0.01:
 			continue
 		totals.affected_tiles+=1
@@ -110,7 +134,7 @@ func _run()->void:
 		if file==null:
 			get_tree().quit(2)
 			return
-		file.store_string(JSON.stringify({"totals":totals,"district_tiles":results}))
+		file.store_string(JSON.stringify({"totals":totals,"district_tiles":results,"short_axis_compare":axis_results}))
 	print("FQ_FOOTWAY_PAVEMENT_AUDIT ",JSON.stringify(totals))
 	get_tree().quit(0 if totals.walk_tiles>0 else 1)
 

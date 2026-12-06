@@ -5,6 +5,7 @@ extends Node
 const LoadData := preload("res://ff27/scripts/rochester/rochester_load_data.gd")
 const Walks := preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 const Kit := preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const Axes := preload("res://ff27/scripts/roads/rochester_short_footway_axes.gd")
 const Signals := preload("res://ff27/scripts/roads/rochester_signal_network.gd")
 const West := preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 
@@ -24,6 +25,8 @@ func _run() -> void:
 	add_child(signals)
 	await signals.configure(d.junctions,d._deck_height,d._sample_sections,Callable(),d.roads,d.west_main_patch,d.bicycle,d.signal_layouts)
 	var peer:Dictionary
+	var axes:Dictionary
+	var fit_short_axes:=not OS.get_cmdline_user_args().has("--without-short-axis")
 	var precut:Dictionary
 	var emitted:Dictionary
 	var memo:Dictionary
@@ -67,6 +70,8 @@ func _run() -> void:
 				# Retain the actual production frame, not a nearby street
 				# segment chosen by geometry proximity.
 				memo.get_or_add(r,{})[start]=[port,f,flag,tile]
+			if fit_short_axes and west.is_empty():
+				run["short_axes"]=Axes.for_run(r,s,d.topology,d._sample_sections,axes,signals.curb_crossings)
 			runs.append(run)
 		if runs.is_empty():
 			continue

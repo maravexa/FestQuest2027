@@ -100,10 +100,22 @@ not put it straight into the synchronous streaming path. First classify
 large conflicts as duplicate/parallel roads, corner overlap, or actual
 vehicle obstruction, and batch the correction off the frame path.
 
-A separate opt-in `--short-axis-review` seam audit trials a shared offset
-axis across isolated sub-0.85 m source chords and their two through
-neighbors. Only same-grade, exact welded edges with no crossing/setback
+The default generator now shares an offset axis across isolated sub-0.85 m
+source chords and their two through neighbors. Compare with the previous
+default using the seam audit's `--without-short-axis` option. Only same-grade, exact welded edges with no crossing/setback
 ownership qualify. It preserves the native pavement and derives both
 sidewalk platforms from the physical curb direction. Connected clusters
 of short bends (for example Atkinson Court) still need a common curved
 boundary; imposing one tiny chord's frame across a cluster is unsafe.
+
+There are 870 remaining seam audit flags (909 before this change, 39
+additional repairs without new or worsened flags, and 19 additional
+fully welded tile-boundary joins). At Abbottsford Drive the same probe
+grid before/after hit 40/54 vs 54/54 on the real sidewalk and remained
+27/27 on the road. Both owning tiles must be ready for the live test.
+The renderer and the real-menu collider agree. In all 186 edited tiles
+(282 source rows), an exact asphalt comparison detected no added
+sidewalk footprint overlap. It found only thin bevel contact changes:
+maximum 0.00277 m² per tile (0.0711 m² total); the Abbottsford
+road probes remained clear. State/Allen's separate pre-existing overlap is not fixed
+by the short-chord change.
